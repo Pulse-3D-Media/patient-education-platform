@@ -17,8 +17,8 @@ import { isSignInUnavailable } from "@/lib/clerk-timeout";
  * components; each staff surface's error.tsx draws this with its own way
  * back. In the tokens (app/globals.css), so inside the library's shell it
  * takes the clinic's light or dark mode; on /admin, whose layout draws no
- * shell, it fills the screen in the dark values, because the clinic's own
- * look could not be read either.
+ * shell, it fills the screen in the mode the admin layout sets (the clinic's,
+ * or light when the clinic's look could not be read either).
  *
  * `retry` comes from Next.js: it fetches the page again. While that runs
  * the button says so, and if it fails again this same page is shown again.

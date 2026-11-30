@@ -19,8 +19,11 @@ import { getClinicForShell } from "@/lib/clinic";
  * read right now (getClinicForShell answers null rather than failing; the
  * page inside then fails the same way and its error page, error.tsx, says so).
  *
- * The wrapper sets the staff screens' fonts (app/staff-fonts.ts) for every
- * page inside, including the ones drawn without the shell.
+ * The wrapper sets the staff screens' fonts (app/staff-fonts.ts) and the
+ * clinic's light or dark mode for every page inside, including the ones drawn
+ * without the shell: the error and not-found pages (error.tsx, not-found.tsx)
+ * take the clinic's mode from here, light when it is not known. The shell
+ * sets the same mode again on its own frame.
  */
 export default async function AdminLayout({ children }: LayoutProps<"/admin">) {
   const clinic = await getClinicForShell();
@@ -29,7 +32,9 @@ export default async function AdminLayout({ children }: LayoutProps<"/admin">) {
   const accent = staffTheme(clinic?.branding.color ?? null, theme);
   return (
     <StaffClerkProvider accent={accent.accent} onAccent={accent.onAccent} theme={theme} fontFamily={font === DEFAULT_BRAND_FONT ? STAFF_TEXT_FAMILY : brandFontFamily(font)}>
-      <div className={`${STAFF_TYPE_CLASS} contents`}>{children}</div>
+      <div data-theme={theme} className={`${STAFF_TYPE_CLASS} contents`}>
+        {children}
+      </div>
     </StaffClerkProvider>
   );
 }

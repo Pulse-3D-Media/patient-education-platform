@@ -296,7 +296,6 @@ function OfferSection({
         <h2 id="choose-heading" className="text-lg font-semibold">
           Choose a plan
         </h2>
-        <p className="mt-2 text-ink-soft">Pick what you need, check the total, then pay on Stripe&rsquo;s page. Your clinic opens once Stripe confirms the payment.</p>
         {suggested && suggestedLabel && (
           <p className="mt-2 text-ink">{suggestedLabel} is ticked below because you chose it in the library. Nothing is charged until you pay on Stripe&rsquo;s page.</p>
         )}
@@ -517,7 +516,8 @@ function PlanSection({
       value: seatsInUse !== null ? `${seatsInUse} of ${view.plan.surgeonSeats} in use` : `${view.plan.surgeonSeats} ${view.plan.surgeonSeats === 1 ? "seat" : "seats"}`,
     });
     rows.push({
-      label: "Estimate",
+      // "Total" since Evan's walkthrough of 2026-11-30 (it was "Estimate").
+      label: "Total",
       value: view.problem ? (
         view.problem
       ) : view.estimate?.band === "enterprise" ? (
@@ -531,9 +531,8 @@ function PlanSection({
         "None yet"
       ),
     });
-    note = managed
-      ? "An estimate from the plan on file, not your invoice. Pulse 3D invoices your clinic by agreement."
-      : "An estimate from the plan Pulse 3D put on file for you. It is not an invoice, and nothing has been charged for it.";
+    // A clinic Pulse manages is told who invoices it; the "estimate, not an invoice" sentence came off for everyone else (Evan, 2026-11-30).
+    note = managed ? "Pulse 3D invoices your clinic by agreement." : null;
   }
 
   const paidSeats = subscription?.plan.seats ?? view?.plan.surgeonSeats ?? null;

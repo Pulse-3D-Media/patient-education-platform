@@ -297,6 +297,7 @@ describe("the payment step", () => {
     expect(html).toContain(`name="seenTotalCents" value="${expected?.amounts?.totalCents}"`);
     expect(html).toContain(`name="seenVersionId" value="${versionId}"`);
     expect(html).not.toContain("The payment was not finished.");
+    expect(html).not.toContain("Finish later");
   });
 
   it("coming back from Stripe without paying keeps the plan on record and offers Try again, with a plain sentence", async () => {
@@ -338,6 +339,8 @@ describe("the return page after Stripe", () => {
     expect(html).toContain("Confirming your payment");
     expect(html).toContain("Signing up");
     expect(html).not.toContain("Thanks for signing up.");
+    // No way out in the middle of paying (Evan, 2026-11-30).
+    expect(html).not.toContain("Finish later");
   });
 
   it("paid, but the clinic is paused by Pulse staff: says so and points at Billing, no welcome", async () => {

@@ -2,7 +2,6 @@
 
 import { useRef, useState } from "react";
 import { useModalFocus } from "@/components/ui/useModalFocus";
-import { CopyButton } from "@/components/ui/CopyButton";
 import { CloseIcon } from "@/components/ui/icons";
 import { SenderNameForm } from "@/components/ui/SenderNameForm";
 import { PatientMessageButtons } from "@/components/ui/PatientMessageButtons";
@@ -10,7 +9,7 @@ import { SECONDARY_BUTTON } from "@/components/ui/styles";
 import { patientMessage } from "@/lib/patient-message";
 import { setMyPatientNameAction, type SendResult } from "./actions";
 
-/** Copy message, Share message, Text message, Email: 48px tall, for a thumb on a tablet held in one hand. */
+/** Copy link, Copy link with message, Share message (or Text message and Email): 48px tall, for a thumb on a tablet held in one hand. */
 const MESSAGE_BUTTON =
   "inline-flex min-h-12 shrink-0 items-center gap-2 rounded-lg border border-line-strong px-4 text-base font-medium text-ink transition hover:border-brand hover:bg-wash active:scale-[0.97]";
 const MESSAGE_BUTTON_DONE = "inline-flex min-h-12 shrink-0 items-center gap-2 rounded-lg border border-transparent bg-brand/20 px-4 text-base font-medium text-brand-bright";
@@ -19,8 +18,10 @@ const MESSAGE_BUTTON_DONE = "inline-flex min-h-12 shrink-0 items-center gap-2 ro
  * The panel that opens when a surgeon taps Send on a procedure card.
  *
  * It floats over the library (the grid stays underneath, nothing navigates
- * away) and shows the new patient link with a Copy button and a QR code big
- * enough for a patient to scan straight off the tablet screen.
+ * away) and shows the new patient link, a QR code big enough for a patient
+ * to scan straight off the tablet screen, and one row of actions: Copy link,
+ * Copy link with message and Share message, with the message shown under
+ * them (Evan, 2026-11-30; PatientMessageButtons, shared with Shared links).
  *
  * It opens the instant Send is tapped, in a "Creating link..." state, and
  * fills in when the server answers. That keeps the tap feeling immediate
@@ -135,7 +136,7 @@ export function Creating() {
   );
 }
 
-/** The link, its Copy button and the QR code, side by side on wide screens. */
+/** The link, its actions and the QR code, side by side on wide screens. */
 function Ready({
   link,
   qrImage,
@@ -163,26 +164,18 @@ function Ready({
       </div>
 
       <div className="min-w-0 w-full flex-1">
-        <p className="text-base leading-relaxed text-ink-soft">
-          Let the patient scan the code with their phone camera, or copy the link and send it to them.
-        </p>
-
         {/* break-all lets the address wrap anywhere instead of widening the panel */}
         <p
-          className="mt-4 break-all rounded-lg border border-brand/50 bg-brand/10 px-4 py-3 text-base text-ink"
+          className="break-all rounded-lg border border-brand/50 bg-brand/10 px-4 py-3 text-base text-ink"
           aria-label="Patient link"
         >
           {link}
         </p>
 
-        <div className="mt-3">
-          <CopyButton text={link} label="Copy link" />
-        </div>
-
-        {/* The ready-made message with the link in it, to copy or hand to this device's own share sheet, text or email app.
+        {/* Copy link, Copy link with message, Share message, and the message under them.
             Made here in the browser from what the panel already has; nothing about it goes to the server (lib/patient-message.ts). */}
         <div className="mt-3">
-          <PatientMessageButtons message={patientMessage({ link, senderName, clinicName })} buttonClass={MESSAGE_BUTTON} doneClass={MESSAGE_BUTTON_DONE} />
+          <PatientMessageButtons link={link} message={patientMessage({ link, senderName, clinicName })} buttonClass={MESSAGE_BUTTON} doneClass={MESSAGE_BUTTON_DONE} />
         </div>
 
         {/* The same numbers createShare copied onto this link, so this says what the link will actually do. */}

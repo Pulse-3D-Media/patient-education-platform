@@ -3,8 +3,9 @@
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState, type MouseEvent, type PointerEvent, type ReactNode, type RefObject, type FocusEvent } from "react";
 import { ADMIN_SECTIONS, activeAdminSection, type AdminSection } from "@/lib/admin-nav";
-import { CATEGORY_GROUP, type Category } from "@/lib/categories";
+import { type Category } from "@/lib/categories";
 import { LOGO_HEIGHT, LOGO_URL, LOGO_WIDTH } from "@/lib/brand";
+import { tourIsRunning } from "@/lib/tour";
 import {
   HOVER_QUERY,
   RAIL_CLOSE_DELAY_MS,
@@ -35,8 +36,8 @@ import { AdminIcon, BooksIcon, CardIcon, ClockIcon, HomeIcon, LinkIcon, MenuIcon
  * slide the menu out.
  *
  * OPEN, it is the full menu, laid OVER the page, so nothing underneath moves:
- * the three lines and the clinic's logo; Home; Library with the specialty
- * ("Orthopedic Surgery") under it and the clinic's categories; Admin with
+ * the three lines and the clinic's logo; Home; Library with the clinic's
+ * categories under it; Admin with
  * the admin pages, for office admins; the setup card; "Take the tour"; the
  * person's picture and name; and "Powered by Pulse 3D" at the foot.
  *
@@ -212,6 +213,8 @@ export function SideRail({
     openTimer.current = window.setTimeout(() => {
       // Never over a video that is playing: its controls stay uncovered. The three lines still open it.
       if (aVideoIsPlaying(document.querySelectorAll("video"))) return;
+      // Never while the tour is on screen: it opens the rail itself where a stop needs it (Evan, 2026-11-30).
+      if (tourIsRunning(window.location.search)) return;
       send({ kind: "pointer-rested" });
     }, RAIL_OPEN_DELAY_MS);
   };
@@ -232,6 +235,8 @@ export function SideRail({
   // ---- The keyboard: focus moving in opens it; focus moving out to something else on the page closes it.
   const onFocus = (event: FocusEvent) => {
     if (holdFocus.current || !focusedByKeyboard(event.target)) return;
+    // Not while the tour is on screen either (as for hover, above).
+    if (tourIsRunning(window.location.search)) return;
     send({ kind: "keyboard-focus-in" });
   };
 
@@ -309,7 +314,7 @@ export function SideRail({
 
               {setup && <SetupItem setup={setup} open={open} />}
 
-              {/* LIBRARY: the header, the specialty under it, and the categories. The tour's first stop points at this block when open, and at the icon when not. */}
+              {/* LIBRARY: the header and the categories. The tour's first stop points at this block when open, and at the icon when not. */}
               <div
                 data-tour={open ? "categories" : undefined}
                 data-tour-name={open ? "Library, with the procedure categories" : undefined}
@@ -331,7 +336,6 @@ export function SideRail({
                 </button>
                 {open && (
                   <>
-                    <p className="pb-1 pl-14 text-sm text-ink-muted">{CATEGORY_GROUP}</p>
                     <ul className="flex flex-col gap-0.5">
                       {categories.map((category) => {
                         const href = `/library/${category.slug}`;

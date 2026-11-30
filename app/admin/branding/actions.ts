@@ -95,7 +95,7 @@ export async function saveClinicBrandingAction(_previous: BrandingFormState, for
   }
 
   refreshClinicScreens();
-  return { ok: "Saved. Your team sees it on their next page, and patients on the next link they open." };
+  return { ok: "Saved." };
 }
 
 /**

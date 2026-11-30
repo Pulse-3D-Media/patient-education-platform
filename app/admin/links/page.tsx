@@ -132,7 +132,8 @@ export default async function LinksPage(props: LinksProps = {}) {
       key: `code-${code.id}`,
       dot: needsLook,
       title: code.videoTitle,
-      sub: `${code.surgeonName ?? "No surgeon name"} · ${needsLook ? "needs a look" : "stays up"}`,
+      // Just who it is from; "needs a look" is added only when it does (Evan, 2026-11-30, took off "stays up").
+      sub: `${code.surgeonName ?? "No surgeon name"}${needsLook ? " · needs a look" : ""}`,
       meta: shortDate(code.createdAt, now),
       detail: (
         <>

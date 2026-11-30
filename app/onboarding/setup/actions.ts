@@ -17,7 +17,7 @@ import { qrSvg } from "@/lib/qr";
 import { isClinicAdmin } from "@/lib/roles";
 import { seatsFullMessage } from "@/lib/seats";
 import { resolveSender } from "@/lib/senders";
-import { hrefAfterSave, isSetupStep, type SetupStepKey } from "@/lib/setup";
+import { SETUP_FINISHED, hrefAfterSave, isSetupStep, nextUndoneStep, type SetupStepKey } from "@/lib/setup";
 
 /**
  * The Server Actions behind the four setup steps (app/onboarding/setup).
@@ -56,12 +56,20 @@ async function adminClinic(): Promise<string | null> {
   return getCurrentClinicId();
 }
 
-/** Mark the step and go on. A failure to record it is not the admin's problem to fix: they are sent on all the same, and setup simply shows the step again next time. */
+/**
+ * Mark the step and go on. A failure to record it is not the admin's problem to fix: they are sent on all the same, and setup simply shows the step again next time.
+ *
+ * Where to: in the usual order, the step the clinic is on now (or, past the last step, the library with the welcome dialog).
+ * A step that was LEFT OVER and opened again (from the "Finish setup" reminder or the step list) goes on to the next step
+ * still undone, and leaves setup only when none is left (Evan, 2026-11-30; nextUndoneStep() in lib/setup.ts).
+ */
 async function moveOn(clinicId: string, step: SetupStepKey, outcome: "done" | "skipped"): Promise<never> {
   let next: string | null = null;
   try {
     const progress = await recordSetupStep(clinicId, step, outcome);
-    next = progress ? (progress.finished ? "finished" : progress.current) : "finished";
+    if (!progress) next = SETUP_FINISHED;
+    else if (progress.leftover) next = nextUndoneStep(progress, step, outcome) ?? SETUP_FINISHED;
+    else next = progress.finished ? SETUP_FINISHED : progress.current;
   } catch (error) {
     console.error("Recording a setup step failed", errorKind(error));
   }

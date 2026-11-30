@@ -10,6 +10,7 @@ import {
   inviteAction,
   releaseMySeatAction,
   removePersonAction,
+  resendInvitationAction,
   revokeInvitationAction,
   setAdminAction,
   setPatientNameAction,
@@ -174,6 +175,35 @@ export function RemoveButton({ userId, name, holdsSeat, label = "Remove" }: { us
       danger
       action={() => removePersonAction(userId)}
     />
+  );
+}
+
+/**
+ * "Resend invitation" on one open invitation (Evan, 2026-11-30): the same
+ * address gets a new email, and the seat stays held. No popup, because
+ * nothing is lost; the server makes a second press harmless
+ * (resendInvitation() in lib/seat-changes.ts).
+ */
+export function ResendButton({ invitationId }: { invitationId: string }) {
+  const [result, setResult] = useState<ActionResult | null>(null);
+  const [pending, startTransition] = useTransition();
+
+  function press() {
+    if (pending) return;
+    setResult(null);
+    startTransition(async () => setResult(await safeAction(() => resendInvitationAction(invitationId))));
+  }
+
+  return (
+    <div className="flex flex-col items-start gap-1">
+      <button type="button" onClick={press} disabled={pending || Boolean(result?.message)} className={`${SECONDARY_BUTTON} disabled:opacity-60`}>
+        {pending ? "Sending..." : "Resend invitation"}
+      </button>
+      <span aria-live="polite">
+        {result?.error && <span role="alert" className="block max-w-sm text-sm text-warn">{result.error}</span>}
+        {result?.message && <span className="block max-w-sm text-sm text-ink-soft">{result.message}</span>}
+      </span>
+    </div>
   );
 }
 

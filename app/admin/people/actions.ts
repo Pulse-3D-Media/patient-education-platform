@@ -12,6 +12,7 @@ import {
   inviteSomeone,
   releaseOwnSeat,
   removePerson,
+  resendInvitation,
   revokeInvitation,
   setAdmin,
   setPatientName,
@@ -85,6 +86,15 @@ export async function inviteAction(email: unknown, role: unknown): Promise<Actio
     // are its own (never from what the browser sent), as checkout does for Stripe.
     const origin = pickTrustedOrigin((await headers()).get("host"), process.env);
     return inviteSomeone({ clinicId, email, role, actor, acceptUrl: origin ? `${origin}/sign-up` : null });
+  });
+}
+
+/** Send an open invitation again, keeping its seat (resendInvitation() in lib/seat-changes.ts). Admins of open clinics only, like every action here. */
+export async function resendInvitationAction(invitationId: unknown): Promise<ActionResult> {
+  return run(async ({ clinicId, actor }) => {
+    // The same landing as a first invitation: our own sign-up page, from addresses the deployment knows are its own.
+    const origin = pickTrustedOrigin((await headers()).get("host"), process.env);
+    return resendInvitation({ clinicId, invitationId, actor, acceptUrl: origin ? `${origin}/sign-up` : null });
   });
 }
 

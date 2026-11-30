@@ -92,6 +92,11 @@ describe("copyMessage and shareMessage", () => {
     expect(messageNotice("copy", "refused")).toContain("copy it by hand");
   });
 
+  it("Copy link says the link was copied, or where to copy it by hand", () => {
+    expect(messageNotice("copy-link", "copied")).toBe("Link copied.");
+    expect(messageNotice("copy-link", "refused")).toContain("The link is above");
+  });
+
   it("shares the text alone, with the link inside it", async () => {
     const share = vi.fn().mockResolvedValue(undefined);
     expect(await shareMessage({ share }, "m")).toBe("shared");

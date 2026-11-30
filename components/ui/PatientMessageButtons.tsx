@@ -13,10 +13,19 @@ import {
 } from "@/lib/patient-message";
 
 /**
- * The buttons beside a new patient link that send the ready-made message
- * (decided by Evan on 2026-11-20): Copy message always, then whichever of
- * Share, Text message and Email this device can really do. The words and
- * the rules are in lib/patient-message.ts.
+ * The one row of actions under a new patient link, used in two places: the
+ * library's Send panel and the Temporary patient link tab on Shared links
+ * (Evan, 2026-11-30, after his walkthrough of the review-fixes preview).
+ * In this order:
+ *
+ *   1. Copy link: the bare address.
+ *   2. Copy link with message: the ready-made message with the link in it.
+ *   3. Share message: the device's own share sheet with the message. Where
+ *      the device has no share sheet, Text message (touch-first devices
+ *      only) and Email take its place, opening the device's own app.
+ *
+ * Under them, the message itself, so staff can read what will be copied or
+ * shared. The words and the rules are in lib/patient-message.ts.
  *
  * Everything happens on the device. The clipboard, the share sheet and the
  * device's own texting or email app are asked directly; nothing is sent to
@@ -25,60 +34,90 @@ import {
  * person sending picks the patient in their own app.
  *
  * WHEN SOMETHING GOES WRONG: a refused clipboard or a share sheet that will
- * not open says so in one sentence and shows the message in a box, selected,
- * to copy by hand. A share sheet the person closes does nothing at all.
+ * not open says so in one sentence and selects the message (or, for Copy
+ * link, the link is on screen above) to copy by hand. A share sheet the
+ * person closes does nothing at all.
  *
- * `buttonClass` and `doneClass` let each page keep its own button look; both
- * must be at least 44px tall.
+ * `buttonClass`, `firstClass` (Copy link's look, when it should stand out)
+ * and `doneClass` let each page keep its own button look; all must be at
+ * least 44px tall.
  */
-export function PatientMessageButtons({ message, buttonClass, doneClass }: { message: string; buttonClass: string; doneClass: string }) {
+export function PatientMessageButtons({
+  link,
+  message,
+  buttonClass,
+  firstClass,
+  doneClass,
+}: {
+  link: string;
+  message: string;
+  buttonClass: string;
+  firstClass?: string;
+  doneClass: string;
+}) {
   // What this device can do. Asked of the browser, never guessed from the screen width; "none" while drawn on the server.
   const ways = useSyncExternalStore(subscribeNever, readSendWays, () => "none" as SendWays);
-  const [copied, setCopied] = useState(false);
+  // Which button says "Copied" for a moment, if any.
+  const [copied, setCopied] = useState<"link" | "message" | null>(null);
   // The words after a press, and a count of presses: the count is the key of the span the words sit in, so a second
   // "Message copied." is announced again by a screen reader.
   const [notice, setNotice] = useState({ text: "", press: 0 });
-  const [showByHand, setShowByHand] = useState(false);
-  const box = useRef<HTMLTextAreaElement>(null);
+  const shown = useRef<HTMLParagraphElement>(null);
   const timer = useRef<number | undefined>(undefined);
 
   useEffect(() => () => window.clearTimeout(timer.current), []);
-
-  // When the message box appears, put the keyboard on it with the whole message selected, ready to copy by hand.
-  useEffect(() => {
-    if (!showByHand) return;
-    box.current?.focus();
-    box.current?.select();
-  }, [showByHand]);
 
   function say(text: string) {
     setNotice((last) => ({ text, press: last.press + 1 }));
   }
 
-  async function copy() {
+  /** Select the message shown under the buttons, ready to copy by hand. */
+  function selectMessage() {
+    const node = shown.current;
+    if (!node) return;
+    node.focus();
+    const range = document.createRange();
+    range.selectNodeContents(node);
+    const selection = window.getSelection();
+    selection?.removeAllRanges();
+    selection?.addRange(range);
+  }
+
+  function flash(which: "link" | "message") {
+    setCopied(which);
+    window.clearTimeout(timer.current);
+    timer.current = window.setTimeout(() => setCopied(null), 2000);
+  }
+
+  async function copyLink() {
+    const outcome = await copyMessage(navigator, link);
+    say(messageNotice("copy-link", outcome));
+    if (outcome === "copied") flash("link");
+  }
+
+  async function copyWithMessage() {
     const outcome = await copyMessage(navigator, message);
     say(messageNotice("copy", outcome));
-    if (outcome === "copied") {
-      setCopied(true);
-      window.clearTimeout(timer.current);
-      timer.current = window.setTimeout(() => setCopied(false), 2000);
-    } else {
-      setShowByHand(true);
-    }
+    if (outcome === "copied") flash("message");
+    else selectMessage();
   }
 
   async function share() {
     const outcome = await shareMessage(navigator, message);
     say(messageNotice("share", outcome));
-    if (outcome === "refused") setShowByHand(true);
+    if (outcome === "refused") selectMessage();
   }
 
   return (
     <div>
-      <div className="flex flex-wrap gap-3">
-        <button type="button" onClick={() => void copy()} className={copied ? doneClass : buttonClass}>
+      <div className="flex flex-wrap gap-2">
+        <button type="button" onClick={() => void copyLink()} className={copied === "link" ? doneClass : (firstClass ?? buttonClass)}>
           <CopyIcon className="h-5 w-5 shrink-0" />
-          {copied ? "Copied" : "Copy message"}
+          {copied === "link" ? "Copied" : "Copy link"}
+        </button>
+        <button type="button" onClick={() => void copyWithMessage()} className={copied === "message" ? doneClass : buttonClass}>
+          <CopyIcon className="h-5 w-5 shrink-0" />
+          {copied === "message" ? "Copied" : "Copy link with message"}
         </button>
         {ways === "share" && (
           <button type="button" onClick={() => void share()} className={buttonClass}>
@@ -104,17 +143,15 @@ export function PatientMessageButtons({ message, buttonClass, doneClass }: { mes
       <p role="status" className="mt-2 text-sm text-ink-soft empty:mt-0">
         {notice.text && <span key={notice.press}>{notice.text}</span>}
       </p>
-      {showByHand && (
-        <textarea
-          ref={box}
-          readOnly
-          value={message}
-          rows={4}
-          aria-label="The message to send, to copy by hand"
-          onFocus={(event) => event.currentTarget.select()}
-          className="mt-2 w-full resize-none rounded-lg border border-line-strong bg-field px-3 py-2 text-[15px] text-ink focus:border-brand focus:outline-none"
-        />
-      )}
+      {/* The message as it will be copied or shared. Focusable only so it can be selected for copying by hand. */}
+      <p
+        ref={shown}
+        tabIndex={-1}
+        aria-label="The message that is copied or shared"
+        className="mt-3 break-words rounded-lg border border-line bg-sunken px-4 py-3 text-[15px] leading-relaxed text-ink-soft outline-none focus-visible:ring-2 focus-visible:ring-brand"
+      >
+        {message}
+      </p>
     </div>
   );
 }

@@ -75,8 +75,9 @@ export function nextRailMode(now: RailMode | null, event: RailEvent): RailMode |
       // Tabbing out of the rail closes it, however it was opened, except a mouse still resting on it, or the tour (whose caption takes the focus).
       return now === "hover" || now === "tour" ? now : null;
     case "menu-pressed":
-      // The three lines open it for good, or close it whatever opened it.
-      return now === null ? "pinned" : null;
+      // The three lines open it for good, or close it. A mouse resting on the rail has usually opened it on hover on
+      // the way to the three lines, so a press then pins it open rather than closing it.
+      return now === null || now === "hover" ? "pinned" : null;
     case "library-pressed":
       // The Library icon opens the menu where the categories are; once open, pressing it keeps it open.
       return now === null || now === "hover" || now === "focus" ? "pinned" : now;
@@ -84,6 +85,52 @@ export function nextRailMode(now: RailMode | null, event: RailEvent): RailMode |
       return "tour";
     case "dismissed":
       return null;
+  }
+}
+
+/**
+ * Does a press outside the rail close it? Yes when the keyboard or the tour
+ * opened it (a click on plain page content moves the focus nowhere, so the
+ * focus rule alone would leave it open over the page). A rail opened by a tap
+ * or a click has its own shade over the page for that, and one open on hover
+ * closes when the pointer leaves.
+ */
+export function closesOnPressOutside(mode: RailMode | null): boolean {
+  return mode === "focus" || mode === "tour";
+}
+
+/**
+ * Keeps the rail shut after it was closed on purpose (the three lines,
+ * Escape, a link) while the mouse is resting on it, so it does not spring
+ * open again under the pointer. The hold lasts until the mouse leaves the
+ * rail, and is only taken while the mouse is actually on it: closing it by a
+ * touch tap, or by Escape with the mouse elsewhere, leaves the next mouse
+ * hover working as usual. A plain class, kept by the rail in a ref.
+ */
+export class RailHoverHold {
+  private mouseInside = false;
+  private held = false;
+
+  /** The mouse came onto the rail. Any hold from before is over: the pointer was away. */
+  mouseEntered(): void {
+    this.mouseInside = true;
+    this.held = false;
+  }
+
+  /** The mouse left the rail. */
+  mouseLeft(): void {
+    this.mouseInside = false;
+    this.held = false;
+  }
+
+  /** The rail was just closed on purpose. Held shut only if the mouse is on it now. */
+  closedOnPurpose(): void {
+    this.held = this.mouseInside;
+  }
+
+  /** True while a hover must not open the rail. */
+  get blocksHover(): boolean {
+    return this.held;
   }
 }
 

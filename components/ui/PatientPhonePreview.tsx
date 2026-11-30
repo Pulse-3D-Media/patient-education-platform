@@ -67,13 +67,14 @@ export function PatientPhonePreview({
     // The phone, drawn in CSS as a current iPhone seen straight on (Evan, 2026-11-30): rounded corners, a thin even black
     // bezel, the pill cut-out at the top, the buttons on the sides, and the bar at the foot. No picture file.
     <div aria-hidden="true" className="relative w-[238px] shrink-0 select-none">
-      {/* The side buttons, just outside the frame: the action button and the two volume buttons on the left, the side button on the right. */}
-      <span className="absolute -left-[3px] top-[96px] h-[22px] w-[3px] rounded-l-sm bg-black" />
-      <span className="absolute -left-[3px] top-[134px] h-[40px] w-[3px] rounded-l-sm bg-black" />
-      <span className="absolute -left-[3px] top-[182px] h-[40px] w-[3px] rounded-l-sm bg-black" />
-      <span className="absolute -right-[3px] top-[150px] h-[62px] w-[3px] rounded-r-sm bg-black" />
+      {/* The side buttons, just outside the frame: the action button and the two volume buttons on the left, the side button on the right.
+          In the edge shade, and the frame has a thin edge too, so the phone still reads on a dark staff screen. */}
+      <span className="absolute -left-[3px] top-[96px] h-[22px] w-[3px] rounded-l-sm bg-line-strong" />
+      <span className="absolute -left-[3px] top-[134px] h-[40px] w-[3px] rounded-l-sm bg-line-strong" />
+      <span className="absolute -left-[3px] top-[182px] h-[40px] w-[3px] rounded-l-sm bg-line-strong" />
+      <span className="absolute -right-[3px] top-[150px] h-[62px] w-[3px] rounded-r-sm bg-line-strong" />
 
-      <div className="rounded-[44px] bg-black p-[7px] shadow-[0_24px_48px_-20px_rgba(18,32,42,.45)] ring-1 ring-black/10">
+      <div className="rounded-[44px] bg-black p-[7px] shadow-[0_24px_48px_-20px_rgba(18,32,42,.45)] ring-1 ring-line-strong">
         <div className="relative overflow-hidden rounded-[37px] bg-white" style={{ height: SCREEN_HEIGHT }}>
           {/* The status bar's space, with the pill-shaped cut-out in the middle; the page starts under it, as on a real phone. */}
           <div className="relative h-[30px] bg-white">

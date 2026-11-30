@@ -278,7 +278,9 @@ export function ClinicBrandingForm({
                     onChange={() => setFont(choice.key)}
                     className="h-5 w-5 shrink-0 accent-[var(--brand-accent)]"
                   />
-                  <span className={`min-w-0 text-[17px] leading-tight text-ink ${fontClasses[choice.key]}`}>{choice.label}</span>
+                  {/* The default has no font class of its own, so it is given the staff screens' default text font: otherwise it
+                      would show in whatever font the clinic has saved, and look the same as that choice. */}
+                  <span className={`min-w-0 text-[17px] leading-tight text-ink ${fontClasses[choice.key] || "staff-type"}`}>{choice.label}</span>
                 </label>
               ))}
             </div>

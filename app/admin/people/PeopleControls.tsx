@@ -197,7 +197,8 @@ export function ResendButton({ invitationId }: { invitationId: string }) {
   return (
     <div className="flex flex-col items-start gap-1">
       <button type="button" onClick={press} disabled={pending || Boolean(result?.message)} className={`${SECONDARY_BUTTON} disabled:opacity-60`}>
-        {pending ? "Sending..." : "Resend invitation"}
+        {/* The page redraws after a success, which keeps the press "pending" a moment longer than the answer: once answered, the words go back. */}
+        {pending && !result ? "Sending..." : "Resend invitation"}
       </button>
       <span aria-live="polite">
         {result?.error && <span role="alert" className="block max-w-sm text-sm text-warn">{result.error}</span>}

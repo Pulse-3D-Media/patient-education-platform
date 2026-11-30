@@ -77,7 +77,7 @@ export function TestStepForm({
             Procedure
           </label>
           <div className="flex flex-col gap-3 sm:flex-row">
-            <select id="setup-procedure" value={videoId} onChange={(event) => setVideoId(event.target.value)} className={`${INPUT} h-12 flex-1 text-base`}>
+            <select id="setup-procedure" value={videoId} onChange={(event) => setVideoId(event.target.value)} className={`${INPUT} h-12 text-base sm:flex-1`}>
               {procedures.map((procedure) => (
                 <option key={procedure.id} value={procedure.id}>
                   {procedure.title}

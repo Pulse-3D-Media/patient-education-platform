@@ -6,6 +6,14 @@ import { CREDENTIAL_CHOICES, MAX_OTHER_CREDENTIAL, parseNameChoice, readSenderNa
 import { INPUT, LABEL, PRIMARY_BUTTON, SECONDARY_BUTTON } from "./styles";
 
 /**
+ * The join screen's button ("Join the library"): the same size as the setup steps' main button (48px tall),
+ * and the whole width on a phone, as the approved design draws it (screen 05-join at 390px).
+ * The Send panel and People keep the smaller PRIMARY_BUTTON.
+ */
+const JOIN_BUTTON =
+  "inline-flex h-12 w-full items-center justify-center rounded-xl bg-brand px-6 text-[15px] font-semibold text-on-brand hover:bg-brand-hover disabled:opacity-60 sm:w-auto";
+
+/**
  * The name and credential editor: how a surgeon's name appears to patients
  * on the links they send. One form, used in three places: an office admin's
  * Change on /admin/people (for anyone holding a seat), and a surgeon's own
@@ -164,7 +172,7 @@ export function SenderNameForm({
       {!plain && <p className="text-xs text-ink-muted">Links already sent keep the name they were made with.</p>}
 
       <div className="flex flex-wrap items-center gap-2">
-        <button type="submit" disabled={pending} className={PRIMARY_BUTTON}>
+        <button type="submit" disabled={pending} className={plain ? JOIN_BUTTON : PRIMARY_BUTTON}>
           {pending ? "Saving..." : saveLabel}
         </button>
         {onCancel && (

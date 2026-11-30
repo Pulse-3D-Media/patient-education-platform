@@ -41,7 +41,8 @@ Someone without a seat gets one line under the videos instead (`NoSeatNote`, cho
 A plan with no categories says so, and an office admin also gets a **Go to Billing** link.
 **"Finish setup" in the menu** (the approved design, screens 06-library-reminder and 06-library-collapsed): an office admin sees a card under Home in the open side rail and a clock on the closed one, on the library and the admin pages alike, until nothing in setup is left undone (`setupReminder()` in `lib/setup.ts`, decided 2026-11-19 after Evan's walkthrough).
 While the steps are under way it says "Finish setup", a bar and "1 of 4 done", and opens setup at the step the clinic is on; once the last step is passed with something skipped, it names what is left ("Add your logo") and opens that step.
-A step counts as done when its Continue (or Finish) was pressed, with whatever was saved; "Skip for now" is the only thing that leaves a step undone, apart from a logo upload that failed.
+A step counts as done when its Continue (or Finish) was pressed, with whatever was saved.
+A step is left undone by "Skip for now", by moving past it from the step list (which links one step ahead, so opening the next step there and pressing its Continue leaves the earlier one as Later; accepted by Evan on 2026-11-30), or by a logo upload that failed.
 Members never see it, and a clinic made before setup never shows it.
 Every setup save redraws the library's frame (`revalidatePath("/library", "layout")`), because the browser keeps a layout between pages and the card once went on showing an older count.
 It is drawn from the clinic row the shell already reads (`Clinic.setupStep`, `setupDone`), so it costs no extra request and adds nothing to playing a video.

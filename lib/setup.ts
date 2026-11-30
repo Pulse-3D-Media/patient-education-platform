@@ -11,8 +11,9 @@
  *   4. Test link       pick a procedure, then "Generate QR code".
  *
  * Every step can be skipped ("Skip for now"). Pressing a step's Continue
- * (or Finish) counts it as done, with whatever was saved; skipping is the
- * only thing that leaves a step undone, apart from a logo upload that failed
+ * (or Finish) counts it as done, with whatever was saved. A step is left
+ * undone by skipping it, by moving past it from the step list (which links
+ * one step ahead, accepted by Evan on 2026-11-30), or by a logo upload that failed
  * (decided 2026-11-19 after Evan's walkthrough). Where a clinic stands is kept
  * on its row, so whoever leaves comes back to the step they were on
  * ("Welcome back."), and any admin of the clinic sees the same place.
@@ -208,8 +209,9 @@ export type SetupReminder = { title: string; href: string; doneCount: number; to
  * there is nothing left (decided 2026-11-19, after Evan's walkthrough).
  *
  * A step counts as done when the admin pressed its Continue (or Finish), with
- * whatever was saved; "Skip for now" is the only thing that leaves a step
- * undone (and a logo upload that failed, which leaves branding undone).
+ * whatever was saved. A step is left undone by "Skip for now", by moving past
+ * it from the step list (opening the next step there and pressing its
+ * Continue), or by a logo upload that failed, which leaves branding undone.
  *
  *   - while the steps are under way: "Finish setup", "1 of 4 done", opening
  *     setup at the step the clinic is on, as drawn;

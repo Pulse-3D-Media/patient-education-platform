@@ -138,6 +138,19 @@ function nextStep(api: SignUpApi): SignUpStep {
   return "details";
 }
 
+/**
+ * One step at a time. `running` is a flag the form keeps (a React ref, which
+ * changes at once, unlike React state, which changes only on the next draw).
+ * True means "go ahead", and the flag is now set; false means a step is
+ * already running, so a second press in the same moment does nothing. The
+ * form sets the flag back to false when its step has finished.
+ */
+export function startIfIdle(running: { current: boolean }): boolean {
+  if (running.current) return false;
+  running.current = true;
+  return true;
+}
+
 /** Runs one call to Clerk, turning a thrown error (a lost connection) into the same shape as an answered one. */
 async function ask(call: () => Promise<{ error: unknown }>): Promise<unknown> {
   try {
@@ -169,6 +182,9 @@ export async function startSignUp(api: SignUpApi, typed: { name: string; email: 
 
 /** Step 2: the six-digit code. */
 export async function checkCode(api: SignUpApi, typed: string): Promise<StepResult> {
+  // Try again after the finish failed: Clerk already accepted the code, and
+  // would refuse it a second time, so go straight back to the finish.
+  if (api.status === "complete") return { step: "finish" };
   const code = cleanCode(typed);
   if (!/^\d{6}$/.test(code)) return { problem: { message: SIGN_UP_WORDS.needCode, field: "code" } };
 
@@ -187,6 +203,8 @@ export async function resendCode(api: SignUpApi): Promise<{ problem?: Problem }>
 
 /** Step 3, only while Clerk's dashboard still asks for a password. */
 export async function addPassword(api: SignUpApi, password: string): Promise<StepResult> {
+  // Try again after the finish failed: Clerk already has the password, so go straight back to the finish.
+  if (api.status === "complete") return { step: "finish" };
   if (password === "") return { problem: { message: SIGN_UP_WORDS.needPassword, field: "password" } };
 
   const saved = await ask(() => api.password({ password }));

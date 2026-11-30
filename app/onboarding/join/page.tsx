@@ -3,10 +3,12 @@ import { redirect } from "next/navigation";
 import { ClinicLogo } from "@/components/ui/ClinicLogo";
 import { PatientPhonePreview } from "@/components/ui/PatientPhonePreview";
 import { requireClinicPage } from "@/lib/clinic";
-import { getSeatFor } from "@/lib/db/seats";
+import { clinicIsOpen } from "@/lib/clinic-status";
+import { getSeatFor, hasInvitationWaiting } from "@/lib/db/seats";
 import { errorKind } from "@/lib/error-kind";
 import { PULSE_STAFF_LIGHT_THEME, themeVars } from "@/lib/branding";
 import { checkSeats } from "@/lib/seat-changes";
+import { isNewSeat } from "@/lib/seats";
 import { LIBRARY_HOME } from "@/lib/tour";
 import { previewFacts } from "../setup/setup-view";
 import { JoinForm } from "./JoinForm";
@@ -23,13 +25,24 @@ import { JoinForm } from "./JoinForm";
  * invitation, then sends them here (forceRedirectUrl on that form, and the
  * "already accepted" case of the sign-up page).
  *
- * WHO SEES THE FORM: someone in the clinic, not its account owner, who holds
- * a seat and has no name chosen yet. Their invitation's held seat becomes
- * theirs when the seats are checked against Clerk; Clerk's notification
- * usually does that within seconds, and this page checks once itself if it
- * has not happened yet. Anyone else goes straight to the library, so the
- * page never blocks anyone: a person who leaves it can set their name later
- * from the Send panel, as always.
+ * WHO SEES THE FORM: someone in an open clinic, not its account owner, who
+ * was given a seat within the last day and has no name chosen yet. Their
+ * invitation's held seat becomes theirs when the seats are checked against
+ * Clerk; Clerk's notification usually does that within seconds, and this page
+ * checks once itself if it has not happened yet, but only when the clinic has
+ * an invitation out that could have been accepted (otherwise that check could
+ * not give them a seat, and it is a dozen calls to Clerk).
+ *
+ * Anyone else goes straight to the library:
+ *   - a member of a clinic that is not open, where the library shows its
+ *     "ask your office admin" note (a name could not be saved there anyway);
+ *   - someone whose seat is more than a day old, who was in the clinic before
+ *     this screen existed or has been here before (names were optional, so an
+ *     existing surgeon may have none), and is never stopped here;
+ *   - someone with no seat, or with a name already chosen.
+ * And whoever does see the form can press "Skip for now" to go on to the
+ * library without saving. So the page never holds anyone: a name can be set
+ * later from the Send panel, as always.
  *
  * The name is saved through the library's own "change my name" action
  * (setMyPatientNameAction), with the same checks and rules (lib/sender-name.ts):
@@ -41,9 +54,11 @@ export default async function JoinPage() {
   const clinic = await requireClinicPage();
   const { userId } = await auth();
   if (!userId || clinic.isOwner) redirect("/library");
+  // A clinic that is not open: the library's "ask your office admin" note, as before this screen existed.
+  if (!clinicIsOpen(clinic)) redirect("/library");
 
   let seat = await getSeatFor(clinic.id, userId);
-  if (!seat) {
+  if (!seat && (await hasInvitationWaiting(clinic.id))) {
     // The invitation's seat may not have been turned into theirs yet: check once.
     await checkSeats(clinic.id).catch((error) => console.error("Join: the seats could not be checked", errorKind(error)));
     seat = await getSeatFor(clinic.id, userId);
@@ -52,6 +67,8 @@ export default async function JoinPage() {
   // browser has started it. Someone who already chose a name has joined before: just the library.
   if (!seat) redirect(LIBRARY_HOME);
   if (seat.displayName) redirect("/library");
+  // A seat given more than a day ago: someone already working here, never stopped by this screen.
+  if (!isNewSeat(seat.reservedAt)) redirect("/library");
 
   const preview = await previewFacts(clinic);
 

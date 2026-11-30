@@ -71,15 +71,26 @@ describe("/onboarding sends each person on", () => {
     expect(await where()).toBe("redirect:/library");
   });
 
-  it("a member, or an admin who is not the owner, goes to the join screen (which sends them on to the library when there is nothing to enter), open clinic or not", async () => {
+  it("a member, or an admin who is not the owner, of an open clinic goes to the join screen (which sends them on to the library when there is nothing to enter)", async () => {
     signedIn("org_vitest");
     for (const who of [
       { isOwner: false, isAdmin: false },
       { isOwner: false, isAdmin: true },
     ]) {
-      for (const status of ["PENDING", "ACTIVE"] as const) {
+      vi.mocked(getCurrentClinic).mockResolvedValue(clinic("ACTIVE", who));
+      expect(await where()).toBe("redirect:/onboarding/join");
+    }
+  });
+
+  it("a member, or an admin who is not the owner, of a clinic that is not open goes straight to the library, as before the join screen", async () => {
+    signedIn("org_vitest");
+    for (const who of [
+      { isOwner: false, isAdmin: false },
+      { isOwner: false, isAdmin: true },
+    ]) {
+      for (const status of ["PENDING", "PAUSED", "CANCELED"] as const) {
         vi.mocked(getCurrentClinic).mockResolvedValue(clinic(status, who));
-        expect(await where()).toBe("redirect:/onboarding/join");
+        expect(await where()).toBe("redirect:/library");
       }
     }
   });

@@ -206,6 +206,8 @@ export default async function AdminOverviewPage(props: OverviewProps = {}) {
         title="Overview"
         param="item"
         initialKey={asked}
+        // After Confirm the paused link leaves the list; its detail, with the server's "Done" sentence, stays until the admin moves on.
+        keepGone
         groups={[
           { heading: "New", items: fresh },
           { heading: "Earlier", items: earlier },

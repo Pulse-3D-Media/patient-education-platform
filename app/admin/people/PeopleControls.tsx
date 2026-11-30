@@ -45,7 +45,10 @@ function Note({ pending, result }: { pending: boolean; result: ActionResult | nu
  * The "Admin" switch on a person's detail: on adds the admin pages, off takes
  * them away, and neither changes the seat count. It saves the moment it is
  * flipped (the server checks who is asking and protects the account owner);
- * a refusal flips it back and says why. The owner's switch stays on.
+ * a refusal flips it back and says why. The owner's switch stays on: it cannot
+ * be turned off here. If the owner's admin was switched off outside this page
+ * (in Clerk directly), the switch can be turned back on, which is what the
+ * page asks for; the server allows that and still refuses turning it off.
  *
  * TURNING OFF YOUR OWN ADMIN ASKS FIRST (Evan, 2026-11-20): only an office
  * admin can switch admin on, so someone who switches off their own cannot
@@ -58,9 +61,11 @@ export function AdminSwitch({ userId, name, role, isOwner, isSelf = false }: { u
   const [asking, setAsking] = useState(false);
   const [pending, startTransition] = useTransition();
   const on = current === "admin";
+  // The owner's switch may only be turned on (when their admin was switched off outside this page), never off.
+  const locked = isOwner && on;
 
   function flip() {
-    if (pending || isOwner) return;
+    if (pending || locked) return;
     if (isSelf && on) {
       setResult(null);
       setAsking(true);
@@ -77,7 +82,7 @@ export function AdminSwitch({ userId, name, role, isOwner, isSelf = false }: { u
 
   return (
     <div className="flex flex-col items-start gap-1">
-      <Toggle on={on} disabled={pending || isOwner} onFlip={flip} label="Admin" describedBy={name} />
+      <Toggle on={on} disabled={pending || locked} onFlip={flip} label="Admin" describedBy={name} />
       {asking && (
         <ConfirmDialog
           title="Turn off your own admin?"
@@ -92,7 +97,7 @@ export function AdminSwitch({ userId, name, role, isOwner, isSelf = false }: { u
           }}
         />
       )}
-      {isOwner && !pending && !result && <p className="pl-[3.75rem] text-sm text-ink-muted">The account owner always has admin.</p>}
+      {locked && !pending && !result && <p className="pl-[3.75rem] text-sm text-ink-muted">The account owner always has admin.</p>}
       <div className="pl-[3.75rem]">
         <Note pending={pending} result={result} />
       </div>

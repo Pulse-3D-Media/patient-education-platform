@@ -99,6 +99,24 @@ export function whoGetsReminders(clinic: ReminderClinicFacts): (SetupProgress & 
  * reminder's number, so a repeat of the same reminder is dropped by Resend
  * too. A SHA-256 fingerprint, so the clinic's id does not sit in Resend's logs.
  */
+/** One plain email address: something, an @, a domain with at least one dot, and none of the characters that make an address list or a name. */
+const PLAIN_ADDRESS = /[^\s@<>()[\],;:"\\]+@[^\s@<>()[\],;:"\\.]+(?:\.[^\s@<>()[\],;:"\\.]+)+/;
+
+/**
+ * The reply address from EMAIL_REPLY_TO, when it is one Resend will take: a
+ * plain address (hello@clinic.example), or a name and one plain address in
+ * angle brackets (Pulse 3D <hello@clinic.example>), the form .env.example
+ * shows. Anything else is null, and the reminder then goes without a reply
+ * line, because a malformed reply address makes Resend refuse every message.
+ */
+export function usableReplyAddress(raw: string | undefined): string | null {
+  const value = raw?.trim() ?? "";
+  if (value === "" || value.length > 320) return null;
+  const plain = new RegExp(`^${PLAIN_ADDRESS.source}$`);
+  const named = new RegExp(`^[^<>"@,;\\r\\n]+<${PLAIN_ADDRESS.source}>$`);
+  return plain.test(value) || named.test(value) ? value : null;
+}
+
 export function setupReminderKey(clinicId: string, reminder: number): string {
   return `setup-reminder-${createHash("sha256").update(`${clinicId}:${reminder}`).digest("hex")}`;
 }

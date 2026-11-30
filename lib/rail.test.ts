@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { aVideoIsPlaying, nextRailMode, RAIL_CLOSE_DELAY_MS, RAIL_OPEN_DELAY_MS, type RailEvent, type RailMode } from "./rail";
+import { aVideoIsPlaying, closesOnPressOutside, nextRailMode, RailHoverHold, RAIL_CLOSE_DELAY_MS, RAIL_OPEN_DELAY_MS, type RailEvent, type RailMode } from "./rail";
 
 /** The side rail's rules (lib/rail.ts): how it opens and how it closes, for the mouse, touch, the keyboard and the tour. */
 
@@ -17,8 +17,10 @@ describe("the side rail with a mouse", () => {
     expect(RAIL_CLOSE_DELAY_MS).toBeLessThanOrEqual(500);
   });
 
-  it("closes when the three lines are pressed while it is open on hover", () => {
-    expect(run("hover", "menu-pressed")).toBeNull();
+  it("a click on the three lines while it is open on hover (the pointer rested on the way there) pins it open, and a second click closes it", () => {
+    expect(run("hover", "menu-pressed")).toBe("pinned");
+    expect(run("hover", "menu-pressed", "pointer-left")).toBe("pinned");
+    expect(run("hover", "menu-pressed", "menu-pressed")).toBeNull();
   });
 
   it("never closes a rail opened by a tap, the keyboard or the tour just because the pointer left", () => {
@@ -61,6 +63,15 @@ describe("the side rail with the keyboard", () => {
     expect(run("pinned", "focus-left")).toBeNull();
   });
 
+  it("a press on the page outside closes a rail the keyboard or the tour opened (a click on plain content moves the focus nowhere)", () => {
+    expect(closesOnPressOutside("focus")).toBe(true);
+    expect(closesOnPressOutside("tour")).toBe(true);
+    // A tap-opened rail has its own shade for that, and a hover-opened one closes when the pointer leaves.
+    expect(closesOnPressOutside("pinned")).toBe(false);
+    expect(closesOnPressOutside("hover")).toBe(false);
+    expect(closesOnPressOutside(null)).toBe(false);
+  });
+
   it("closes on Escape, however it was opened", () => {
     for (const mode of ["hover", "focus", "pinned", "tour"] as const) expect(run(mode, "dismissed")).toBeNull();
   });
@@ -70,6 +81,26 @@ describe("the side rail and the tour", () => {
   it("opens for the tour and stays open while the tour's caption takes the focus or the pointer wanders", () => {
     expect(run(null, "tour-asked")).toBe("tour");
     expect(run(null, "tour-asked", "focus-left", "pointer-left")).toBe("tour");
+  });
+});
+
+describe("staying shut after it was closed on purpose (RailHoverHold)", () => {
+  it("closed on purpose with the mouse resting on it: a hover does not reopen it until the mouse leaves and comes back", () => {
+    const hold = new RailHoverHold();
+    hold.mouseEntered();
+    hold.closedOnPurpose();
+    expect(hold.blocksHover).toBe(true);
+    hold.mouseLeft();
+    hold.mouseEntered();
+    expect(hold.blocksHover).toBe(false);
+  });
+
+  it("closed by a touch tap, or by Escape with the mouse elsewhere: the first mouse hover afterwards works", () => {
+    const hold = new RailHoverHold();
+    hold.closedOnPurpose();
+    expect(hold.blocksHover).toBe(false);
+    hold.mouseEntered();
+    expect(hold.blocksHover).toBe(false);
   });
 });
 

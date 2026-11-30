@@ -36,7 +36,7 @@ import { TOUR_START_HREF, joinNames } from "@/lib/tour";
  * it, since the library is already underneath.
  */
 
-/** Setup (pull request #5): the step the clinic is on, or the finished page. */
+/** Setup (pull request #5): the step the clinic is on (once setup has finished, its address sends people back to the library). */
 const FINISH_SETTING_UP_HREF = SETUP_PATH;
 /** The quick tour's first stop, on the library home (components/tour). */
 const TOUR_HREF = TOUR_START_HREF;

@@ -278,6 +278,8 @@ The timing rule is `lib/plan-change.ts` (pure; read its top comment first); the 
 - **The payment method and billing history on the page** (built with the design of 2026-11-19, `getBillingHistory()` in `app/admin/billing/history.ts`): the card on file (brand, last four digits and expiry, or the kind of method when it is not a card) and the newest six invoices (`BILLING_HISTORY_LIMIT`), each with its date, what it was for (from Stripe's own reason: first payment, renewal, plan change), its amount and status as Stripe reports them, and Stripe's own page for it (only an address on `invoice.stripe.com`).
   Read from Stripe at the moment of asking, through `readBillingRecord()` in `lib/stripe.ts`, and never stored: no schema, no package and no change to the content policy (the receipt is a link, opened in a new tab).
   Asked only where Stripe's billing page may be opened (`portal`, the same gate as Update on Stripe), for the customer and subscription on the clinic's own record.
+  The page never waits for it: the rest of Billing is drawn first, with the two headings and grey bars in their place, and this section follows when Stripe answers (its own `Suspense` section, `PaymentArea` in `app/admin/billing/page.tsx`).
+  These reads have a three-second limit and are never tried twice (`QUICK_READ` in `lib/stripe.ts`), so Billing stays quick for a closed or past-due clinic; calls that change something keep the client's eight seconds and one retry.
   When Stripe cannot be reached, the page says so in a calm sentence and the rest of the page is unaffected; only the kind of failure is logged.
   Older invoices are on Stripe's billing page.
 - **Recovery.**

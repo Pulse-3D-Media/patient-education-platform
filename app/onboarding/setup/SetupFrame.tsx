@@ -42,7 +42,7 @@ export function SetupFrame({
 }: {
   clinic: { name: string; logoUrl: string | null };
   progress: SetupProgress;
-  /** The step on screen, or null for the finished page. */
+  /** The step on screen. (Null was for setup's finished page, taken out on 2026-11-20; nothing passes it now.) */
   step: SetupStepKey | null;
   children: ReactNode;
 }) {
@@ -192,7 +192,7 @@ export function StepBody({
   actions,
   children,
 }: {
-  /** The step on screen, or null for the finished page (no Skip and no Back). */
+  /** The step on screen. (Null, with no Skip and no Back, was for setup's finished page, taken out on 2026-11-20; nothing passes it now.) */
   step: SetupStepKey | null;
   /** "Welcome back." above the heading, for an admin who left and came back (06-setup-resume). */
   welcomeBack?: boolean;

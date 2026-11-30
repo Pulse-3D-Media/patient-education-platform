@@ -38,6 +38,20 @@ function noticeTyping(target: EventTarget | null) {
   if (holdsTyping(target)) typedOnThisStep = true;
 }
 
+/**
+ * A save on this step went through without leaving the page (the team step
+ * sends its invitations and stays when one address was refused): what was
+ * typed is saved, so a step link no longer asks. Typing again asks again.
+ */
+export function markStepSaved() {
+  typedOnThisStep = false;
+}
+
+/** Whether a step link would ask before leaving. For the tests. */
+export function hasUnsavedTyping(): boolean {
+  return typedOnThisStep;
+}
+
 /** Wraps a step's page and notices typing in it. A new step (a new address) starts with nothing typed. */
 export function StepTypingWatch({ children }: { children: ReactNode }) {
   const pathname = usePathname();

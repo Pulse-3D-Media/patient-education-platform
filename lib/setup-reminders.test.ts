@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { readSetupProgress } from "./setup";
-import { daysAfter, reminderDue, setupReminderEmail, setupReminderKey, STOP_AFTER_DAYS, whoGetsReminders, type ReminderClinicFacts } from "./setup-reminders";
+import { daysAfter, reminderDue, setupReminderEmail, setupReminderKey, STOP_AFTER_DAYS, usableReplyAddress, whoGetsReminders, type ReminderClinicFacts } from "./setup-reminders";
 
 /**
  * The reminder rules and wording, with no database: which reminder is due at
@@ -127,5 +127,18 @@ describe("the email", () => {
     expect(setupReminderKey("clinic_a", 1)).not.toBe(setupReminderKey("clinic_a", 2));
     expect(setupReminderKey("clinic_a", 1)).not.toBe(setupReminderKey("clinic_b", 1));
     expect(setupReminderKey("clinic_a", 1)).not.toContain("clinic_a");
+  });
+});
+
+describe("usableReplyAddress: the reply address, only when Resend would take it", () => {
+  it("takes a plain address, or a name with one address in angle brackets", () => {
+    expect(usableReplyAddress(" hello@clinic.example ")).toBe("hello@clinic.example");
+    expect(usableReplyAddress("Pulse 3D <hello@clinic.example>")).toBe("Pulse 3D <hello@clinic.example>");
+  });
+
+  it("leaves out anything else: empty, a list, no domain, stray brackets or quotes", () => {
+    for (const value of [undefined, "", "   ", "hello", "hello@clinic", "a@clinic.example, b@clinic.example", "a@clinic.example;b@clinic.example", "<hello@clinic.example", "Pulse <hello@clinic.example", "\"Pulse\" <hello@clinic.example>", "hello@@clinic.example", `${"a".repeat(320)}@clinic.example`]) {
+      expect(usableReplyAddress(value)).toBeNull();
+    }
   });
 });

@@ -41,7 +41,8 @@ Someone without a seat gets one line under the videos instead (`NoSeatNote`, cho
 A plan with no categories says so, and an office admin also gets a **Go to Billing** link.
 **"Finish setup" in the menu** (the approved design, screens 06-library-reminder and 06-library-collapsed): an office admin sees a card under Home in the open side rail and a clock on the closed one, on the library and the admin pages alike, until nothing in setup is left undone (`setupReminder()` in `lib/setup.ts`, decided 2026-11-19 after Evan's walkthrough).
 While the steps are under way it says "Finish setup", a bar and "1 of 4 done", and opens setup at the step the clinic is on; once the last step is passed with something skipped, it names what is left ("Add your logo") and opens that step.
-A step counts as done when its Continue (or Finish) was pressed, with whatever was saved; "Skip for now" is the only thing that leaves a step undone, apart from a logo upload that failed.
+A step counts as done when its Continue (or Finish) was pressed, with whatever was saved.
+A step is left undone by "Skip for now", by moving past it from the step list (which links one step ahead, so opening the next step there and pressing its Continue leaves the earlier one as Later; accepted by Evan on 2026-11-30), or by a logo upload that failed.
 Members never see it, and a clinic made before setup never shows it.
 Every setup save redraws the library's frame (`revalidatePath("/library", "layout")`), because the browser keeps a layout between pages and the card once went on showing an older count.
 It is drawn from the clinic row the shell already reads (`Clinic.setupStep`, `setupDone`), so it costs no extra request and adds nothing to playing a video.
@@ -49,10 +50,11 @@ It is drawn from the clinic row the shell already reads (`Clinic.setupStep`, `se
 At rest it is a narrow rail of icons at every width from a tablet up: the three lines at its top, then Home, Library and Admin (Admin for office admins only), the setup clock, "Take the tour", and the signed-in person's picture at the foot.
 Open, it is the full menu, laid over the page: the three lines and the clinic's logo, Home, Library with the specialty ("Orthopedic Surgery") under it and the plan's categories, Admin with Overview, Shared links, People, Clinic branding and Billing, the setup card, "Take the tour", the picture with the person's name, and "Powered by Pulse 3D"; the page you are on is marked.
 Home is the library home on both surfaces, and the clinic's logo in the top bar leads there too.
-**With a mouse** it opens when the pointer rests on it for 150ms and closes 300ms after the pointer leaves, so a pointer passing across does not make it flap; a click on the three lines opens it until a click outside, and closes it when it is open.
+**With a mouse** it opens when the pointer rests on it for 150ms and closes 300ms after the pointer leaves, so a pointer passing across does not make it flap; a click on the three lines opens it until a click outside (and, when the pointer resting on the way there has already opened it, keeps it open rather than closing it), and closes it when it was opened by a click.
+After it is closed on purpose (the three lines, Escape, a link) while the mouse is on it, it stays shut until the pointer leaves; closed by a tap or by Escape with the mouse elsewhere, the next hover opens it as usual.
 **With touch** (a phone, a tablet, any device that reports no hover) only the three lines or the Library icon open it, and a tap outside, which presses nothing underneath, closes it.
 Mouse or touch is told apart by what the pointer reports each time (a touch on a laptop's touch screen counts as touch), never by the screen's width, because a tablet has no hover.
-**With the keyboard** it opens when the focus moves into it, Escape closes it and puts the focus on the three lines, and tabbing out of it closes it; the narrow rail and the full menu are the same links, restyled, so the focus never jumps.
+**With the keyboard** it opens when the focus moves into it, Escape closes it and puts the focus on the three lines, and tabbing out of it or a click anywhere on the page outside it closes it; the narrow rail and the full menu are the same links, restyled, so the focus never jumps.
 **Nothing underneath moves:** the rail is fixed to the left edge and the page keeps a 64px margin for it, both drawn by the server, so opening it shifts nothing on the page (measured as zero layout shift) and the first paint is final.
 **It never opens on hover while a video on the page is playing**, so it never covers the player's controls; the three lines still open it.
 Choosing a link closes it, and a new page starts with it closed.

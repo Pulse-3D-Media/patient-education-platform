@@ -45,17 +45,25 @@ export function tabHref(base: "/sign-in" | "/sign-up", redirectUrl: unknown): st
  * Where the new account goes once sign-up is finished: the page it started
  * from when that page is on this same site, otherwise /onboarding (which
  * routes everyone, as before this page existed). A full address on another
- * site, a "//" address (which a browser reads as another site) and anything
- * that cannot be read all fall back to /onboarding.
+ * site, a "//" address (which a browser reads as another site), anything
+ * with a backslash in it, and anything that cannot be read all fall back to
+ * /onboarding.
  *
  * `origin` is this page's own origin (window.location.origin).
  */
 export function safeReturnPath(raw: unknown, origin: string): string {
   const fallback = "/onboarding";
   if (typeof raw !== "string" || raw === "") return fallback;
+  // No page on this site has a backslash in its address, and browsers read
+  // one as a "/", which can turn a path into another site's address.
+  if (raw.includes("\\")) return fallback;
   try {
     const url = new URL(raw, origin);
     if (url.origin !== origin) return fallback;
+    // An address such as "<our site>//other.example" or "/.//other.example"
+    // is on our site, but the path left over starts with "//", and a browser
+    // given that path alone goes to another site.
+    if (url.pathname.startsWith("//") || url.pathname.includes("\\")) return fallback;
     // Never send someone back to the sign-in or sign-up pages themselves.
     if (/^\/sign-(in|up)(\/|$)/.test(url.pathname)) return fallback;
     return `${url.pathname}${url.search}${url.hash}`;

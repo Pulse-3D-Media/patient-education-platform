@@ -63,7 +63,7 @@ If a task seems to need a fifteenth model, stop and ask. (`Video` and `Clinic` a
 Two additive columns on `Clinic`, no new model: `setupStep` (optional text: the step to come back to, or "finished") and `setupDone` (a list of the steps completed, empty by default).
 Every clinic that existed before the migration has `setupStep` empty, which the app reads as set up, so no clinic already open is asked to go through setup and no data script is needed; a clinic gets "clinic" when its row is first made (`upsertClinicForClerkOrg()`).
 The same empty value is how the owner's automatic seat tells a clinic made before the 2026-11-19 rule from one made after (see "Surgeon seats").
-They are written only by `recordSetupStep()` in `lib/db/setup.ts`, under the clinic's row lock, never moving backwards.
+After that first value, set by `upsertClinicForClerkOrg()` when the row is made, they are written only by `recordSetupStep()` in `lib/db/setup.ts`, under the clinic's row lock, never moving backwards.
 
 **Setup reminders (`Clinic.setupReminder`, `Clinic.setupReminderAt`, migration `20261119200000_add_clinic_setup_reminders`, approved by Evan on 2026-11-18).**
 Two additive columns on `Clinic`, no new model: `setupReminder` (a whole number, 0 by default: the number of the latest reminder sent, 1 to 3) and `setupReminderAt` (optional: when it was sent).
@@ -150,7 +150,7 @@ Where one disagrees with `schema.prisma`, `schema.prisma` wins.
 
   brandColor       String?                      // optional brand colour; derived shades preserve contrast
   brandFont        String?                      // approved font key; null uses Inter
-  brandTheme       String?                      // "light" for light staff screens; null or "dark" means dark. Checked by parseBrandTheme(); the patient page and /pulse ignore it
+  brandTheme       String?                      // "dark" for dark staff screens; null (or "light", from before 2026-11-18) means light, the default. Checked by parseBrandTheme(); the patient page and /pulse ignore it
 
   // Billing. See "Billing state" below.
 

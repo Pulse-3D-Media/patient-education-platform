@@ -3,6 +3,7 @@ import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { confirmAdminWithClerk, getCurrentClinic } from "./clinic";
+import { setClinicOwner } from "./db/clinics";
 import { prisma } from "./db/client";
 import { listNotesForClinic } from "./db/notes";
 import * as seatsDb from "./db/seats";
@@ -743,6 +744,23 @@ describe("the owner email", () => {
     // Asked again for the same person: nothing changes, nothing is logged, nothing more is sent.
     expect(await setOwnerByStaff({ clinicId, toUserId: member, staffName: "Evan Miller" })).toMatchObject({ ok: true, message: expect.stringContaining("was already") });
     expect(ownerEmails).toHaveBeenCalledTimes(1);
+  });
+
+  it("Pulse staff overlapping a handover on People: the former owner emailed is the one found under the lock, not the one read before", async () => {
+    const member = user();
+    const handedTo = user();
+    const { clinicId } = await makeClinic(2, [
+      { userId: member, firstName: "Mo", lastName: "Member" },
+      { userId: handedTo, firstName: "Ada", lastName: "Admin", role: "org:admin" },
+    ]);
+    // Forced overlap: staff switch admin on for Mo in Clerk (after the clinic was read); in that gap the owner hands over to Ada.
+    fakeClerk.beforeWrite = async () => {
+      fakeClerk.beforeWrite = null;
+      await setClinicOwner(clinicId, handedTo, { newOwnerName: "Ada Admin", oldOwnerName: "Olive Owner", how: "handed over on the People page" }, "Olive Owner");
+    };
+    expect(await setOwnerByStaff({ clinicId, toUserId: member, staffName: "Evan Miller" })).toMatchObject({ ok: true });
+    expect(await ownerOf(clinicId)).toBe(member);
+    expect(asked()).toEqual([{ clinicId, changeId: "string", newOwnerId: member, changedBy: { pulse: true }, tellFormerOwner: handedTo }]);
   });
 
   it("Pulse staff setting the owner of a clinic that had none tells only the new owner", async () => {

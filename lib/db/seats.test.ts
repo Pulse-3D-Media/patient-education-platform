@@ -7,6 +7,7 @@ import {
   applySeatCheck,
   getSeatHoldForInvitation,
   getSeatSummary,
+  hasInvitationWaiting,
   holdSeatForInvitation,
   linkSeatHold,
   listSeatHolds,
@@ -173,6 +174,18 @@ describe("a seat held by an invitation", () => {
     expect(await listSeatHolds(clinicId)).toHaveLength(1);
     expect(await releaseSeatHold(clinicId, hold.holdId)).toMatchObject({ released: true, summary: { inUse: 0, free: 1 } });
     expect(await reserveSeat(clinicId, user())).toMatchObject({ held: true });
+  });
+
+  it("an invitation is waiting only once Clerk has made it, and only for its own clinic", async () => {
+    const clinicId = await makeClinic(2);
+    const other = await makeClinic(2);
+    expect(await hasInvitationWaiting(clinicId)).toBe(false);
+    const hold = await holdSeatForInvitation(clinicId);
+    if (!hold.held) throw new Error("expected a hold");
+    expect(await hasInvitationWaiting(clinicId)).toBe(false); // held, but Clerk has not made the invitation yet
+    await linkSeatHold(clinicId, hold.holdId, invitation());
+    expect(await hasInvitationWaiting(clinicId)).toBe(true);
+    expect(await hasInvitationWaiting(other)).toBe(false);
   });
 
   it("five invitations at once for the last seat: exactly one holds it", async () => {

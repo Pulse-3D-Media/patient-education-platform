@@ -1,7 +1,7 @@
 "use client";
 
 import { ClerkFailed, TaskChooseOrganization, useAuth, useClerk, useSignUp } from "@clerk/nextjs";
-import { useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 import { safeReturnPath, tabHref } from "@/lib/landing";
 import {
   addPassword,
@@ -9,6 +9,7 @@ import {
   resendCode,
   setUpProvisionalClinic,
   SIGN_UP_WORDS,
+  startIfIdle,
   startSignUp,
   type ClinicApi,
   type Problem,
@@ -67,6 +68,8 @@ export function SetUpClinicForm({ redirectUrl }: { redirectUrl?: string }) {
   const [problem, setProblem] = useState<Problem | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  /** Set the moment a step starts, so a second press in the same moment cannot start another (state changes only on the next draw). */
+  const running = useRef(false);
   /** Where the new account goes once Clerk has finished with it (the page it came from, or /onboarding). */
   const [destination, setDestination] = useState("/onboarding");
 
@@ -97,19 +100,21 @@ export function SetUpClinicForm({ redirectUrl }: { redirectUrl?: string }) {
 
   /** Runs one step, one at a time, keeping every box as typed. */
   async function run(work: () => Promise<void>) {
-    if (busy) return;
+    if (running.current) return;
     setProblem(null);
     setNote(null);
     if (!isLoaded) {
       setProblem({ message: SIGN_UP_WORDS.stillLoading, field: null });
       return;
     }
+    if (!startIfIdle(running)) return;
     setBusy(true);
     try {
       await work();
     } catch {
       setProblem({ message: SIGN_UP_WORDS.unreachable, field: null });
     } finally {
+      running.current = false;
       setBusy(false);
     }
   }

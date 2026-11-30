@@ -9,6 +9,7 @@ import { formatCents } from "@/lib/pricing";
 import { finishTeamStepAction, sendSetupInvitationsAction, type InviteOutcome } from "../actions";
 import { SETUP_PRIMARY, SETUP_SECONDARY, StepProblem } from "../SetupButtons";
 import { StepBody, StepHeading } from "../SetupFrame";
+import { markStepSaved } from "../StepLink";
 
 const plural = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`;
 
@@ -75,7 +76,11 @@ export function TeamStepForm({
       }
       setBoxes(remaining);
       setProblems(reasons);
-      if (outcome.sent.length > 0) router.refresh();
+      if (outcome.sent.length > 0) {
+        // Those invitations went out: Back and the step list no longer ask about unsaved typing (StepLink.tsx).
+        markStepSaved();
+        router.refresh();
+      }
     });
   }
 

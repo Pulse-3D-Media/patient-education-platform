@@ -15,11 +15,16 @@ import "server-only";
  *                    for example "Pulse 3D <links@pulse3dmedia.com>". Not a
  *                    secret, but a setting, so it is not written into code.
  *
- * With either one missing the app runs exactly as before: sendEmail()
- * answers "not-configured" and nothing is sent. The one email so far (a
- * patient asking for a paused link to be turned back on) is written to the
- * database before it is sent and listed on the clinic's overview, so a
- * missing key loses nothing; the office just is not told by email.
+ * A third, EMAIL_REPLY_TO, is optional: where a reply goes, for the emails
+ * that invite one (the setup reminders and the owner email). Not a secret.
+ *
+ * With either of the first two missing the app runs exactly as before:
+ * sendEmail() answers "not-configured" and nothing is sent. The emails it
+ * sends are a patient asking for a paused link to be turned back on, the
+ * setup reminders, the owner email, and the alerts to Pulse staff. The first
+ * is written to the database before it is sent and listed on the clinic's
+ * overview, so a missing key loses nothing there; the office just is not
+ * told by email. The others are simply not sent.
  *
  * sendEmail() never throws. A refusal from the service and a service that
  * cannot be reached are both answered with a reason, and only the KIND of

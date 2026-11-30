@@ -183,9 +183,19 @@ export default async function BillingPage(props: BillingPageProps = {}) {
             </p>
           )}
 
-          {checkout && <WaitingChanges list={list} view={checkout} />}
+          <PlanSection
+            list={list}
+            view={view}
+            subscription={subscription}
+            status={checkout?.billingStatus ?? "NONE"}
+            managed={managed}
+            canPayHere={canPayHere}
+            canChange={canChange && !changing}
+            changeScheduled={Boolean(checkout?.scheduled)}
+          />
 
-          <PlanSection list={list} view={view} subscription={subscription} status={checkout?.billingStatus ?? "NONE"} managed={managed} canPayHere={canPayHere} canChange={canChange && !changing} />
+          {/* Below the plan, because its words say "your plan is still the one above". */}
+          {checkout && <WaitingChanges list={list} view={checkout} />}
 
           {/* Where the library's "Add to your plan" link lands: the picker, the change form, or the words that stand in for them. */}
           {/* The scroll margin keeps the card's heading clear of the banner across the top (64px tall). */}
@@ -452,6 +462,7 @@ function PlanSection({
   managed,
   canPayHere,
   canChange,
+  changeScheduled,
 }: {
   list: CategoryDetails[];
   view: Awaited<ReturnType<typeof getBillingView>>;
@@ -461,6 +472,8 @@ function PlanSection({
   canPayHere: boolean;
   /** True when the change form can be opened and is not open yet. */
   canChange: boolean;
+  /** A change is scheduled for the renewal, so the next payment's amount is not this plan's: only the date is shown. */
+  changeScheduled: boolean;
 }) {
   const seatsInUse = view?.seatsInUse ?? null;
   const rows: { label: string; value: ReactNode }[] = [];
@@ -474,11 +487,14 @@ function PlanSection({
     rows.push({ label: "Seats", value: seatsInUse !== null ? `${seatsInUse} of ${plan.seats} in use` : `${plan.seats} ${plan.seats === 1 ? "seat" : "seats"}` });
     rows.push({ label: "Billed", value: plan.interval === "YEAR" ? "Yearly" : "Monthly" });
     rows.push({
-      label: ended ? "Ended" : subscription.cancelAt ? "Ends" : status === "PAST_DUE" ? "Missed payment" : "Next payment",
+      label: ended ? "Ended" : subscription.cancelAt ? "Ends" : status === "PAST_DUE" ? "Missed payment" : changeScheduled && subscription.currentPeriodEnd ? "Renews on" : "Next payment",
       value: ended ? (
         `You paid ${formatCents(plan.totalCents)} per ${per}`
       ) : subscription.cancelAt ? (
         `${subscription.cancelAt.toLocaleDateString("en-US", DATE_WORDS)}. A cancellation is scheduled; the plan stays active until then.`
+      ) : changeScheduled && status !== "PAST_DUE" && subscription.currentPeriodEnd ? (
+        // The change waiting below starts on this date, so this plan's amount is not what will be charged then: the date alone.
+        subscription.currentPeriodEnd.toLocaleDateString("en-US", DATE_WORDS)
       ) : subscription.currentPeriodEnd ? (
         <>
           <strong className="font-semibold">{formatCents(plan.totalCents)}</strong> {status === "PAST_DUE" ? "due on" : "on"} {subscription.currentPeriodEnd.toLocaleDateString("en-US", DATE_WORDS)}

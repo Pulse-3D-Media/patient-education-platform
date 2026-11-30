@@ -512,6 +512,11 @@ describe("/admin/billing: a clinic that is paying, whose billing any office admi
     expect(html).toContain("Cancel this change");
     // The plan in force is still the one shown as the subscription.
     expect(html).toContain("$267.00");
+    // The change starts on the renewal date, so that date is shown with no amount: $267.00 is not what will be charged then.
+    expect(html).toMatch(/<dt[^>]*>Renews on<\/dt><dd[^>]*>November 1, 2026<\/dd>/);
+    expect(html).not.toContain(">Next payment<");
+    // The waiting card sits below the plan, as its words ("the one above") say.
+    expect(html.indexOf('id="plan-heading"')).toBeLessThan(html.indexOf('id="waiting-heading"'));
   });
 
   it("an upgrade whose payment did not go through is shown as waiting, with nothing changed, a way to pay and a way to cancel; the form is closed meanwhile", async () => {
@@ -523,6 +528,7 @@ describe("/admin/billing: a clinic that is paying, whose billing any office admi
     expect(html).toContain("Waiting for its payment:");
     expect(html).toContain("5 surgeon seats; $445.00 per month");
     expect(html).toContain("so nothing has changed: your plan is still the one above");
+    expect(html.indexOf('id="plan-heading"')).toBeLessThan(html.indexOf('id="waiting-heading"'));
     expect(html).toContain("Pay now on Stripe’s page");
     expect(html).toContain("Cancel this change");
     expect(html).not.toContain("Review change");

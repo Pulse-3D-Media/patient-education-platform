@@ -2,7 +2,8 @@
 
 import { revalidatePath } from "next/cache";
 import { ADMIN_CHECK_UNREACHABLE, confirmAdminWithClerk, getCurrentClinicId } from "@/lib/clinic";
-import { createQrCode, getLiveQrCodeSender, replaceQrCode, retireQrCode } from "@/lib/db/qr-codes";
+import { createQrCode, getLiveQrCodeSender, renameQrCode, replaceQrCode, retireQrCode } from "@/lib/db/qr-codes";
+import { readQrLabel } from "@/lib/qr-label";
 import { createShare, SenderRefusedError, ShareRefusedError } from "@/lib/db/shares";
 import { errorKind } from "@/lib/error-kind";
 import { ShareTermsError } from "@/lib/expiry";
@@ -88,8 +89,12 @@ export async function createLinkAction(videoId: unknown, senderUserId: unknown):
 // from Clerk.
 // ---------------------------------------------------------------------------
 
-/** What the "Printed QR code" button gets back: the live code for that procedure and surgeon (made now, or already there), or a sentence to show. */
-export type QrCodeResult = { ok: true; id: string; created: boolean } | { ok: false; error: string };
+/**
+ * What the "Make printed code" button gets back: the live code for that
+ * procedure and surgeon (made now, or already there) with its name as it now
+ * stands, or a sentence to show.
+ */
+export type QrCodeResult = { ok: true; id: string; created: boolean; label: string | null } | { ok: false; error: string };
 
 /** Shown when a printed-code change failed for a reason the admin cannot do anything about. */
 const COULD_NOT_CHANGE_CODE = "That could not be done just now. Nothing was changed. Try again in a moment.";
@@ -98,13 +103,20 @@ const COULD_NOT_CHANGE_CODE = "That could not be done just now. Nothing was chan
  * Make the printed code for one procedure from one surgeon, or hand back the
  * one that is already live for them (one per procedure per surgeon). Pressing
  * twice, or two admins at once, ends with one code.
+ *
+ * `label` is the optional name for where the code goes (lib/qr-label.ts),
+ * checked here on the server before anything else is asked; empty means no
+ * name. If the pair already has a code, a typed name is given to it, and an
+ * empty box leaves its name as it was.
  */
-export async function createQrCodeAction(videoId: unknown, senderUserId: unknown): Promise<QrCodeResult> {
+export async function createQrCodeAction(videoId: unknown, senderUserId: unknown, label?: unknown): Promise<QrCodeResult> {
   try {
     if (!(await isClinicAdmin())) return { ok: false, error: NOT_ALLOWED_MESSAGE };
     const clinicId = await getCurrentClinicId();
     if (!clinicId) return { ok: false, error: NOT_ALLOWED_MESSAGE };
     if (typeof videoId !== "string" || !videoId.trim()) return { ok: false, error: "No video was selected." };
+    const name = readQrLabel(label);
+    if ("error" in name) return { ok: false, error: name.error };
 
     // A printed code never runs out, so ask Clerk itself that this person is still an admin here
     // (the session token can be a minute old), as Retire and Replace do. Its answer carries the
@@ -115,13 +127,46 @@ export async function createQrCodeAction(videoId: unknown, senderUserId: unknown
     const sender = await resolveSender(clinicId, senderUserId);
     if (!sender.ok) return { ok: false, error: sender.message };
 
-    const made = await createQrCode(clinicId, videoId.trim(), sender.sender, live.name);
+    const made = await createQrCode(clinicId, videoId.trim(), sender.sender, live.name, { label: name.label });
     revalidatePath("/admin/links");
-    return { ok: true, id: made.id, created: made.created };
+    revalidatePath("/admin");
+    return { ok: true, id: made.id, created: made.created, label: made.label };
   } catch (error) {
     if (error instanceof ShareRefusedError || error instanceof SenderRefusedError) return { ok: false, error: error.message };
     console.error("Making a printed QR code failed", errorKind(error));
     return { ok: false, error: COULD_NOT_CHANGE_CODE };
+  }
+}
+
+/**
+ * Change or clear the office's name for one of this clinic's live printed
+ * codes, from the code's detail on Shared links. The name is checked here
+ * (lib/qr-label.ts); the code is looked up within the signed-in admin's
+ * clinic only, and a retired code keeps its name. The same name twice
+ * changes nothing. Clerk is asked live that this person is still an admin,
+ * as for the other printed-code actions, and its answer carries the name for
+ * the clinic log.
+ */
+export async function renameQrCodeAction(qrCodeId: unknown, label: unknown): Promise<ActionResult> {
+  try {
+    if (!(await isClinicAdmin())) return { error: NOT_ALLOWED_MESSAGE };
+    const clinicId = await getCurrentClinicId();
+    if (!clinicId) return { error: NOT_ALLOWED_MESSAGE };
+    if (typeof qrCodeId !== "string" || !qrCodeId) return { error: "We couldn't find that printed code for your clinic." };
+    const name = readQrLabel(label);
+    if ("error" in name) return { error: name.error };
+
+    const live = await confirmAdminWithClerk(clinicId);
+    if (!live.ok) return { error: live.reason === "unreachable" ? ADMIN_CHECK_UNREACHABLE : NOT_ALLOWED_MESSAGE };
+    const outcome = await renameQrCode(clinicId, qrCodeId, name.label, live.name);
+    if (outcome.ok) {
+      revalidatePath("/admin/links");
+      revalidatePath("/admin");
+    }
+    return outcome.ok ? { message: outcome.message } : { error: outcome.message };
+  } catch (error) {
+    console.error("Renaming a printed QR code failed", errorKind(error));
+    return { error: COULD_NOT_CHANGE_CODE };
   }
 }
 

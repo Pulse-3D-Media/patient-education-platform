@@ -63,10 +63,14 @@ export default async function PrintedCodePamphletPage({ params }: PageProps<"/ad
       <style>{PRINT_CSS}</style>
 
       {/* Toolbar: on screen only, never on paper */}
-      <div className="mx-auto flex w-[8.5in] items-center justify-between py-4 print:hidden">
-        <Link href={`/admin/links?code=${id}`} className="text-sm font-medium text-[#1e5668] hover:underline">
-          Back to shared links
-        </Link>
+      <div className="mx-auto flex w-[8.5in] items-center justify-between gap-4 py-4 print:hidden">
+        <div className="min-w-0">
+          <Link href={`/admin/links?code=${id}`} className="text-sm font-medium text-[#1e5668] hover:underline">
+            Back to shared links
+          </Link>
+          {/* The office's own name for the code, so the right sheet goes to the right place. On screen only: never on the paper (print:hidden on this whole bar). */}
+          {qr.label && <p className="mt-1 break-words text-lg font-semibold">{qr.label}</p>}
+        </div>
         <PrintButton />
       </div>
       {where.testOnly && (

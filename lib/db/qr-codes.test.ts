@@ -8,6 +8,7 @@ import {
   getQrCodeByCode,
   listLiveQrCodesForClinic,
   listQrCodesForPulse,
+  renameQrCode,
   replaceQrCode,
   retireQrCode,
 } from "./qr-codes";
@@ -118,7 +119,7 @@ describe("making a printed code", () => {
     const clinic = await makeClinic([surgeon]);
     const first = await createQrCode(clinic, video.id, sender(surgeon), "Ann Admin");
     const again = await createQrCode(clinic, video.id, sender(surgeon), "Ann Admin");
-    expect(again).toEqual({ id: first.id, created: false });
+    expect(again).toEqual({ id: first.id, created: false, label: null });
     expect(await prisma.qrCode.count({ where: { clinicId: clinic } })).toBe(1);
     expect(await prisma.clinicNote.count({ where: { clinicId: clinic } })).toBe(1);
   });
@@ -467,5 +468,121 @@ describe("the lists", () => {
     expect(report.rows[0]).toMatchObject({ issuedToday: 2, issuedRecently: 4, retiredAt: null });
     expect(report.rows[1]).toMatchObject({ issuedToday: 0, issuedRecently: 0 });
     expect(report.rows[1].retiredAt).not.toBeNull();
+  });
+});
+
+describe("a printed code's name (staff side only)", () => {
+  it("is saved when the code is made, and empty when none was typed", async () => {
+    const [one, two] = [surgeonId(), surgeonId()];
+    const clinic = await makeClinic([one, two]);
+    const named = await createQrCode(clinic, video.id, sender(one), "Ann Admin", { label: "Front desk pamphlet" });
+    const plain = await createQrCode(clinic, video.id, sender(two), "Ann Admin");
+    expect(named).toMatchObject({ created: true, label: "Front desk pamphlet" });
+    expect(plain).toMatchObject({ created: true, label: null });
+    const rows = (await listLiveQrCodesForClinic(clinic)).rows;
+    expect(rows.find((row) => row.id === named.id)?.label).toBe("Front desk pamphlet");
+    expect(rows.find((row) => row.id === plain.id)?.label).toBeNull();
+    expect((await getLiveQrCodeForClinic(clinic, named.id))?.label).toBe("Front desk pamphlet");
+  });
+
+  it("is kept on the code already live for the pair when the box is left empty, and replaced (and logged) when a new name is typed", async () => {
+    const surgeon = surgeonId();
+    const clinic = await makeClinic([surgeon]);
+    const first = await createQrCode(clinic, video.id, sender(surgeon), "Ann Admin", { label: "Front desk pamphlet" });
+    // Empty box: the existing code and its name are handed back, nothing written.
+    expect(await createQrCode(clinic, video.id, sender(surgeon), "Ann Admin")).toEqual({ id: first.id, created: false, label: "Front desk pamphlet" });
+    expect(await prisma.clinicNote.count({ where: { clinicId: clinic } })).toBe(1);
+    // A new name typed: the same code takes it, with one log entry saying what it was.
+    expect(await createQrCode(clinic, video.id, sender(surgeon), "Ann Admin", { label: "Waiting room wall" })).toEqual({ id: first.id, created: false, label: "Waiting room wall" });
+    // The same name again changes nothing.
+    expect(await createQrCode(clinic, video.id, sender(surgeon), "Ann Admin", { label: "Waiting room wall" })).toEqual({ id: first.id, created: false, label: "Waiting room wall" });
+    expect(await prisma.qrCode.count({ where: { clinicId: clinic } })).toBe(1);
+    const notes = await prisma.clinicNote.findMany({ where: { clinicId: clinic, body: { contains: "renamed" } }, select: { body: true } });
+    expect(notes).toHaveLength(1);
+    expect(notes[0].body).toContain('from "Front desk pamphlet" to "Waiting room wall"');
+  });
+
+  it("is renamed, cleared and named again from the code's detail; the same name twice changes and logs nothing", async () => {
+    const surgeon = surgeonId();
+    const clinic = await makeClinic([surgeon]);
+    const made = await createQrCode(clinic, video.id, sender(surgeon), "Ann Admin");
+    const labelOf = async () => (await prisma.qrCode.findUniqueOrThrow({ where: { id: made.id }, select: { label: true } })).label;
+
+    expect(await renameQrCode(clinic, made.id, "Front desk pamphlet", "Ann Admin")).toMatchObject({ ok: true, id: made.id });
+    expect(await labelOf()).toBe("Front desk pamphlet");
+    expect(await renameQrCode(clinic, made.id, "Front desk pamphlet", "Ann Admin")).toMatchObject({ ok: true, message: expect.stringContaining("Nothing needed changing") });
+    expect(await renameQrCode(clinic, made.id, "Waiting room wall", "Ann Admin")).toMatchObject({ ok: true });
+    expect(await labelOf()).toBe("Waiting room wall");
+    expect(await renameQrCode(clinic, made.id, null, "Ann Admin")).toMatchObject({ ok: true, message: expect.stringContaining("no longer has a name") });
+    expect(await labelOf()).toBeNull();
+
+    // Three changes, three entries (the repeat wrote none), each under the admin's name; the code itself never in the log.
+    const notes = await prisma.clinicNote.findMany({ where: { clinicId: clinic, body: { contains: "name" } }, select: { body: true, authorName: true } });
+    expect(notes).toHaveLength(3);
+    expect(notes.every((note) => note.authorName === "Ann Admin (clinic admin)")).toBe(true);
+    const code = await codeOf(made.id);
+    expect(notes.some((note) => note.body.includes(code))).toBe(false);
+  });
+
+  it("two renames at once both finish, and the log describes what each one actually replaced", async () => {
+    const surgeon = surgeonId();
+    const clinic = await makeClinic([surgeon]);
+    const made = await createQrCode(clinic, video.id, sender(surgeon), "Ann Admin", { label: "Start" });
+    const results = await Promise.all([renameQrCode(clinic, made.id, "One", "A"), renameQrCode(clinic, made.id, "Two", "B")]);
+    expect(results.every((result) => result.ok)).toBe(true);
+    const final = (await prisma.qrCode.findUniqueOrThrow({ where: { id: made.id }, select: { label: true } })).label;
+    const bodies = (await prisma.clinicNote.findMany({ where: { clinicId: clinic, body: { contains: "renamed" } }, select: { body: true } })).map((note) => note.body);
+    expect(bodies).toHaveLength(2);
+    // Whichever went first replaced "Start"; the second replaced the first one's name, never "Start" again.
+    const first = final === "One" ? "Two" : "One";
+    expect(bodies.some((body) => body.includes(`from "Start" to "${first}"`))).toBe(true);
+    expect(bodies.some((body) => body.includes(`from "${first}" to "${final}"`))).toBe(true);
+  });
+
+  it("will not rename another clinic's code, and leaves its name as it was", async () => {
+    const surgeon = surgeonId();
+    const mine = await makeClinic([surgeon]);
+    const theirs = await makeClinic([surgeon]);
+    const made = await createQrCode(theirs, video.id, sender(surgeon), "Ann Admin", { label: "Their wall" });
+    expect(await renameQrCode(mine, made.id, "Mine now", "Intruder")).toEqual({ ok: false, message: "We couldn't find that printed code for your clinic." });
+    expect(await renameQrCode(mine, "not-a-real-id", "Mine now", "Intruder")).toMatchObject({ ok: false });
+    expect((await prisma.qrCode.findUniqueOrThrow({ where: { id: made.id }, select: { label: true } })).label).toBe("Their wall");
+    expect(await prisma.clinicNote.count({ where: { clinicId: mine } })).toBe(0);
+  });
+
+  it("is kept, read-only, on a retired code", async () => {
+    const surgeon = surgeonId();
+    const clinic = await makeClinic([surgeon]);
+    const made = await createQrCode(clinic, video.id, sender(surgeon), "Ann Admin", { label: "Front desk pamphlet" });
+    await retireQrCode(clinic, made.id, "Ann Admin");
+    expect(await renameQrCode(clinic, made.id, "Something else", "Ann Admin")).toMatchObject({ ok: false, message: expect.stringContaining("retired") });
+    expect(await renameQrCode(clinic, made.id, null, "Ann Admin")).toMatchObject({ ok: false });
+    expect((await prisma.qrCode.findUniqueOrThrow({ where: { id: made.id }, select: { label: true } })).label).toBe("Front desk pamphlet");
+  });
+
+  it("goes with the code when it is replaced: the new code keeps the old one's name", async () => {
+    const surgeon = surgeonId();
+    const clinic = await makeClinic([surgeon]);
+    const old = await createQrCode(clinic, video.id, sender(surgeon), "Ann Admin", { label: "Waiting room wall" });
+    const result = await replaceQrCode(clinic, old.id, sender(surgeon), "Ann Admin");
+    expect(result.ok).toBe(true);
+    const fresh = await prisma.qrCode.findUniqueOrThrow({ where: { id: (result as { id: string }).id }, select: { label: true, retiredAt: true } });
+    expect(fresh).toEqual({ label: "Waiting room wall", retiredAt: null });
+    // The retired one keeps its name too.
+    expect((await prisma.qrCode.findUniqueOrThrow({ where: { id: old.id }, select: { label: true } })).label).toBe("Waiting room wall");
+  });
+
+  it("never reaches the patient: the /q page's read and the link a Play tap makes carry no name", async () => {
+    const surgeon = surgeonId();
+    const clinic = await makeClinic([surgeon]);
+    const made = await createQrCode(clinic, video.id, sender(surgeon), "Ann Admin", { label: "Front desk pamphlet" });
+    const code = await codeOf(made.id);
+    const page = await getQrCodeByCode(code);
+    expect(page).not.toBeNull();
+    expect(page).not.toHaveProperty("label");
+    expect(JSON.stringify(page)).not.toContain("Front desk pamphlet");
+    const issued = await issueShareFromQrCode(code, key());
+    expect(issued.ok).toBe(true);
+    expect(JSON.stringify(issued)).not.toContain("Front desk pamphlet");
   });
 });

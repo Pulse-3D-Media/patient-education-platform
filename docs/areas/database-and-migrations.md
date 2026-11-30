@@ -71,6 +71,11 @@ Every existing clinic gets 0 and empty, and no data script is needed: a clinic m
 They are written only by `claimSetupReminder()` in `lib/db/setup-reminders.ts`, under the clinic's row lock, before the email is sent (see "The daily job: setup reminder emails").
 Nothing about the person emailed is stored.
 
+**A printed code's name (`QrCode.label`, migration `20261130120000_add_qr_code_label`, approved by Evan on 2026-11-30).**
+One additive, optional text column on `QrCode`, no new model: the office's own name for where the code goes, staff side only (see "Printed QR codes").
+Every code that existed before the migration has it empty, which reads as no name, so no data script is needed.
+It is written only by `createQrCode()`, `replaceQrCode()` and `renameQrCode()` in `lib/db/qr-codes.ts`.
+
 **Why `Clinic` existed in Phase 1 when there was only one of them.**
 Adding a tenant column to a table that already holds real customer data is a migration plus a hunt through every query for the ones that forgot to filter.
 Adding it early cost one table and one column.

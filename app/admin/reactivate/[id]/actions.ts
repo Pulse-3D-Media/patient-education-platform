@@ -52,7 +52,8 @@ export async function reactivateLinkAction(_previous: ReactivateState, formData:
     if (!live.ok) return { ok: false, message: live.reason === "unreachable" ? ADMIN_CHECK_UNREACHABLE : NOT_ADMIN };
     const outcome = await renewShareForClinic(clinicId, shareId, live.name);
     if (outcome.ok) {
-      // The overview's waiting list and its newest links, and this page's own details.
+      // The overview's waiting list (the link leaves it; the overview keeps its detail, with this sentence, on screen
+      // until the admin moves on: keepGone in app/admin/SplitView.tsx), and this page's own details.
       revalidatePath("/admin");
       revalidatePath(`/admin/reactivate/${shareId}`);
     }

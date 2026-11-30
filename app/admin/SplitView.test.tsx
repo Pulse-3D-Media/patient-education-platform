@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { SplitView } from "./SplitView";
+import { detailToShow, SplitView } from "./SplitView";
 
 /**
  * The list-and-detail layout of Overview, Shared links and People, drawn the
@@ -54,5 +54,33 @@ describe("SplitView", () => {
     const html = renderToStaticMarkup(<SplitView title="Overview" param="item" groups={[{ items: [] }]} empty={<p>Nothing here</p>} emptyDetail={<p>Nothing to show</p>} />);
     expect(html).toContain("Nothing here");
     expect(html).toContain("Nothing to show");
+  });
+});
+
+describe("detailToShow: an item that leaves the list", () => {
+  const a = { key: "a", detail: <p>A</p> };
+  const b = { key: "b", detail: <p>B</p> };
+  const doneA = { key: "a", detail: <p>A, with the server&apos;s Done sentence</p> };
+
+  it("normally shows the chosen item, or the first", () => {
+    expect(detailToShow({ listed: [a, b], all: [a, b], chosen: null, lastShown: null, keepGone: true })).toBe(a);
+    expect(detailToShow({ listed: [a, b], all: [a, b], chosen: "b", lastShown: a, keepGone: true })).toBe(b);
+  });
+
+  it("with keepGone, the detail on screen stays after its item leaves the list (Confirm on Overview), instead of the next item jumping in", () => {
+    // Shown by default as the first item, then gone.
+    expect(detailToShow({ listed: [b], all: [b], chosen: null, lastShown: doneA, keepGone: true })).toBe(doneA);
+    // Chosen on purpose, then gone.
+    expect(detailToShow({ listed: [b], all: [b], chosen: "a", lastShown: doneA, keepGone: true })).toBe(doneA);
+    // The last one, so the list is now empty.
+    expect(detailToShow({ listed: [], all: [], chosen: null, lastShown: doneA, keepGone: true })).toBe(doneA);
+  });
+
+  it("once the admin chooses something else, that shows", () => {
+    expect(detailToShow({ listed: [b], all: [b], chosen: "b", lastShown: doneA, keepGone: true })).toBe(b);
+  });
+
+  it("without keepGone (Shared links, People), a gone item falls back to the first, as before", () => {
+    expect(detailToShow({ listed: [b], all: [b], chosen: "a", lastShown: doneA, keepGone: false })).toBe(b);
   });
 });

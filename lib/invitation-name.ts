@@ -35,8 +35,9 @@ export function invitationAcceptUrl(signUpUrl: string, clinicName: string | null
 /** The clinic's name from an address, cleaned, or null when there is none or it is not usable. */
 export function readInvitedClinicName(value: unknown): string | null {
   if (typeof value !== "string") return null;
-  // Control characters out, runs of spaces (and line breaks) made one space.
-  const name = value.replace(/[\u0000-\u001f\u007f-\u009f]/g, " ").replace(/\s+/g, " ").trim();
+  // Control characters, and the characters that flip the direction of text (which can make words read differently
+  // from what they are), out; runs of spaces (and line breaks) made one space.
+  const name = value.replace(/[\u0000-\u001f\u007f-\u009f‪-‮⁦-⁩]/g, " ").replace(/\s+/g, " ").trim();
   if (!name || name.length > INVITED_CLINIC_MAX) return null;
   return name;
 }

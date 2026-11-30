@@ -18,6 +18,13 @@ describe("reading the name back on the sign-up page", () => {
     expect(readInvitedClinicName("  Wasatch \n  Orthopedics\u0000 ")).toBe("Wasatch Orthopedics");
   });
 
+  it("takes out the characters that flip the direction of text", () => {
+    expect(readInvitedClinicName("Wasatch‮ scipedohtrO")).toBe("Wasatch scipedohtrO");
+    expect(readInvitedClinicName("‪Wasatch‫ ‬Orthopedics‭")).toBe("Wasatch Orthopedics");
+    expect(readInvitedClinicName("⁦Wasatch⁧ ⁨Orthopedics⁩")).toBe("Wasatch Orthopedics");
+    expect(readInvitedClinicName("‮⁦")).toBeNull();
+  });
+
   it("refuses anything that is not a short piece of text", () => {
     expect(readInvitedClinicName(undefined)).toBeNull();
     expect(readInvitedClinicName(["a", "b"])).toBeNull();

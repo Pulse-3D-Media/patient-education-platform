@@ -121,9 +121,20 @@ export async function listSeatHolds(clinicId: string): Promise<HoldRow[]> {
 }
 
 /** Whether one person holds a seat at this clinic, with the name typed for them for patients. Null when they hold none. A plain read, for a page deciding what to show. */
-export async function getSeatFor(clinicId: string, clerkUserId: string): Promise<{ displayName: string | null } | null> {
+export async function getSeatFor(clinicId: string, clerkUserId: string): Promise<{ displayName: string | null; reservedAt: Date } | null> {
   if (!isClerkUserId(clerkUserId)) return null;
-  return prisma.seatAllocation.findUnique({ where: { clinicId_clerkUserId: { clinicId, clerkUserId } }, select: { displayName: true } });
+  return prisma.seatAllocation.findUnique({ where: { clinicId_clerkUserId: { clinicId, clerkUserId } }, select: { displayName: true, reservedAt: true } });
+}
+
+/**
+ * Is an invitation from this clinic out there that someone may have just
+ * accepted (a seat held for an invitation Clerk has made)? The join screen
+ * asks before it checks the seats against Clerk, so that check runs only
+ * when it could turn a held seat into the person's own.
+ */
+export async function hasInvitationWaiting(clinicId: string): Promise<boolean> {
+  const hold = await prisma.seatInvitation.findFirst({ where: { clinicId, clerkInvitationId: { not: null } }, select: { id: true } });
+  return hold !== null;
 }
 
 /** Everyone holding a seat at one clinic, with the name typed for them for patients (null means the default). */

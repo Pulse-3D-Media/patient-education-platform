@@ -24,6 +24,7 @@ vi.mock("@clerk/nextjs/server", () => ({ auth: vi.fn(async () => ({ userId: "use
 vi.mock("@/lib/roles", () => ({ isClinicAdmin: vi.fn(async () => true) }));
 vi.mock("@/lib/clinic", () => ({ getCurrentClinicId: vi.fn(async () => "clinic_vitest"), requireClinicPage: vi.fn() }));
 vi.mock("@/lib/db/setup", () => ({ recordSetupStep: vi.fn() }));
+vi.mock("@/lib/db/seats", () => ({ getSeatSummary: vi.fn() }));
 vi.mock("@/app/admin/people/actions", () => ({ inviteAction: vi.fn() }));
 vi.mock("@/app/admin/branding/actions", () => ({ saveClinicNameAction: vi.fn(), saveClinicBrandingPartAction: vi.fn(), uploadClinicLogoAction: vi.fn() }));
 vi.mock("@/lib/senders", () => ({ resolveSender: vi.fn() }));
@@ -38,6 +39,8 @@ vi.mock("@/lib/qr", () => ({ qrSvg: async () => "<svg></svg>" }));
 const { isClinicAdmin } = await import("@/lib/roles");
 const { getCurrentClinicId, requireClinicPage } = await import("@/lib/clinic");
 const { recordSetupStep } = await import("@/lib/db/setup");
+const { getSeatSummary } = await import("@/lib/db/seats");
+const { seatSummary } = await import("@/lib/seats");
 const { inviteAction } = await import("@/app/admin/people/actions");
 const { saveClinicNameAction, saveClinicBrandingPartAction, uploadClinicLogoAction } = await import("@/app/admin/branding/actions");
 const { resolveSender } = await import("@/lib/senders");
@@ -63,6 +66,8 @@ beforeEach(() => {
   vi.mocked(isClinicAdmin).mockResolvedValue(true);
   vi.mocked(getCurrentClinicId).mockResolvedValue("clinic_vitest");
   vi.mocked(recordSetupStep).mockImplementation(async (_clinicId, step) => progressAt(step === "test" ? null : "branding") as never);
+  // Five seats, one taken: four free.
+  vi.mocked(getSeatSummary).mockResolvedValue(seatSummary(5, 1));
 });
 
 describe("the gate", () => {
@@ -189,6 +194,28 @@ describe("step 3, invitations", () => {
       ],
     });
     expect(recordSetupStep).not.toHaveBeenCalled();
+  });
+
+  it("tries no more addresses than there are free seats, and answers the rest with the seats-full sentence", async () => {
+    vi.mocked(inviteAction).mockResolvedValue({ message: "Invitation sent." });
+    vi.mocked(getSeatSummary).mockResolvedValue(seatSummary(3, 1));
+    const result = await outcome(() => actions.sendSetupInvitationsAction(["a@clinic.example", "b@clinic.example", "c@clinic.example", "d@clinic.example"]));
+    expect(vi.mocked(inviteAction).mock.calls.map(([email]) => email)).toEqual(["a@clinic.example", "b@clinic.example"]);
+    expect(result).toEqual({
+      sent: ["a@clinic.example", "b@clinic.example"],
+      failed: [
+        { email: "c@clinic.example", message: "All 3 seats are taken. Revoke an invitation or remove someone first, or add seats on the Billing page." },
+        { email: "d@clinic.example", message: "All 3 seats are taken. Revoke an invitation or remove someone first, or add seats on the Billing page." },
+      ],
+    });
+    expect(recordSetupStep).not.toHaveBeenCalled();
+  });
+
+  it("with no seat free, still tries the first address once (People's invite checks the seats with Clerk), and no more", async () => {
+    vi.mocked(inviteAction).mockResolvedValue({ error: "All 2 seats are taken." });
+    vi.mocked(getSeatSummary).mockResolvedValue(seatSummary(2, 2));
+    await outcome(() => actions.sendSetupInvitationsAction(["a@clinic.example", "b@clinic.example", "c@clinic.example"]));
+    expect(inviteAction).toHaveBeenCalledTimes(1);
   });
 
   it("asks for an address when every box is empty, and refuses a list that is not text", async () => {

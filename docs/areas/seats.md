@@ -32,6 +32,7 @@ A person with no row is **waiting for a seat**: they can browse and play the lib
   In the library, an account owner without a seat is offered **Take a seat** when one is free (`takeMySeatAction()`, which is Give a seat on People for themselves, with the same checks), and any office admin without a seat is pointed at People, instead of being told to ask an office admin (`noSeatHelp()` in `lib/seats.ts`).
 - **Invitations are sent from `/admin/people`, or from setup's team step, never before the clinic is paid for.**
   Setup's team step (`/onboarding/setup/team`) has one email box per seat nobody holds and no invitation holds, and sends each address through People's own invite action, always as a member (nothing about admins is asked in setup); each address is answered on its own, so a bad, repeated or already-invited address keeps its box with the reason under it.
+  One press tries no more addresses than there are free seats (at least one, so People's own check against Clerk still runs when none is free), and any address past that gets People's "all seats are taken" sentence without a call to Clerk.
   Until the clinic is open the page says "Choose a plan first" and the actions refuse (they use `getCurrentClinicId()`, which is null for a closed clinic).
   `inviteSomeone()` in `lib/seat-changes.ts` holds a seat first, then asks Clerk to send the invitation with the hold's id in its public metadata (`{ seatHold: id }`), then records Clerk's invitation id on the hold.
   If Clerk refuses, the hold is let go; if the server dies in between, the hold lets itself go after `PENDING_WINDOW_MS` (two minutes), or is linked by the next check if the invitation did go out.
@@ -87,7 +88,10 @@ A person with no row is **waiting for a seat**: they can browse and play the lib
   There is no "go back to the default" any more: once chosen, a name is changed, not cleared.
   One editor (`SenderNameForm` in `components/ui`) is used in three places.
   **An invited person** enters their own on the join screen when they accept (`/onboarding/join`, decided by Evan on 2026-11-19, screen 05-join): the admin only types an email.
-  Clerk's sign-up form sends them there once the invitation is accepted (and `/onboarding` sends a member there too); the page turns their invitation's held seat into theirs if the seat check has not done it yet, shows the editor only to someone holding a seat with no name chosen, and sends everyone else on to the library, so it never blocks anyone.
+  Clerk's sign-up form sends them there once the invitation is accepted (and `/onboarding` sends a member of an open clinic there too; a member of a clinic that is not open goes straight to the library and its "ask your office admin" note).
+  The page shows the editor only to someone in an open clinic who was given a seat within the last day and has no name chosen, so a surgeon who was seated before this screen existed and never typed a name is never stopped by it.
+  When the person has no seat yet and the clinic has an invitation out that Clerk has made (`hasInvitationWaiting()` in `lib/db/seats.ts`), the page runs the seat check once to turn the held seat into theirs; with no such invitation it does not ask Clerk at all.
+  Everyone else goes on to the library, and whoever sees the editor can press "Skip for now" to go on without saving, so it never holds anyone.
   It saves through the Send panel's own action (below), so someone who leaves it sets their name later from the Send panel, as before.
   Its button reads "Join the library", and it shows none of the editor's helper sentences, only "Patients will see ..." as the live result (Evan, 2026-11-20); the rules behind them are the same, so a name with "Dr" or a comma is still refused with its own sentence.
   **An office admin** sets anyone's who holds a seat on `/admin/people` (`setPatientName()` in `lib/seat-changes.ts`).

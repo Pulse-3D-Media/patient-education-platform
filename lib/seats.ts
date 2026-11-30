@@ -111,6 +111,16 @@ export function seatSummary(seats: unknown, seated: number, invited = 0): SeatSu
   return { seats: paid, seated, invited, inUse, free: Math.max(0, paid - inUse), overBy: Math.max(0, inUse - paid) };
 }
 
+/**
+ * Was this seat given within the last day? The join screen shows its name
+ * form only then: long enough to finish accepting an invitation, short enough
+ * to miss everyone who was already working here before the screen existed.
+ */
+export const NEW_SEAT_WINDOW_MS = 24 * 60 * 60 * 1000;
+export function isNewSeat(reservedAt: Date, now: Date = new Date()): boolean {
+  return now.getTime() - reservedAt.getTime() <= NEW_SEAT_WINDOW_MS;
+}
+
 /** May one more seat be taken (by a person or an invitation)? The one question every route asks, always under the clinic's lock. */
 export function hasFreeSeat(summary: SeatSummary): boolean {
   return summary.inUse < summary.seats;

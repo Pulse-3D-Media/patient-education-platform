@@ -3,6 +3,7 @@ import type { BillingStatus, ClinicStatus, PracticeType } from "@prisma/client";
 import type { Category } from "@/lib/categories";
 import { randomBytes } from "node:crypto";
 import { renderToStaticMarkup } from "react-dom/server";
+import { prerender } from "react-dom/static.edge";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { prisma } from "@/lib/db/client";
 import { getCategoryAvailability } from "@/lib/db/category-config";
@@ -33,6 +34,7 @@ vi.mock("@clerk/nextjs", () => ({
 }));
 vi.mock("next/navigation", () => ({
   usePathname: () => "/admin/billing",
+  useSearchParams: () => new URLSearchParams(),
   useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }),
   redirect: (to: string) => {
     throw new Error(`redirect:${to}`);
@@ -127,7 +129,18 @@ async function makeClinic(setup: ClinicSetup = {}) {
   return orgId;
 }
 
-const renderBilling = async (searchParams?: Record<string, string>) =>
+/**
+ * The whole Billing page, waiting for every part that is read separately
+ * (the payment method and history come in their own section once Stripe
+ * answers, so a plain one-pass render would show only the placeholder).
+ */
+const renderBilling = async (searchParams?: Record<string, string>) => {
+  const { prelude } = await prerender(await BillingPage(searchParams ? { searchParams: Promise.resolve(searchParams) } : undefined));
+  // The streaming renderer marks where two pieces of text meet with an empty comment; the one-pass renderer does not.
+  return (await new Response(prelude).text()).replaceAll("<!-- -->", "");
+};
+/** The page as first sent, before Stripe has answered: what a closed or past-due clinic sees at once. */
+const renderBillingFirstPass = async (searchParams?: Record<string, string>) =>
   renderToStaticMarkup(await BillingPage(searchParams ? { searchParams: Promise.resolve(searchParams) } : undefined));
 const renderReturn = async () => renderToStaticMarkup(await ReturnPage());
 
@@ -639,6 +652,18 @@ describe("/admin/billing: the payment method and billing history, read from Stri
       quiet.mockRestore();
     }
   });
+
+  it("never waits on Stripe: the page is drawn first, with a placeholder where the card and history will be", async () => {
+    // A Stripe that never answers. Before, the whole page waited on it.
+    vi.mocked(readBillingRecord).mockReturnValue(new Promise(() => {}));
+    signInAs(await paying(), "admin");
+    const html = await renderBillingFirstPass();
+    expect(html).toContain("Your plan");
+    expect(html).toContain("$267.00");
+    expect(html).toContain('aria-busy="true"');
+    expect(html).toContain("Billing history");
+    expect(html).not.toContain("Visa ending 4242");
+  });
 });
 
 describe("/admin/billing: the running total, kept in view and labelled an estimate", () => {
@@ -717,7 +742,8 @@ describe("/admin/billing: arriving from the library's \"Add to your plan\" link 
   // Not a category, the enum's spelling, markup, not for sale, coming soon, already on the plan.
   it.each(["elbow", "SHOULDER", "<script>", "foot-ankle", "complex-spine", "knee"])("ignores '%s' in the address: nothing extra is ticked", async (add) => {
     signInAs(forgedOrg, "admin");
-    const html = await renderBilling({ add });
+    // The page as first sent: the full render adds React's own scripts for the part that follows, which would hide what this checks.
+    const html = await renderBillingFirstPass({ add });
     expect(html).not.toContain("is ticked below");
     expect(html).not.toContain("<script>");
     expect(ticked(html, "KNEE")).toBe(true);

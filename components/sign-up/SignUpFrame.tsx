@@ -56,7 +56,7 @@ export function SignUpFrame({
       <header className="flex h-[76px] shrink-0 items-center justify-between border-b border-line bg-surface px-6 sm:px-10">
         {/* eslint-disable-next-line @next/next/no-img-element -- small fixed logo file, served from our own address */}
         <img src={LOGO_URL} width={LOGO_WIDTH} height={LOGO_HEIGHT} alt="Pulse 3D" className="h-9 w-auto" />
-        <Link href="/admin/billing" className="text-[15px] font-medium text-ink-soft hover:text-ink">
+        <Link href="/admin/billing" className="inline-flex min-h-11 items-center text-[15px] font-medium text-ink-soft hover:text-ink">
           Finish later
         </Link>
       </header>

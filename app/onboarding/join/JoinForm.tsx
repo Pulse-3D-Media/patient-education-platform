@@ -32,7 +32,7 @@ export function JoinForm({ defaultName }: { defaultName: string | null }) {
       <p className="mt-6 text-[15px] text-ink-soft">
         Not you?{" "}
         <SignOutButton redirectUrl="/sign-in">
-          <button type="button" className="font-semibold text-brand underline-offset-2 hover:underline">
+          <button type="button" className="inline-flex min-h-11 items-center font-semibold text-brand underline-offset-2 hover:underline">
             Sign out
           </button>
         </SignOutButton>

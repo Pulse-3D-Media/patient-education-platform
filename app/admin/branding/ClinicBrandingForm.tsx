@@ -288,7 +288,7 @@ export function ClinicBrandingForm({
                 role="radio"
                 aria-checked={mode === choice.key}
                 onClick={() => setMode(choice.key)}
-                className={`h-10 min-w-[4.5rem] rounded-lg px-4 text-[15px] font-semibold transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-bright ${
+                className={`h-11 min-w-[4.5rem] rounded-lg px-4 text-[15px] font-semibold transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-bright ${
                   mode === choice.key
                     ? "bg-brand text-on-brand"
                     : "text-ink-soft hover:text-ink"

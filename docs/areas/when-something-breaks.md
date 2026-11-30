@@ -67,6 +67,8 @@ A run looks at no more than 25 clinics, oldest sign-up first, and stops starting
 **Safe twice, late or overlapped.**
 The reminder is decided and recorded (`Clinic.setupReminder`, `Clinic.setupReminderAt`) in one transaction holding the clinic's row lock, and only then sent, so two runs at once send one email and a rerun sends none.
 If the send fails after the record, that reminder is missed rather than sent twice; Resend also gets an idempotency key per clinic and reminder.
+So that one setting cannot use up a whole day's reminders, a refusal that would apply to every message (a revoked key, a domain not verified, too many requests, Resend down or not answering) stops the run there: at most one reminder is lost, and the clinics after it stay due for the next run; only Resend's refusal of that one message (422) lets the run go on.
+`EMAIL_REPLY_TO`, the one setting in every message, is checked before anything is sent: one plain address, or a name and one address in angle brackets (`usableReplyAddress()`), and anything else is left out of the reminders with one line of words in the log.
 If Clerk does not answer, or the owner left, nothing is recorded and the next run looks again.
 
 **The secret.**

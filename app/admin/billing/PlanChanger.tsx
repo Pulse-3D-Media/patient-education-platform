@@ -186,7 +186,6 @@ export function PlanChanger({ offer, suggested = null }: { offer: Changer; sugge
         amounts={amounts}
         tooManySeats={tooManySeats}
         clinicMax={clinicMax}
-        until="until you review the change"
         before={`Your plan now: ${formatCents(current.totalCents)} per ${per}.`}
       />
 

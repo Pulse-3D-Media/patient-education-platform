@@ -8,8 +8,8 @@ import { CategoryChoices, RunningTotal } from "./PlanFields";
  * The running total and the category boxes on the Billing page's plan forms,
  * as the browser first draws them, with plain values (no database, no
  * Stripe). What these prove: the total is pinned to the bottom of the
- * screen, labelled an estimate, and says per seat and where the exact amount
- * is shown; with nothing to price it says so and shows no amount; and a
+ * screen, headed Total with no estimate wording (Evan, 2026-11-30), and says
+ * per seat; with nothing to price it says so and shows no amount; and a
  * category where the paid plan and the library disagree says which way
  * beside its box. That the bar really stays in view while scrolling, and the
  * flash when the total changes, are browser checks. The whole page, with
@@ -31,18 +31,18 @@ function amounts(): QuoteAmounts {
 }
 
 const bar = (props: Partial<Parameters<typeof RunningTotal>[0]> = {}) =>
-  renderToStaticMarkup(<RunningTotal heading="Total" amounts={amounts()} tooManySeats={false} clinicMax={10} until="until you review the change" {...props} />);
+  renderToStaticMarkup(<RunningTotal heading="Total" amounts={amounts()} tooManySeats={false} clinicMax={10} {...props} />);
 
 describe("RunningTotal", () => {
-  it("is pinned to the bottom of the screen, says Estimate, the total, the price per seat and where the exact amount is shown", () => {
+  it("is pinned to the bottom of the screen, says Total, the total and the price per seat, and never estimate", () => {
     const html = bar();
     expect(html).toMatch(/data-running-total=""[^>]*class="sticky bottom-0/);
     expect(html).toContain('aria-live="polite"');
-    expect(html).toContain("Estimate");
+    expect(html).toContain("Total");
+    expect(html).not.toMatch(/estimate/i);
     expect(html).toContain("$267.00");
     expect(html).toContain("per month");
     expect(html).toContain("$89.00 per surgeon seat per month, times 3 seats.");
-    expect(html).toContain("an estimate until you review the change.");
     // The number carries the class whose flash runs when it changes.
     expect(html).toMatch(/class="running-total[^"]*"[^>]*>\$267\.00/);
   });

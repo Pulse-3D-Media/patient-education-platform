@@ -14,7 +14,9 @@ import { SIGN_UP_STEPS, stepState, stepsDone, type SignUpStepKey } from "@/lib/s
  * runs across the top but the logo. On a phone the list folds into one line
  * under the top bar ("Signing up", the bar, "Step 2 of 3: Plan"), as drawn.
  *
- * "Finish later" goes to the clinic's Billing page: the clinic already
+ * "Finish later" is on the plan step only: the payment step and "Confirming
+ * your payment" (both drawn with step "payment") have none (Evan,
+ * 2026-11-30). It goes to the clinic's Billing page: the clinic already
  * exists, nothing is lost, and Billing is where a plan can be chosen at any
  * time (and the page every closed clinic's admin is sent to anyway).
  *
@@ -56,9 +58,11 @@ export function SignUpFrame({
       <header className="flex h-[76px] shrink-0 items-center justify-between border-b border-line bg-surface px-6 sm:px-10">
         {/* eslint-disable-next-line @next/next/no-img-element -- small fixed logo file, served from our own address */}
         <img src={LOGO_URL} width={LOGO_WIDTH} height={LOGO_HEIGHT} alt="Pulse 3D" className="h-9 w-auto" />
-        <Link href="/admin/billing" className="inline-flex min-h-11 items-center text-[15px] font-medium text-ink-soft hover:text-ink">
-          Finish later
-        </Link>
+        {step !== "payment" && (
+          <Link href="/admin/billing" className="inline-flex min-h-11 items-center text-[15px] font-medium text-ink-soft hover:text-ink">
+            Finish later
+          </Link>
+        )}
       </header>
 
       {/* On a phone: the progress list as one line under the top bar. */}

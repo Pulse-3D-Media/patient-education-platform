@@ -306,8 +306,19 @@ function TourStopView({ stop, videoId: addressVideoId, isAdmin }: { stop: TourSt
       leaveTour();
     };
     const onPlay = () => leaveTour();
+    // At a stop that points into the side rail, a press anywhere but the caption (and the rail itself) closes the rail,
+    // which takes away what the stop points at; the caption used to stay and jump to the closed rail, which read as the
+    // stop showing a second time (Evan, 2026-11-30, on the admin overview). Such a press now ends the tour, and the press
+    // goes on to do what it does. A phone has no rail, so there nothing changes.
+    const onPressOutside = (event: PointerEvent) => {
+      if (!STOPS_IN_THE_RAIL.includes(stop) || !window.matchMedia(RAIL_QUERY).matches) return;
+      const target = event.target;
+      if (!(target instanceof Node) || note.contains(target) || document.getElementById("side-rail")?.contains(target)) return;
+      leaveTour();
+    };
     document.addEventListener("keydown", onKey);
     document.addEventListener("play", onPlay, true);
+    document.addEventListener("pointerdown", onPressOutside, true);
 
     return () => {
       cancelAnimationFrame(frame);
@@ -316,8 +327,9 @@ function TourStopView({ stop, videoId: addressVideoId, isAdmin }: { stop: TourSt
       window.removeEventListener("scroll", schedule, true);
       document.removeEventListener("keydown", onKey);
       document.removeEventListener("play", onPlay, true);
+      document.removeEventListener("pointerdown", onPressOutside, true);
     };
-  }, [plan]);
+  }, [plan, stop]);
 
   if (!plan) return null;
   const last = plan.index === plan.stops.length - 1;

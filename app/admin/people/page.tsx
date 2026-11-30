@@ -15,7 +15,7 @@ import { seatCountWords, seatsFullMessage, type SeatSummary } from "@/lib/seats"
 import { AdminFrame } from "../AdminFrame";
 import { DetailHeader, Rule, WithPreview, daysAgo, longDate } from "../DetailParts";
 import { SplitView, type SplitItem } from "../SplitView";
-import { AdminSwitch, InviteForm, OwnerHandoff, PatientNameEditor, RemoveButton, RevokeButton, SeatButton } from "./PeopleControls";
+import { AdminSwitch, InviteForm, OwnerHandoff, PatientNameEditor, RemoveButton, ResendButton, RevokeButton, SeatButton } from "./PeopleControls";
 
 /**
  * The People section of the clinic admin area, at /admin/people (the
@@ -207,7 +207,11 @@ export default async function PeoplePage(props: PeopleProps = {}) {
                 : "Sent from outside this page, so it holds no seat: they will arrive waiting for one. Please invite people from this page."}
             </p>
             <Rule />
-            <RevokeButton invitationId={invitation.id} email={invitation.email} holdsSeat={invitation.holdsSeat} label="Revoke invitation" />
+            {/* Resend beside Revoke (Evan, 2026-11-30). Only for an invitation that holds one of our seats: one sent from outside this page is revoked and sent again from Invite. */}
+            <div className="flex flex-wrap items-start gap-3">
+              {invitation.holdsSeat && <ResendButton invitationId={invitation.id} />}
+              <RevokeButton invitationId={invitation.id} email={invitation.email} holdsSeat={invitation.holdsSeat} label="Revoke invitation" />
+            </div>
           </div>
         </>
       ),
@@ -222,13 +226,16 @@ export default async function PeoplePage(props: PeopleProps = {}) {
         title="People"
         param="person"
         initialKey={asked}
+        // A resent invitation leaves the list under its old id and comes back under a new one: its detail, with
+        // "Invitation sent again.", stays on screen until something else is chosen (so does a revoked invitation's or a removed person's).
+        keepGone
         headerAction={{
           key: "invite",
           label: "Invite",
           primary: true,
           detail: (
             <>
-              <DetailHeader title="Invite someone" sub="They get an email to join. An invitation holds a seat until it is accepted." />
+              <DetailHeader title="Invite someone" />
               {summary.free > 0 ? (
                 <InviteForm />
               ) : (

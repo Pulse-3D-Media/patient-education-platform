@@ -7,7 +7,7 @@ import { setClinicOwner } from "./db/clinics";
 import { prisma } from "./db/client";
 import { listNotesForClinic } from "./db/notes";
 import * as seatsDb from "./db/seats";
-import { checkSeats, giveSeat, handOffOwner, inviteSomeone, releaseOwnSeat, removePerson, revokeInvitation, setAdmin, setOwnerByStaff, setOwnPatientName, setPatientName } from "./seat-changes";
+import { checkSeats, giveSeat, handOffOwner, inviteSomeone, releaseOwnSeat, removePerson, resendInvitation, revokeInvitation, setAdmin, setOwnerByStaff, setOwnPatientName, setPatientName } from "./seat-changes";
 import { PENDING_WINDOW_MS } from "./seats";
 import { fakeClerk } from "./testing/fake-clerk";
 import * as ownerEmail from "./owner-email";
@@ -830,5 +830,107 @@ describe("the only way round the seats", () => {
     for (const dir of ["app", "lib", "components", "prisma"]) walk(join(process.cwd(), dir));
     // lib/people.ts defines them, lib/seat-changes.ts is the one caller, and the stand-in for Clerk answers them.
     expect(offenders.sort()).toEqual(["lib/people.ts", "lib/seat-changes.ts", "lib/testing/fake-clerk.ts"]);
+  });
+});
+
+describe("sending an invitation again (Evan, 2026-11-30)", () => {
+  it("revokes the old one, sends a new one to the same address and role, and keeps the very same seat hold", async () => {
+    const { clinicId, orgId, actor } = await makeClinic(1);
+    await inviteSomeone({ clinicId, email: "again@example.test", role: "admin", actor });
+    const [old] = fakeClerk.invitations(orgId);
+    const [holdBefore] = await holdsOf(clinicId);
+
+    expect(await resendInvitation({ clinicId, invitationId: old.id, actor, acceptUrl: "https://app.example.test/sign-up" })).toEqual({ ok: true, message: "Invitation sent again." });
+
+    const all = fakeClerk.invitations(orgId);
+    expect(all).toHaveLength(2);
+    expect(all[0]).toMatchObject({ id: old.id, status: "revoked" });
+    expect(all[1]).toMatchObject({ emailAddress: "again@example.test", role: "org:admin", status: "pending", publicMetadata: { seatHold: holdBefore.id } });
+    expect(new URL(all[1].redirectUrl ?? "").pathname).toBe("/sign-up");
+    // One hold, the same row, now pointing at the new invitation: the seat never left it.
+    expect(await holdsOf(clinicId)).toEqual([expect.objectContaining({ id: holdBefore.id, clerkInvitationId: all[1].id })]);
+    expect((await logOf(clinicId)).at(-1)).toBe("Olive Owner (clinic admin): Invitation sent again as Member with admin, still holding the same seat. Now 1 of 1 seat in use (1 by an invitation).");
+    // Revoke first, then send: Clerk refuses a second open invitation to the same address.
+    expect(fakeClerk.writes.slice(-2).map((write) => write.op)).toEqual(["revoke", "invite"]);
+  });
+
+  it("pressed twice: the second press changes nothing, so only one new email goes out", async () => {
+    const { clinicId, orgId, actor } = await makeClinic(1);
+    await inviteSomeone({ clinicId, email: "twice@example.test", role: "member", actor });
+    const [old] = fakeClerk.invitations(orgId);
+
+    const results = await Promise.all([resendInvitation({ clinicId, invitationId: old.id, actor }), resendInvitation({ clinicId, invitationId: old.id, actor })]);
+    expect(results.filter((result) => result.ok)).toHaveLength(1);
+    expect(results.find((result) => !result.ok)).toMatchObject({ message: expect.stringContaining("no longer open") });
+    expect(fakeClerk.invitations(orgId).filter((invitation) => invitation.status === "pending")).toHaveLength(1);
+    expect(await holdsOf(clinicId)).toHaveLength(1);
+  });
+
+  it("never frees the seat in between: an invitation or a seat check in the gap cannot take it or let it go", async () => {
+    const { clinicId, orgId, actor } = await makeClinic(1);
+    await inviteSomeone({ clinicId, email: "held@example.test", role: "member", actor });
+    const [old] = fakeClerk.invitations(orgId);
+
+    let inTheGap: Awaited<ReturnType<typeof inviteSomeone>> | null = null;
+    fakeClerk.beforeWrite = async (write) => {
+      if (write.op !== "invite" || inTheGap) return;
+      // The old invitation is revoked by now and the new one not yet made. Someone else reaches for the last seat, and the check runs.
+      fakeClerk.beforeWrite = null;
+      await checkSeats(clinicId);
+      inTheGap = await inviteSomeone({ clinicId, email: "other@example.test", role: "member", actor });
+    };
+
+    expect(await resendInvitation({ clinicId, invitationId: old.id, actor })).toMatchObject({ ok: true });
+    expect(inTheGap).toMatchObject({ ok: false, message: expect.stringContaining("taken") });
+    const holds = await holdsOf(clinicId);
+    expect(holds).toHaveLength(1);
+    expect(holds[0].clerkInvitationId).toBe(fakeClerk.invitations(orgId).find((invitation) => invitation.status === "pending")?.id);
+  });
+
+  it("when Clerk will not revoke the old one, nothing changes and the hold is linked back to it", async () => {
+    const { clinicId, orgId, actor } = await makeClinic(1);
+    await inviteSomeone({ clinicId, email: "stay@example.test", role: "member", actor });
+    const [old] = fakeClerk.invitations(orgId);
+    fakeClerk.failNextWrites = 1;
+
+    expect(await resendInvitation({ clinicId, invitationId: old.id, actor })).toMatchObject({ ok: false, message: expect.stringContaining("Nothing was changed") });
+    expect(fakeClerk.invitations(orgId)).toEqual([expect.objectContaining({ id: old.id, status: "pending" })]);
+    expect(await holdsOf(clinicId)).toEqual([expect.objectContaining({ clerkInvitationId: old.id })]);
+  });
+
+  it("when the new one cannot be sent after the old one was revoked, says so plainly and frees the seat with a log line", async () => {
+    const { clinicId, orgId, actor } = await makeClinic(1);
+    await inviteSomeone({ clinicId, email: "lost@example.test", role: "member", actor });
+    const [old] = fakeClerk.invitations(orgId);
+    fakeClerk.beforeWrite = (write) => {
+      if (write.op === "invite") fakeClerk.failNextWrites = 1;
+    };
+
+    expect(await resendInvitation({ clinicId, invitationId: old.id, actor })).toMatchObject({ ok: false, message: expect.stringContaining("Invite lost@example.test again") });
+    expect(await holdsOf(clinicId)).toEqual([]);
+    expect((await logOf(clinicId)).at(-1)).toContain("An invitation could not be sent again, so the seat it held is free.");
+  });
+
+  it("refuses another clinic's invitation, one sent from outside the page, and a made-up id, sending nothing", async () => {
+    const mine = await makeClinic(2);
+    const theirs = await makeClinic(2);
+    await inviteSomeone({ clinicId: theirs.clinicId, email: "theirs@example.test", role: "member", actor: theirs.actor });
+    const outside = fakeClerk.inviteOutsideTheApp(mine.orgId, "outside@example.test");
+    const writes = fakeClerk.writes.length;
+
+    expect(await resendInvitation({ clinicId: mine.clinicId, invitationId: fakeClerk.invitations(theirs.orgId)[0].id, actor: mine.actor })).toMatchObject({ ok: false });
+    expect(await resendInvitation({ clinicId: mine.clinicId, invitationId: outside, actor: mine.actor })).toMatchObject({ ok: false, message: expect.stringContaining("holds no seat") });
+    expect(await resendInvitation({ clinicId: mine.clinicId, invitationId: "not an id!", actor: mine.actor })).toMatchObject({ ok: false });
+    expect(fakeClerk.writes.length).toBe(writes);
+  });
+
+  it("refuses someone who is no longer an admin", async () => {
+    const member = user();
+    const { clinicId, orgId, actor } = await makeClinic(2, [{ userId: member, role: "org:member" }]);
+    await inviteSomeone({ clinicId, email: "x@example.test", role: "member", actor });
+    const [old] = fakeClerk.invitations(orgId);
+
+    expect(await resendInvitation({ clinicId, invitationId: old.id, actor: { userId: member, name: "Mo Member" } })).toMatchObject({ ok: false, message: expect.stringContaining("no longer an admin") });
+    expect(fakeClerk.invitations(orgId)[0].status).toBe("pending");
   });
 });

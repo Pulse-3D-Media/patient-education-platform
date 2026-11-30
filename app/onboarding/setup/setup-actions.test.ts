@@ -48,7 +48,7 @@ const { createShare } = await import("@/lib/db/shares");
 const actions = await import("./actions");
 const { requireSetup } = await import("./setup-view");
 
-const progressAt = (current: string | null) => ({ current, finished: current === null, doneCount: 1, total: 4, steps: [] });
+const progressAt = (current: string | null) => ({ current, finished: current === null, doneCount: 1, total: 4, steps: [], leftover: false });
 
 /** Run an action, and say where it sent the browser (or what it answered). */
 async function outcome<T>(run: () => Promise<T>): Promise<T | string> {
@@ -91,6 +91,17 @@ describe("the gate", () => {
   it("Skip records the step as skipped for the signed-in admin's own clinic, and moves on", async () => {
     expect(await outcome(() => actions.skipSetupStepAction("branding"))).toBe("redirect:/onboarding/setup/branding");
     expect(recordSetupStep).toHaveBeenCalledWith("clinic_vitest", "branding", "skipped");
+  });
+
+  it("a step left over and finished later goes on to the next undone step, not out of setup (Evan, 2026-11-30)", async () => {
+    const { readSetupProgress } = await import("@/lib/setup");
+    // Setup was passed with the clinic's name and the team skipped; the name is now done.
+    vi.mocked(recordSetupStep).mockResolvedValue({ ...readSetupProgress("finished", ["clinic", "branding", "test"])!, leftover: true } as never);
+    expect(await outcome(() => actions.skipSetupStepAction("clinic"))).toBe("redirect:/onboarding/setup/team");
+
+    // Nothing left: out to the library.
+    vi.mocked(recordSetupStep).mockResolvedValue({ ...readSetupProgress("finished", ["clinic", "branding", "team", "test"])!, leftover: true } as never);
+    expect(await outcome(() => actions.finishTeamStepAction())).toBe("redirect:/library?welcome=setup");
   });
 });
 

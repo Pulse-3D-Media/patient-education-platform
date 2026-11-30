@@ -10,6 +10,7 @@ import {
   markTourSeen,
   readTourRequest,
   readTourSeen,
+  tourIsRunning,
   tourStopHref,
   tourStops,
   withoutTourParams,
@@ -171,5 +172,14 @@ describe("the speed rule: a normal page visit loads none of the tour", () => {
     const host = readFileSync(join(root, "components/tour/TourHost.tsx"), "utf8");
     expect(host).toMatch(/import\("\.\/Tour"\)/);
     expect(host).not.toMatch(/from\s+["']\.\/Tour["']/);
+  });
+});
+
+describe("whether the tour is on screen (the side rail asks, Evan, 2026-11-30)", () => {
+  it("is true for an address that asks for a stop, and false otherwise", () => {
+    expect(tourIsRunning("?tour=admin")).toBe(true);
+    expect(tourIsRunning("?item=x&tour=nav")).toBe(true);
+    expect(tourIsRunning("")).toBe(false);
+    expect(tourIsRunning("?tour=offer")).toBe(false);
   });
 });

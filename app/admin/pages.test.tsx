@@ -212,7 +212,7 @@ function afterTopBar(html: string): string {
 }
 
 /** The words that only belong on /admin/billing (the headings of its plan and estimate cards). */
-const PLAN_WORDS = ["Your plan", "Surgeon seats", "Estimate"];
+const PLAN_WORDS = ["Your plan", "Surgeon seats", "per surgeon seat"];
 
 /** True when the page shows a dollar amount. "$" alone is not enough: React's own form script contains "$$". */
 function showsAnAmount(html: string) {
@@ -251,9 +251,10 @@ describe("an admin of a PENDING clinic", () => {
     expect(html).toContain("Knee");
     expect(html).toContain("Shoulder");
     expect(html).toMatch(/0 of 1 in use|1 seat/);
-    expect(html).toContain("Estimate");
-    expect(html).toContain("not an invoice");
-    expect(html).toContain("nothing has been charged");
+    // "Total" since 2026-11-30, and no "estimate, not an invoice" sentence.
+    expect(html).toContain(">Total<");
+    expect(html).not.toContain("not an invoice");
+    expect(html).not.toContain("nothing has been charged");
     // The navigation is there, and Billing is marked as the current page.
     expect(html).toContain('aria-label="Clinic admin"');
     // React writes attributes in prop order, and Link puts href last, so the mark comes before the address.
@@ -442,16 +443,16 @@ describe("an admin of an ACTIVE clinic", () => {
     expect(html).not.toContain("/watch/");
   });
 
-  it("sees an estimate on Billing that is labelled as one", async () => {
+  it("sees the plan's total on Billing", async () => {
     signInAs(orgActive, "admin", "Vitest pages clinic (active)");
     const html = await render(BillingPage, "/admin/billing");
     expect(html).toContain("Active");
     expect(html).toMatch(/0 of 2 in use|2 seats/);
-    expect(html).toContain(">Estimate<");
+    expect(html).toContain(">Total<");
     expect(html).toContain("per month");
     expect(html).toContain("Test mode, no card is charged");
     expect(showsAnAmount(html)).toBe(true);
-    expect(html).toContain("not an invoice");
+    expect(html).not.toContain("not an invoice");
     expect(html).not.toContain("managed by Pulse 3D");
   });
 
@@ -468,9 +469,10 @@ describe("an admin of an ACTIVE clinic", () => {
     expect(html).toContain('accept="image/png,image/jpeg,image/webp,.png,.jpg,.jpeg,.webp"');
     expect(html).toContain("Upload logo");
     expect(html).not.toContain("Update profile");
-    // The form: one colour (swatches and a hex box), the six fonts in one list, the phone.
+    // The form: one colour (swatches and a hex box), the six fonts as one group of radio buttons (no dropdown, Evan, 2026-11-30), the phone.
     expect(html).toContain('aria-label="Brand colour as a hex code"');
-    expect(html.match(/<option value="(inter|open-sans|source-sans|montserrat|nunito-sans|merriweather)"/g)).toHaveLength(6);
+    expect(html.match(/<input type="radio"[^>]*name="clinicFontChoice"[^>]*value="(inter|open-sans|source-sans|montserrat|nunito-sans|merriweather)"/g)).toHaveLength(6);
+    expect(html).not.toContain('id="clinic-font"');
     // Dark or light: two choices, and a clinic that never chose opens on Light (the default since 2026-11-18).
     expect(html).toMatch(/role="radio" aria-checked="true"[^>]*>Light</);
     expect(html).toMatch(/role="radio" aria-checked="false"[^>]*>Dark</);

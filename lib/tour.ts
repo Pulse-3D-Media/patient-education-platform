@@ -100,6 +100,14 @@ export function tourStopHref(stop: TourStop, videoId: string | null): string {
   return TOUR_START_HREF;
 }
 
+/**
+ * Is the tour on screen? True while the address asks for a stop. The side rail asks this before opening on hover or
+ * focus, so it never opens or flaps under the tour (Evan, 2026-11-30); the tour opens it itself where a stop needs it.
+ */
+export function tourIsRunning(search: string): boolean {
+  return readTourRequest(new URLSearchParams(search)) !== null;
+}
+
 /** The same address with the tour's parameters taken out, everything else kept. */
 export function withoutTourParams(href: string, base = "http://local.invalid"): string {
   const url = new URL(href, base);

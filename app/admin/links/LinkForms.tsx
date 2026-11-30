@@ -1,9 +1,8 @@
 "use client";
 
 import { useRef, useState, type FormEvent } from "react";
-import { CloseIcon, CopyIcon, PrinterIcon, QrIcon } from "@/components/ui/icons";
+import { PrinterIcon } from "@/components/ui/icons";
 import { PatientMessageButtons } from "@/components/ui/PatientMessageButtons";
-import { useModalFocus } from "@/components/ui/useModalFocus";
 import { patientMessage } from "@/lib/patient-message";
 import { INPUT, LABEL } from "@/components/ui/styles";
 import type { Sender } from "@/lib/sender-name";
@@ -17,7 +16,9 @@ import { createLinkAction, createQrCodeAction, replaceQrCodeAction, retireQrCode
  *
  *   - NewLinkForm: "New patient link". Pick a procedure and the doctor it is
  *     from, press Create link, and the new link appears with its QR code and
- *     Copy, QR on screen, Print and Download.
+ *     Copy link, Copy link with message and Share message, with the message
+ *     under them (Evan, 2026-11-30: printing and downloading are for a
+ *     permanent printed code only, so a temporary link has neither).
  *   - NewCodeForm: "New printed code". The same two picks, then Make printed
  *     code: the permanent code for that procedure from that doctor (or the
  *     one already live for them), with Print and Download.
@@ -53,7 +54,7 @@ type Choices = {
 
 const BIG_PRIMARY = "inline-flex h-11 shrink-0 items-center gap-2 rounded-xl bg-brand px-5 text-[15px] font-semibold text-on-brand transition hover:bg-brand-hover disabled:cursor-wait disabled:opacity-60";
 const BIG_SECONDARY = "inline-flex h-11 shrink-0 items-center gap-2 rounded-xl border border-line-strong px-4 text-[15px] font-semibold text-ink transition hover:bg-wash";
-/** The same button for a moment after Copy message worked. */
+/** The same button for a moment after a copy worked. */
 const BIG_SECONDARY_DONE = "inline-flex h-11 shrink-0 items-center gap-2 rounded-xl border border-transparent bg-brand/20 px-4 text-[15px] font-semibold text-brand-bright";
 
 /**
@@ -193,18 +194,6 @@ export function NewLinkForm({ procedures, senders, blocked, baseUrl, clinicName 
 /** The new link: its QR code, its address, and what can be done with it. Making another link replaces it here; this one keeps working. */
 function LinkReady({ link, baseUrl, clinicName }: { link: MadeLink; baseUrl: string; clinicName: string }) {
   const address = watchLink(baseUrl, link.code);
-  const [copied, setCopied] = useState(false);
-  const [showQr, setShowQr] = useState(false);
-
-  async function copy() {
-    try {
-      await navigator.clipboard.writeText(address);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
-    } catch {
-      // The browser refused (the page is not on https, say). The address is on screen beside the button, so it can still be selected by hand.
-    }
-  }
 
   return (
     <div className="mt-6 flex flex-col gap-5 rounded-2xl border border-line bg-surface p-5 sm:flex-row sm:items-center">
@@ -219,75 +208,17 @@ function LinkReady({ link, baseUrl, clinicName }: { link: MadeLink; baseUrl: str
         </p>
         <p className="mt-1 break-all text-[17px] font-semibold text-ink">{address}</p>
         {link.isPlaceholder && <p className="mt-1 text-sm text-warn">This plays a placeholder animation, not this procedure.</p>}
-        <div className="mt-3 flex flex-wrap gap-2">
-          <button type="button" onClick={copy} aria-live="polite" className={BIG_PRIMARY}>
-            <CopyIcon className="h-5 w-5" />
-            {copied ? "Copied" : "Copy"}
-          </button>
-          <button type="button" onClick={() => setShowQr(true)} className={BIG_SECONDARY}>
-            <QrIcon className="h-5 w-5" />
-            QR on screen
-          </button>
-          {/* The pamphlet opens in a new tab, so the link is still here afterwards. */}
-          <a href={`/admin/print/${link.code}`} target="_blank" rel="noopener" className={BIG_SECONDARY}>
-            <PrinterIcon className="h-5 w-5" />
-            Print
-          </a>
-          {/* A plain download link: the browser saves the picture under the name the server gives it. */}
-          <a href={`/admin/qr/${link.code}`} download className={BIG_SECONDARY}>
-            Download QR
-          </a>
-        </div>
-        {/* The ready-made message with the link in it, for the office's own texting, email or patient portal.
-            Made here in the browser; nothing about it goes to the server, and there is no box for the patient (lib/patient-message.ts). */}
+        {/* Copy link, Copy link with message, Share message, and the message under them: the same row as the library's Send panel.
+            Made here in the browser; nothing about it goes to the server, and there is no box for the patient (lib/patient-message.ts).
+            No QR on screen, Print or Download QR on a temporary link (Evan, 2026-11-30): those belong to a permanent printed code. */}
         <div className="mt-3">
-          <PatientMessageButtons message={patientMessage({ link: address, senderName: link.senderName, clinicName })} buttonClass={BIG_SECONDARY} doneClass={BIG_SECONDARY_DONE} />
-        </div>
-      </div>
-      {showQr && <QrOnScreen title={link.title} image={`/admin/qr/${link.code}`} onClose={() => setShowQr(false)} />}
-    </div>
-  );
-}
-
-/**
- * The link's QR code as large as the screen allows, on white, for a patient
- * at the desk to scan with their own phone. Done, Escape or a tap on the dark
- * edge closes it; the link stays made.
- */
-function QrOnScreen({ title, image, onClose }: { title: string; image: string; onClose: () => void }) {
-  const panel = useRef<HTMLDivElement>(null);
-  useModalFocus(panel, true);
-  return (
-    <div
-      ref={panel}
-      className="fixed inset-0 z-50 flex overflow-y-auto bg-scrim p-3 sm:p-6"
-      onClick={(event) => event.target === event.currentTarget && onClose()}
-      onKeyDown={(event) => event.key === "Escape" && onClose()}
-    >
-      <div
-        tabIndex={-1}
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="qr-screen-title"
-        className="m-auto flex w-full max-w-2xl flex-col items-center rounded-2xl border border-line bg-surface p-5 text-center shadow-panel outline-none sm:p-7"
-      >
-        <div className="flex w-full items-start justify-between gap-4 text-left">
-          <h2 id="qr-screen-title" className="text-2xl font-semibold leading-tight">
-            {title}
-          </h2>
-          <button type="button" onClick={onClose} aria-label="Close" className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-ink-soft hover:bg-wash hover:text-ink">
-            <CloseIcon className="h-5 w-5" />
-          </button>
-        </div>
-        <div className="mt-5 rounded-2xl bg-white p-4">
-          {/* eslint-disable-next-line @next/next/no-img-element -- a drawn QR code, not a photo to resize */}
-          <img src={image} alt="QR code that opens the patient's link to this video" className="h-[min(72vw,52vh,26rem)] w-[min(72vw,52vh,26rem)]" />
-        </div>
-        <p className="mt-5 text-lg text-ink">Point your phone&apos;s camera at the code, then tap the link that appears.</p>
-        <div className="mt-5 flex w-full justify-end">
-          <button type="button" onClick={onClose} className={BIG_PRIMARY}>
-            Done
-          </button>
+          <PatientMessageButtons
+            link={address}
+            message={patientMessage({ link: address, senderName: link.senderName, clinicName })}
+            firstClass={BIG_PRIMARY}
+            buttonClass={BIG_SECONDARY}
+            doneClass={BIG_SECONDARY_DONE}
+          />
         </div>
       </div>
     </div>

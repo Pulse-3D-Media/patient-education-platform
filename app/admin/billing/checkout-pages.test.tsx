@@ -672,39 +672,50 @@ describe("/admin/billing: the payment method and billing history, read from Stri
   });
 });
 
-describe("/admin/billing: the running total, kept in view and labelled an estimate", () => {
+describe("/admin/billing: the running total, kept in view and headed Total", () => {
   const runningTotal = (html: string) => {
     const start = html.indexOf("data-running-total");
     expect(start).toBeGreaterThan(-1);
-    // Up to the box that follows it, which says what the plan includes.
-    const end = html.indexOf('comes to"', start);
+    // Up to the end of the bar: its own closing tags, then the next form field or section.
+    const end = html.indexOf('<input type="hidden" name="interval"', start);
     expect(end).toBeGreaterThan(start);
     return html.slice(start, end);
   };
 
-  it("the first-plan picker: the total and the price per seat, pinned to the bottom of the screen, as an estimate until Stripe's page", async () => {
+  it("the first-plan picker: the total and the price per seat, pinned to the bottom of the screen, with no estimate wording", async () => {
     signInAs(await makeClinic({ categories: ["KNEE", "HIP"], surgeonSeats: 3 }), "admin");
     const html = await renderBilling();
     const bar = runningTotal(html);
 
     expect(html).toMatch(/data-running-total=""[^>]*class="sticky bottom-0/);
-    expect(bar).toContain("Estimate");
+    expect(bar).not.toContain("Estimate");
+    expect(bar).not.toContain("estimate");
     expect(bar).toContain("Total");
     // Two categories at $89 a seat, three seats.
     expect(bar).toContain("$267.00");
     expect(bar).toContain("$89.00 per surgeon seat per month, times 3 seats.");
-    expect(bar).toContain("until you pay on Stripe’s page");
+    expect(bar).not.toContain("until you pay on Stripe’s page");
+    // The words Evan took off on 2026-11-30, and the box under the total.
+    expect(html).not.toContain("Pick what you need, check the total");
+    expect(html).not.toContain("The price depends on how many you take");
+    expect(html).not.toContain("What this plan comes to");
+    expect(html).not.toContain("Charged to your card by Stripe every");
+    expect(html).not.toContain("An estimate from the plan Pulse 3D put on file for you");
+    // The legend is kept for screen readers only.
+    expect(html).toContain('<legend class="sr-only">Categories</legend>');
+    // The test-mode notice is unchanged.
+    expect(html).toContain("To try it, pay");
   });
 
-  it("the change form: the new total beside what the plan comes to now, as an estimate until the change is reviewed", async () => {
+  it("the change form: the new total beside what the plan comes to now, with no estimate wording", async () => {
     signInAs(await makeClinic({ status: "ACTIVE", categories: ["KNEE", "HIP"], surgeonSeats: 3, billing: { status: "ACTIVE", plan: "current" } }), "admin");
     const bar = runningTotal(await renderBilling({ add: "shoulder" }));
 
-    expect(bar).toContain("Estimate");
+    expect(bar).not.toContain("Estimate");
     expect(bar).toContain("New total");
     expect(bar).toContain("$327.00");
     expect(bar).toContain("$109.00 per surgeon seat per month, times 3 seats.");
-    expect(bar).toContain("until you review the change");
+    expect(bar).not.toContain("until you review the change");
     expect(bar).toContain("Your plan now: $267.00 per month.");
   });
 

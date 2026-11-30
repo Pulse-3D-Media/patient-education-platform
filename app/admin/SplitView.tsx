@@ -2,6 +2,7 @@
 
 import { useState, type ReactNode } from "react";
 import { ChevronLeftIcon, PlusIcon } from "@/components/ui/icons";
+import { TOUR_PARAM, TOUR_VIDEO_PARAM } from "@/lib/tour";
 
 /**
  * The list-and-detail layout of the admin pages that hold lists (Overview,
@@ -129,6 +130,9 @@ export function SplitView({
     try {
       const url = new URL(window.location.href);
       url.searchParams.set(param, key);
+      // Choosing something means the person has moved on from the tour: never carry its stop along (lib/tour.ts).
+      url.searchParams.delete(TOUR_PARAM);
+      url.searchParams.delete(TOUR_VIDEO_PARAM);
       window.history.replaceState(null, "", url.pathname + url.search);
     } catch {
       // Remembering is a nicety; choosing still works.

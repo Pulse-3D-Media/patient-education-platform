@@ -376,7 +376,11 @@ export function CodeNameForm({ id, label }: { id: string; label: string | null }
     try {
       const result = await renameQrCodeAction(id, text);
       if (result.error) setError(result.error);
-      else setMessage(result.message ?? "Saved.");
+      else {
+        // Show the name as it was saved (spaces tidied), so the box matches the list.
+        setText(name.label ?? "");
+        setMessage(result.message ?? "Saved.");
+      }
     } catch {
       setError("We could not reach the server. Your entry is still here. Try again.");
     } finally {

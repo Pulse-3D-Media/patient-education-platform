@@ -742,6 +742,8 @@ export async function setClinicOwner(
 ) {
   if (!isClerkUserId(newOwner)) throw new OwnerChangeRefusedError("That person is not in the clinic.");
   let seatMoved = false;
+  /** The owner as found under the clinic's row lock, just before the change: who was really replaced. */
+  let previousOwner: string | null = null;
   const result = await changeClinicWithLog(
     clinicId,
     async (before, tx) => {
@@ -749,6 +751,7 @@ export async function setClinicOwner(
         throw new OwnerChangeRefusedError("You are no longer the account owner, so nothing was changed. Reload the page to see who is.");
       }
       const oldOwner = before.ownerClerkUserId;
+      previousOwner = oldOwner;
       if (options.oldOwnerStays && oldOwner && oldOwner !== newOwner) {
         const newHolds = await tx.seatAllocation.findUnique({ where: { clinicId_clerkUserId: { clinicId, clerkUserId: newOwner } }, select: { id: true } });
         const oldHolds = await tx.seatAllocation.findUnique({ where: { clinicId_clerkUserId: { clinicId, clerkUserId: oldOwner } }, select: { id: true } });
@@ -768,7 +771,7 @@ export async function setClinicOwner(
     },
     changedBy,
   );
-  return { ...result, seatMoved };
+  return { ...result, seatMoved, previousOwner: previousOwner as string | null };
 }
 
 /**

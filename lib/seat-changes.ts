@@ -641,6 +641,13 @@ export async function setOwnerByStaff(args: { clinicId: string; toUserId: unknow
       { oldOwnerStays: oldOwnerName !== null },
     );
     logged = Boolean(saved.logged);
+    // The former owner to tell is the one found under the clinic's row lock (saved.previousOwner), not the one read
+    // above: a handover on People in between would otherwise email someone who was no longer the owner. When it is
+    // the one read above, they are told only if Clerk said they are still in the clinic; when it changed in between,
+    // the owner email asks Clerk itself and sends nothing to someone no longer in the clinic.
+    const underLock = saved.previousOwner;
+    const tellFormerOwner =
+      !underLock || underLock === member.userId ? null : underLock === clinic.ownerClerkUserId ? (oldOwnerName !== null ? underLock : null) : underLock;
     // The change has committed. Tell the new owner, and the old owner when they are still in the clinic
     // (someone else moved them out of the role), without waiting. Only a logged change sends, once.
     if (saved.noteId) {
@@ -650,7 +657,7 @@ export async function setOwnerByStaff(args: { clinicId: string; toUserId: unknow
           changeId: saved.noteId,
           newOwnerId: member.userId,
           changedBy: { pulse: true },
-          tellFormerOwner: oldOwnerName !== null ? clinic.ownerClerkUserId : null,
+          tellFormerOwner,
         },
         sendOwnerEmails,
       );

@@ -167,7 +167,7 @@ It says nothing about billing, because any office admin can change the plan.
 The two paths that hand the account to someone both send it, from `lib/seat-changes.ts`:
 
 - **A handover on `/admin/people`** (`handOffOwner()`): the new owner is emailed, with the name of the person who handed it over ("Olive Smith handed the account over to you."); the person who handed it over is not, because they did it themselves.
-- **Pulse staff on `/pulse`** (`setOwnerByStaff()`): the new owner is emailed ("Pulse 3D made this change.", never the staff member's own name), and the old owner, when Clerk says they are still in the clinic, gets a short second email: "You are no longer the account owner for <clinic>.", who the owner is now, and whether they are still an admin.
+- **Pulse staff on `/pulse`** (`setOwnerByStaff()`): the new owner is emailed ("Pulse 3D made this change.", never the staff member's own name), and the old owner (the one found under the clinic's row lock as the change is made, so a handover on People a moment earlier is not missed), when Clerk says they are still in the clinic, gets a short second email: "You are no longer the account owner for <clinic>.", who the owner is now, and whether they are still an admin.
 
 Nothing else sends it.
 The person who creates a clinic at sign-up becomes its owner without being handed anything, so they get nothing.

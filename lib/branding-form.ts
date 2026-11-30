@@ -25,7 +25,7 @@ export type BrandingFormValues = {
   brandColor: string | null;
   /** A font key, or null for the default (Inter). */
   brandFont: string | null;
-  /** "light", or null for the default (dark). */
+  /** "light" or "dark", or null for the default (light, since 2026-11-18). */
   brandTheme: string | null;
 };
 

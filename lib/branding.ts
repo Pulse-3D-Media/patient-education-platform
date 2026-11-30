@@ -372,7 +372,7 @@ export function darkGroundVars(color: string | null): Record<string, string> {
 /** A clinic's branding as the screens use it: a checked colour or null, a font that is on the list, and light or dark for its staff screens. */
 export type Branding = { color: string | null; font: BrandFontKey; theme: BrandTheme };
 
-/** Check the three stored values on the way out of the database. Anything not understood becomes the Pulse look, in dark. */
+/** Check the three stored values on the way out of the database. Anything not understood becomes the Pulse look, in light (the default). */
 export function readBranding(stored: { brandColor?: string | null; brandFont?: string | null; brandTheme?: string | null } | null | undefined): Branding {
   return {
     color: parseBrandColor(stored?.brandColor ?? null),

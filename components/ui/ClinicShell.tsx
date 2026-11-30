@@ -16,7 +16,8 @@ import { AppShell } from "./AppShell";
  * client piece underneath; it just draws what it is given.
  *
  * A clinic that has set nothing gets the Pulse colours and the staff fonts,
- * with its own name in the banner where a logo would be.
+ * in light (the default since 2026-11-18), with its own name in the banner
+ * where a logo would be.
  */
 export function ClinicShell({
   clinic,

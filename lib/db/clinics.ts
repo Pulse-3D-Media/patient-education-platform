@@ -857,7 +857,7 @@ export type ClinicBrandingInput = {
   brandColor: string | null;
   /** A font key from lib/branding.ts, or null for the default. */
   brandFont: string | null;
-  /** "light", or null for the default (dark staff screens). */
+  /** "dark", or null for the default (light staff screens, since 2026-11-18). */
   brandTheme: string | null;
   /** A full https address, null to remove it, or left out to leave the logo alone. */
   logoUrl?: string | null;
@@ -868,7 +868,7 @@ function fontWords(key: string | null) {
   return brandFontLabel(parseBrandFont(key) ?? DEFAULT_BRAND_FONT);
 }
 
-/** "Dark" for nothing stored, otherwise "Dark" or "Light" as the forms show it. */
+/** "Light" for nothing stored, otherwise "Dark" or "Light" as the forms show it. */
 function themeWords(key: string | null) {
   return brandThemeLabel(parseBrandTheme(key) ?? DEFAULT_BRAND_THEME);
 }

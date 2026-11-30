@@ -60,7 +60,7 @@ describe("setup progress", () => {
     const end = await recordSetupStep(clinicId, "test", "done");
     expect(end).toMatchObject({ finished: true, doneCount: 3 });
     expect(end?.steps.find((step) => step.key === "branding")?.state).toBe("later");
-    // "Add it now" from the finished page: done, still finished.
+    // A step saved again after setup has finished: done, still finished.
     expect(await recordSetupStep(clinicId, "branding", "done")).toMatchObject({ finished: true, doneCount: 4 });
   });
 

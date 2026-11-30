@@ -46,7 +46,7 @@ describe("nextSetupState", () => {
     expect(once && nextSetupState(once, "clinic", "done")).toEqual(once);
   });
 
-  it("never moves back: a step saved again from the finished page keeps setup finished, and adds it to done", () => {
+  it("never moves back: a step saved again after setup has finished keeps setup finished, and adds it to done", () => {
     expect(nextSetupState({ setupStep: "finished", setupDone: ["clinic"] }, "branding", "done")).toEqual({ setupStep: "finished", setupDone: ["clinic", "branding"] });
     // Two admins: one already on step 3, the other saving step 1. Step 3 stays.
     expect(nextSetupState({ setupStep: "team", setupDone: [] }, "clinic", "done")).toEqual({ setupStep: "team", setupDone: ["clinic"] });

@@ -134,8 +134,8 @@ export function stepBefore(step: SetupStepKey): SetupStepKey | null {
 
 /**
  * What to store after one step was completed or skipped, given what is
- * stored now. Never moves backwards: a step saved again from the finished
- * page ("Add it now") keeps the clinic finished, and of two admins saving
+ * stored now. Never moves backwards: a step saved again after setup has
+ * finished (opened again from its own address) keeps the clinic finished, and of two admins saving
  * different steps at once, the one further on wins. Completing adds the step
  * to setupDone once; skipping never takes a completed step out of it.
  *

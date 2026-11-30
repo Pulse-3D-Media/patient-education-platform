@@ -241,7 +241,7 @@ describe("step 4, the test link", () => {
     expect(createShare).not.toHaveBeenCalled();
   });
 
-  it("Finish marks the last step done and goes to the finished page", async () => {
+  it("Finish marks the last step done and goes to the library's welcome dialog", async () => {
     expect(await outcome(() => actions.finishTestStepAction())).toBe("redirect:/library?welcome=setup");
     expect(recordSetupStep).toHaveBeenCalledWith("clinic_vitest", "test", "done");
   });

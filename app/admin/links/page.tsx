@@ -20,7 +20,7 @@ import { AdminFrame } from "../AdminFrame";
 import { DetailHeader, Facts, Rule, shortDate } from "../DetailParts";
 import { SplitView, type SplitItem } from "../SplitView";
 import { LINKS_TAB_HREF, readLinksTab, type LinksTab } from "./links-tab";
-import { CodeActions, NewCodeForm, NewLinkForm, type ProcedureChoice } from "./LinkForms";
+import { CodeActions, CodeNameForm, NewCodeForm, NewLinkForm, type ProcedureChoice } from "./LinkForms";
 
 /**
  * Shared links, at /admin/links: where the office makes a link for a
@@ -131,15 +131,17 @@ export default async function LinksPage(props: LinksProps = {}) {
     return {
       key: `code-${code.id}`,
       dot: needsLook,
-      title: code.videoTitle,
-      sub: `${code.surgeonName ?? "No surgeon name"} · ${needsLook ? "needs a look" : "stays up"}`,
+      // The office's name for the code first when it has one, with the procedure under it (Evan, 2026-11-30); without one, as before.
+      title: code.label ?? code.videoTitle,
+      // Just who it is from; "needs a look" is added only when it does (Evan, 2026-11-30, took off "stays up").
+      sub: `${code.label ? `${code.videoTitle} · ` : ""}${code.surgeonName ?? "No surgeon name"}${needsLook ? " · needs a look" : ""}`,
       meta: shortDate(code.createdAt, now),
       detail: (
         <>
           <DetailHeader
             title={
               <span className="inline-flex flex-wrap items-center gap-3">
-                {code.videoTitle}
+                <span className="break-words">{code.label ?? code.videoTitle}</span>
                 {code.isPlaceholder && <span className={PLACEHOLDER_BADGE}>Placeholder</span>}
               </span>
             }
@@ -153,6 +155,8 @@ export default async function LinksPage(props: LinksProps = {}) {
             <div className="min-w-0 flex-1">
               <Facts
                 rows={[
+                  // With a name in the heading, the procedure moves here.
+                  ...(code.label ? [{ label: "Procedure", value: code.videoTitle }] : []),
                   { label: "From", value: code.surgeonName ?? "No surgeon name set" },
                   { label: "Made", value: code.createdAt.toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric", timeZone: "America/Denver" }) },
                 ]}
@@ -166,6 +170,9 @@ export default async function LinksPage(props: LinksProps = {}) {
               {!code.isPublished && <p className="mt-4 text-[15px] text-warn">This video is not available right now, so the code gives patients nothing until it is back.</p>}
             </div>
           </div>
+          <Rule />
+          {/* The office's name for the code: change it or clear it. Staff side only; never printed or shown to a patient. */}
+          <CodeNameForm key={`name-${code.id}`} id={code.id} label={code.label} />
           <Rule />
           <CodeActions id={code.id} title={code.videoTitle} surgeonName={code.surgeonName} surgeonSeated={code.surgeonSeated} />
         </>

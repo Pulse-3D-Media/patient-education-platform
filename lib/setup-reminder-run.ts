@@ -3,7 +3,7 @@ import { claimSetupReminder, listClinicsDueSetupReminder } from "./db/setup-remi
 import { emailIsConfigured, sendEmail, type EmailEnv } from "./email";
 import { errorKind } from "./error-kind";
 import { getMember, type Person } from "./people";
-import { setupReminderEmail, setupReminderKey } from "./setup-reminders";
+import { setupReminderEmail, setupReminderKey, usableReplyAddress } from "./setup-reminders";
 import { pickTrustedOrigin, type OriginEnv } from "./trusted-origin";
 
 /**
@@ -28,6 +28,17 @@ import { pickTrustedOrigin, type OriginEnv } from "./trusted-origin";
  * could both send. A missed reminder is better than a duplicate. Resend is
  * also given an idempotency key per clinic and reminder, so even a repeat
  * that reached it within a day would be dropped.
+ *
+ * A REFUSAL THAT WOULD HIT EVERY MESSAGE STOPS THE RUN. Because the record
+ * comes first, a send that fails uses that reminder up. A refusal about the
+ * one address (Resend's 422, a message it could not accept as written) loses
+ * only that one, so the run goes on. Anything else (a revoked key, a domain
+ * not verified, too many requests, Resend down or not answering) would be
+ * the same for every clinic after it, so the run stops there and the rest
+ * wait, unrecorded, for the next run: at most one reminder is lost. The reply
+ * address, the one setting that is part of every message, is checked before
+ * anything is sent (usableReplyAddress in lib/setup-reminders.ts); one that
+ * Resend would refuse is left out, with one line in the log.
  *
  * HOW A FAILURE IS NOTICED. The answer and the log line carry counts: sent,
  * skipped, failed, and whether more were left for tomorrow. Vercel keeps each
@@ -56,9 +67,12 @@ export type ReminderRunResult = {
   skipped: number;
   /** Clerk did not answer, the record could not be written, or the send failed. */
   failed: number;
-  /** True when the list was full or time ran out: some may be left for the next run. */
+  /** True when the list was full, time ran out, or a refusal stopped the run: some may be left for the next run. */
   more: boolean;
 };
+
+/** A refusal Resend gives about the message itself (its addresses or contents). Every other status applies to every message. */
+const REFUSED_FOR_THIS_MESSAGE = 422;
 
 export type ReminderRunOptions = {
   now?: Date;
@@ -84,7 +98,20 @@ export async function runSetupReminders(options: ReminderRunOptions = {}): Promi
   if (!origin) return result;
   result.configured = true;
 
-  const replyTo = env.EMAIL_REPLY_TO?.trim() || undefined;
+  const typedReplyTo = env.EMAIL_REPLY_TO?.trim() || undefined;
+  const replyTo = usableReplyAddress(typedReplyTo) ?? undefined;
+  // Words only: never the value itself.
+  if (typedReplyTo && !replyTo) console.error("Setup reminders: EMAIL_REPLY_TO is not a plain email address, so the reminders go without a reply line");
+
+  // Watch the status of each answer from Resend, to tell a refusal about one message from one about every message.
+  const baseFetch = options.fetch ?? fetch;
+  let lastStatus: number | null = null;
+  const watchedFetch: typeof fetch = async (input, init) => {
+    lastStatus = null;
+    const response = await baseFetch(input, init);
+    lastStatus = response.status;
+    return response;
+  };
   const started = clock();
   const candidates = await listClinicsDueSetupReminder(now, limit);
   result.more = candidates.length >= limit;
@@ -125,7 +152,7 @@ export async function runSetupReminders(options: ReminderRunOptions = {}): Promi
     const message = setupReminderEmail(claim.progress, origin, Boolean(replyTo));
     const outcome = await sendEmail(
       { to: [owner.email], ...message, replyTo, idempotencyKey: setupReminderKey(clinic.id, claim.reminder) },
-      { env, fetch: options.fetch },
+      { env, fetch: watchedFetch },
     );
     if (outcome.sent) {
       result.sent += 1;
@@ -133,6 +160,12 @@ export async function runSetupReminders(options: ReminderRunOptions = {}): Promi
       // The reason is one word (refused, unreachable, ...). The reminder stays recorded, so it is not sent again.
       console.error("Setup reminders: a reminder was recorded but not sent", outcome.reason);
       result.failed += 1;
+      if (!(outcome.reason === "refused" && lastStatus === REFUSED_FOR_THIS_MESSAGE)) {
+        // It would be the same for every clinic after this one: stop, and leave them for the next run.
+        console.error("Setup reminders: the run stopped, because the email service would refuse the rest too", outcome.reason);
+        result.more = true;
+        break;
+      }
     }
   }
   return result;

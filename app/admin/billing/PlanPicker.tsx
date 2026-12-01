@@ -7,7 +7,7 @@ import { useActionState, useEffect, useMemo, useState } from "react";
 import { PRIMARY_BUTTON } from "@/components/ui/styles";
 import { PULSE_CONTACT_URL } from "@/lib/brand";
 import { engineInterval } from "@/lib/checkout-rules";
-import { formatCents, quote, type PricingConfig, type Quote } from "@/lib/pricing";
+import { quote, type PricingConfig, type Quote } from "@/lib/pricing";
 import { checkoutDestination } from "@/lib/stripe-pages";
 import { startCheckoutAction } from "./actions";
 import type { CategoryOption } from "./checkout-view";
@@ -107,45 +107,17 @@ export function PlanPicker({
 
       <IntervalChoices config={config} chosen={every} onChoose={setEvery} monthlyCents={monthly?.amounts?.totalCents ?? null} yearlyCents={yearly?.amounts?.totalCents ?? null} />
 
-      <RunningTotal heading="Total" amounts={amounts} tooManySeats={tooManySeats} clinicMax={clinicMax} until="until you pay on Stripe’s page" />
+      <RunningTotal heading="Total" amounts={amounts} tooManySeats={tooManySeats} clinicMax={clinicMax} />
 
-      <section aria-label="What this plan comes to" className="rounded-xl border border-line bg-sunken p-5">
-        {tooManySeats ? (
-          <p className="text-[15px] text-ink-soft">
-            More than {clinicMax} surgeon seats is set up by Pulse 3D by agreement, so there is no card payment for it here.{" "}
-            <a href={PULSE_CONTACT_URL} className="font-medium text-brand-bright underline underline-offset-2">
-              Schedule a call with Pulse 3D
-            </a>
-            .
-          </p>
-        ) : !current || !amounts ? (
-          <p className="text-[15px] text-ink-soft">Choose at least one category and one surgeon seat to see what it comes to.</p>
-        ) : (
-          <>
-            {amounts.monthlyEquivalentCents !== null && (
-              <p className="text-[15px] text-ink-soft">
-                {formatCents(amounts.totalCents)} a year works out to {formatCents(amounts.monthlyEquivalentCents)} a month.
-              </p>
-            )}
-            <p className={`${amounts.monthlyEquivalentCents !== null ? "mt-2 " : ""}text-[15px] text-ink-soft`}>
-              {current.fullLibrary
-                ? "Includes the full library: every category."
-                : `Includes ${current.entitledCategories.length === 1 ? "the category" : `the ${current.entitledCategories.length} categories`} you picked.`}
-            </p>
-            {current.notes
-              .filter((note) => !note.startsWith("The full library:"))
-              .map((note) => (
-                <p key={note} className="mt-2 text-sm text-ink-muted">
-                  {note}
-                </p>
-              ))}
-            <p className="mt-3 text-sm text-ink-muted">
-              Charged to your card by Stripe every {amounts.interval}, starting today. Your card details go to Stripe, never to Pulse 3D. The library opens once
-              Stripe confirms the payment.
-            </p>
-          </>
-        )}
-      </section>
+      {/* The box that said what the plan includes and how it is charged came off (Evan, 2026-11-30); Stripe's page shows the charge before anything is paid.
+          Past the self-serve limit there is still a way forward. */}
+      {tooManySeats && (
+        <p className="text-[15px] text-ink-soft">
+          <a href={PULSE_CONTACT_URL} className="font-medium text-brand-bright underline underline-offset-2">
+            Schedule a call with Pulse 3D
+          </a>
+        </p>
+      )}
 
       {/* What the admin was looking at when they pressed the button. The server compares these with its own numbers and never charges them. */}
       <input type="hidden" name="interval" value={every} />

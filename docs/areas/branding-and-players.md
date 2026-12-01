@@ -30,6 +30,9 @@ A repeat of a saved value adds no duplicate log entry.
 The approved additions are nullable Clinic.brandColor and Clinic.brandFont, in migration 20260918184417_add_clinic_branding.
 One hex brand colour produces readable staff and patient shades.
 Choices are the Pulse 3D default, Open Sans, Source Sans, Montserrat, Nunito Sans and Merriweather.
+On Clinic branding they are radio buttons, each written in its own font so the difference shows (Evan, 2026-11-30, replacing a dropdown, which an iPad draws in its own system font); the value saved is the same `brandFont` key as before, the font files are the approved ones served from our own origin and fetched only when text uses them (so only that page fetches all of them), and the content policy is unchanged.
+A save there says only "Saved." (2026-11-30).
+The phone picture beside the form and in setup (`PatientPhonePreview`) is drawn in CSS as a current iPhone seen straight on: rounded corners, a thin even black bezel, the pill cut-out over a status bar's space, the side buttons and the bar at the foot, with the live patient page inside at its own size, shrunk (2026-11-30).
 The default is Hanken Grotesk for text with Schibsted Grotesk headings on the staff screens (`app/staff-fonts.ts`, Evan, 2026-11-18) and Inter on the patient page; its key in the code is still `"inter"`, and it is stored as nothing set.
 A clinic that chooses one of the others gets that font for headings and text alike, on its staff screens and its patient page.
 The staff fonts are imported only by the staff layouts and are never preloaded: the production build puts the app's CSS in files every page shares, so a preload would have sent both files (about 80 KB) to a patient's phone too, as the build showed on 2026-11-19. Without it a browser fetches a font only when text on the page uses it, so the patient's pages and the calm error pages, which keep Inter, never download them.

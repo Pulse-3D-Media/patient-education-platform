@@ -136,11 +136,12 @@ export default async function AdminOverviewPage(props: OverviewProps = {}) {
       key: `code-${code.id}`,
       dot: true,
       title: "A printed code needs a look",
-      sub: `${code.videoTitle} · ${code.surgeonName ?? "no surgeon name"}`,
+      // The office's name for the code first when it has one (staff side only, lib/qr-label.ts).
+      sub: `${code.label ? `${code.label} · ` : ""}${code.videoTitle} · ${code.surgeonName ?? "no surgeon name"}`,
       meta: shortDate(code.createdAt, now),
       detail: (
         <>
-          <DetailHeader title="A printed code needs a look" sub={code.videoTitle} />
+          <DetailHeader title="A printed code needs a look" sub={code.label ? `${code.label} · ${code.videoTitle}` : code.videoTitle} />
           <div className="mt-8 max-w-xl">
             <p className="text-[16px] text-ink">{problem}</p>
             <Rule />
@@ -176,7 +177,7 @@ export default async function AdminOverviewPage(props: OverviewProps = {}) {
     .map((code) => ({
       key: `made-${code.id}`,
       title: "Printed code made",
-      sub: `${code.videoTitle} · ${code.surgeonName ?? "no surgeon name"}`,
+      sub: `${code.label ? `${code.label} · ` : ""}${code.videoTitle} · ${code.surgeonName ?? "no surgeon name"}`,
       meta: shortDate(code.createdAt, now),
       detail: (
         <>
@@ -184,6 +185,7 @@ export default async function AdminOverviewPage(props: OverviewProps = {}) {
           <div className="mt-8 max-w-xl">
             <Facts
               rows={[
+                ...(code.label ? [{ label: "Name", value: code.label }] : []),
                 { label: "Procedure", value: code.videoTitle },
                 { label: "From", value: code.surgeonName ?? "No surgeon name set" },
                 { label: "Made", value: longDate(code.createdAt) },
@@ -206,6 +208,8 @@ export default async function AdminOverviewPage(props: OverviewProps = {}) {
         title="Overview"
         param="item"
         initialKey={asked}
+        // After Confirm the paused link leaves the list; its detail, with the server's "Done" sentence, stays until the admin moves on.
+        keepGone
         groups={[
           { heading: "New", items: fresh },
           { heading: "Earlier", items: earlier },

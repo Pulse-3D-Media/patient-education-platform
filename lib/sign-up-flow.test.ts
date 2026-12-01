@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addPassword, checkCode, clerkErrorCode, problemFor, provisionalClinicName, resendCode, setUpProvisionalClinic, SIGN_UP_WORDS, startSignUp, type ClinicApi, type SignUpApi } from "./sign-up-flow";
+import { addPassword, checkCode, clerkErrorCode, problemFor, provisionalClinicName, resendCode, setUpProvisionalClinic, SIGN_UP_WORDS, startIfIdle, startSignUp, type ClinicApi, type SignUpApi } from "./sign-up-flow";
 
 /**
  * The steps of "Set up a clinic", against a stand-in for Clerk's sign-up
@@ -51,6 +51,8 @@ function fakeClerk(options: { password?: boolean; createError?: unknown; sendErr
       async verifyEmailCode(params) {
         calls.verify.push(params);
         if (options.verifyError) return { error: options.verifyError };
+        // Like real Clerk: a code that was already accepted cannot be used again.
+        if (state.status !== null && !state.unverifiedFields.includes("email_address")) return { error: refusal("verification_already_verified") };
         state.unverifiedFields = [];
         state.status = state.missingFields.length > 0 ? "missing_requirements" : "complete";
         return { error: null };
@@ -149,6 +151,46 @@ describe("step 3: a password, only while Clerk asks", () => {
     const { api } = fakeClerk({ password: true, passwordError: refusal("form_password_pwned") });
     expect(await addPassword(api, "")).toEqual({ problem: { message: SIGN_UP_WORDS.needPassword, field: "password" } });
     expect(await addPassword(api, "password")).toEqual({ problem: { message: SIGN_UP_WORDS.weakPassword, field: "password" } });
+  });
+});
+
+describe("Try again after the last step failed", () => {
+  // The code (or password) was accepted, so Clerk's sign-up is complete, but
+  // starting the session (finalize) failed. Try again must go straight on to
+  // the finish, never send the used code to Clerk again.
+  it("the code step goes straight to the finish, without asking Clerk to check the used code again", async () => {
+    const { api, calls } = fakeClerk();
+    await startSignUp(api, { name: "Jane Smith", email: "jane@clinic.example" });
+    expect(await checkCode(api, "123456")).toEqual({ step: "finish" });
+    expect(await checkCode(api, "123456")).toEqual({ step: "finish" });
+    expect(calls.verify).toHaveLength(1);
+  });
+
+  it("the password step does the same, without handing the password to Clerk twice", async () => {
+    const { api, calls } = fakeClerk({ password: true });
+    await startSignUp(api, { name: "Jane Smith", email: "jane@clinic.example" });
+    await checkCode(api, "123456");
+    expect(await addPassword(api, "a long made-up passphrase")).toEqual({ step: "finish" });
+    expect(await addPassword(api, "a long made-up passphrase")).toEqual({ step: "finish" });
+    expect(calls.password).toHaveLength(1);
+  });
+
+  it("a sign-up that is not complete still has its code checked", async () => {
+    const { api, calls } = fakeClerk({ password: true });
+    await startSignUp(api, { name: "Jane Smith", email: "jane@clinic.example" });
+    expect(await addPassword(api, "")).toEqual({ problem: { message: SIGN_UP_WORDS.needPassword, field: "password" } });
+    expect(await checkCode(api, "123456")).toEqual({ step: "password" });
+    expect(calls.verify).toHaveLength(1);
+  });
+});
+
+describe("one step at a time", () => {
+  it("a second press in the same moment is refused until the first has finished", () => {
+    const running = { current: false };
+    expect(startIfIdle(running)).toBe(true);
+    expect(startIfIdle(running)).toBe(false);
+    running.current = false;
+    expect(startIfIdle(running)).toBe(true);
   });
 });
 

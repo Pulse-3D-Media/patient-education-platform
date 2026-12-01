@@ -3,6 +3,7 @@ import type { BillingStatus, ClinicStatus, PracticeType } from "@prisma/client";
 import type { Category } from "@/lib/categories";
 import { randomBytes } from "node:crypto";
 import { renderToStaticMarkup } from "react-dom/server";
+import { prerender } from "react-dom/static.edge";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { prisma } from "@/lib/db/client";
 import { getCategoryAvailability } from "@/lib/db/category-config";
@@ -33,6 +34,7 @@ vi.mock("@clerk/nextjs", () => ({
 }));
 vi.mock("next/navigation", () => ({
   usePathname: () => "/admin/billing",
+  useSearchParams: () => new URLSearchParams(),
   useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }),
   redirect: (to: string) => {
     throw new Error(`redirect:${to}`);
@@ -127,7 +129,18 @@ async function makeClinic(setup: ClinicSetup = {}) {
   return orgId;
 }
 
-const renderBilling = async (searchParams?: Record<string, string>) =>
+/**
+ * The whole Billing page, waiting for every part that is read separately
+ * (the payment method and history come in their own section once Stripe
+ * answers, so a plain one-pass render would show only the placeholder).
+ */
+const renderBilling = async (searchParams?: Record<string, string>) => {
+  const { prelude } = await prerender(await BillingPage(searchParams ? { searchParams: Promise.resolve(searchParams) } : undefined));
+  // The streaming renderer marks where two pieces of text meet with an empty comment; the one-pass renderer does not.
+  return (await new Response(prelude).text()).replaceAll("<!-- -->", "");
+};
+/** The page as first sent, before Stripe has answered: what a closed or past-due clinic sees at once. */
+const renderBillingFirstPass = async (searchParams?: Record<string, string>) =>
   renderToStaticMarkup(await BillingPage(searchParams ? { searchParams: Promise.resolve(searchParams) } : undefined));
 const renderReturn = async () => renderToStaticMarkup(await ReturnPage());
 
@@ -499,6 +512,11 @@ describe("/admin/billing: a clinic that is paying, whose billing any office admi
     expect(html).toContain("Cancel this change");
     // The plan in force is still the one shown as the subscription.
     expect(html).toContain("$267.00");
+    // The change starts on the renewal date, so that date is shown with no amount: $267.00 is not what will be charged then.
+    expect(html).toMatch(/<dt[^>]*>Renews on<\/dt><dd[^>]*>November 1, 2026<\/dd>/);
+    expect(html).not.toContain(">Next payment<");
+    // The waiting card sits below the plan, as its words ("the one above") say.
+    expect(html.indexOf('id="plan-heading"')).toBeLessThan(html.indexOf('id="waiting-heading"'));
   });
 
   it("an upgrade whose payment did not go through is shown as waiting, with nothing changed, a way to pay and a way to cancel; the form is closed meanwhile", async () => {
@@ -510,6 +528,7 @@ describe("/admin/billing: a clinic that is paying, whose billing any office admi
     expect(html).toContain("Waiting for its payment:");
     expect(html).toContain("5 surgeon seats; $445.00 per month");
     expect(html).toContain("so nothing has changed: your plan is still the one above");
+    expect(html.indexOf('id="plan-heading"')).toBeLessThan(html.indexOf('id="waiting-heading"'));
     expect(html).toContain("Pay now on Stripe’s page");
     expect(html).toContain("Cancel this change");
     expect(html).not.toContain("Review change");
@@ -639,41 +658,64 @@ describe("/admin/billing: the payment method and billing history, read from Stri
       quiet.mockRestore();
     }
   });
+
+  it("never waits on Stripe: the page is drawn first, with a placeholder where the card and history will be", async () => {
+    // A Stripe that never answers. Before, the whole page waited on it.
+    vi.mocked(readBillingRecord).mockReturnValue(new Promise(() => {}));
+    signInAs(await paying(), "admin");
+    const html = await renderBillingFirstPass();
+    expect(html).toContain("Your plan");
+    expect(html).toContain("$267.00");
+    expect(html).toContain('aria-busy="true"');
+    expect(html).toContain("Billing history");
+    expect(html).not.toContain("Visa ending 4242");
+  });
 });
 
-describe("/admin/billing: the running total, kept in view and labelled an estimate", () => {
+describe("/admin/billing: the running total, kept in view and headed Total", () => {
   const runningTotal = (html: string) => {
     const start = html.indexOf("data-running-total");
     expect(start).toBeGreaterThan(-1);
-    // Up to the box that follows it, which says what the plan includes.
-    const end = html.indexOf('comes to"', start);
+    // Up to the end of the bar: its own closing tags, then the next form field or section.
+    const end = html.indexOf('<input type="hidden" name="interval"', start);
     expect(end).toBeGreaterThan(start);
     return html.slice(start, end);
   };
 
-  it("the first-plan picker: the total and the price per seat, pinned to the bottom of the screen, as an estimate until Stripe's page", async () => {
+  it("the first-plan picker: the total and the price per seat, pinned to the bottom of the screen, with no estimate wording", async () => {
     signInAs(await makeClinic({ categories: ["KNEE", "HIP"], surgeonSeats: 3 }), "admin");
     const html = await renderBilling();
     const bar = runningTotal(html);
 
     expect(html).toMatch(/data-running-total=""[^>]*class="sticky bottom-0/);
-    expect(bar).toContain("Estimate");
+    expect(bar).not.toContain("Estimate");
+    expect(bar).not.toContain("estimate");
     expect(bar).toContain("Total");
     // Two categories at $89 a seat, three seats.
     expect(bar).toContain("$267.00");
     expect(bar).toContain("$89.00 per surgeon seat per month, times 3 seats.");
-    expect(bar).toContain("until you pay on Stripe’s page");
+    expect(bar).not.toContain("until you pay on Stripe’s page");
+    // The words Evan took off on 2026-11-30, and the box under the total.
+    expect(html).not.toContain("Pick what you need, check the total");
+    expect(html).not.toContain("The price depends on how many you take");
+    expect(html).not.toContain("What this plan comes to");
+    expect(html).not.toContain("Charged to your card by Stripe every");
+    expect(html).not.toContain("An estimate from the plan Pulse 3D put on file for you");
+    // The legend is kept for screen readers only.
+    expect(html).toContain('<legend class="sr-only">Categories</legend>');
+    // The test-mode notice is unchanged.
+    expect(html).toContain("To try it, pay");
   });
 
-  it("the change form: the new total beside what the plan comes to now, as an estimate until the change is reviewed", async () => {
+  it("the change form: the new total beside what the plan comes to now, with no estimate wording", async () => {
     signInAs(await makeClinic({ status: "ACTIVE", categories: ["KNEE", "HIP"], surgeonSeats: 3, billing: { status: "ACTIVE", plan: "current" } }), "admin");
     const bar = runningTotal(await renderBilling({ add: "shoulder" }));
 
-    expect(bar).toContain("Estimate");
+    expect(bar).not.toContain("Estimate");
     expect(bar).toContain("New total");
     expect(bar).toContain("$327.00");
     expect(bar).toContain("$109.00 per surgeon seat per month, times 3 seats.");
-    expect(bar).toContain("until you review the change");
+    expect(bar).not.toContain("until you review the change");
     expect(bar).toContain("Your plan now: $267.00 per month.");
   });
 
@@ -717,7 +759,8 @@ describe("/admin/billing: arriving from the library's \"Add to your plan\" link 
   // Not a category, the enum's spelling, markup, not for sale, coming soon, already on the plan.
   it.each(["elbow", "SHOULDER", "<script>", "foot-ankle", "complex-spine", "knee"])("ignores '%s' in the address: nothing extra is ticked", async (add) => {
     signInAs(forgedOrg, "admin");
-    const html = await renderBilling({ add });
+    // The page as first sent: the full render adds React's own scripts for the part that follows, which would hide what this checks.
+    const html = await renderBillingFirstPass({ add });
     expect(html).not.toContain("is ticked below");
     expect(html).not.toContain("<script>");
     expect(ticked(html, "KNEE")).toBe(true);

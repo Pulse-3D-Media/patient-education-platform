@@ -35,6 +35,17 @@ describe("safeReturnPath", () => {
     expect(safeReturnPath("http://app.example.test/library", ORIGIN)).toBe("/onboarding");
   });
 
+  it("never returns a path a browser would read as another site", () => {
+    // Each of these parses with our own origin, but the path it would give
+    // back starts with "//", which a browser reads as another site.
+    expect(safeReturnPath(`${ORIGIN}//other.example/x`, ORIGIN)).toBe("/onboarding");
+    expect(safeReturnPath("/.//other.example", ORIGIN)).toBe("/onboarding");
+    expect(safeReturnPath("/library/..//other.example", ORIGIN)).toBe("/onboarding");
+    // A backslash is never part of a page on this site.
+    expect(safeReturnPath("/\\other.example", ORIGIN)).toBe("/onboarding");
+    expect(safeReturnPath("/library\\..\\\\other.example", ORIGIN)).toBe("/onboarding");
+  });
+
   it("never sends them back to the sign-in or sign-up pages", () => {
     expect(safeReturnPath("/sign-up", ORIGIN)).toBe("/onboarding");
     expect(safeReturnPath(`${ORIGIN}/sign-in/factor-one`, ORIGIN)).toBe("/onboarding");

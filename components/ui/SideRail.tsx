@@ -3,8 +3,9 @@
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState, type MouseEvent, type PointerEvent, type ReactNode, type RefObject, type FocusEvent } from "react";
 import { ADMIN_SECTIONS, activeAdminSection, type AdminSection } from "@/lib/admin-nav";
-import { CATEGORY_GROUP, type Category } from "@/lib/categories";
+import { type Category } from "@/lib/categories";
 import { LOGO_HEIGHT, LOGO_URL, LOGO_WIDTH } from "@/lib/brand";
+import { tourIsRunning } from "@/lib/tour";
 import {
   HOVER_QUERY,
   RAIL_CLOSE_DELAY_MS,
@@ -12,7 +13,9 @@ import {
   RAIL_OPEN_EVENT,
   RAIL_QUERY,
   aVideoIsPlaying,
+  closesOnPressOutside,
   nextRailMode,
+  RailHoverHold,
   type RailEvent,
   type RailMode,
 } from "@/lib/rail";
@@ -33,8 +36,8 @@ import { AdminIcon, BooksIcon, CardIcon, ClockIcon, HomeIcon, LinkIcon, MenuIcon
  * slide the menu out.
  *
  * OPEN, it is the full menu, laid OVER the page, so nothing underneath moves:
- * the three lines and the clinic's logo; Home; Library with the specialty
- * ("Orthopedic Surgery") under it and the clinic's categories; Admin with
+ * the three lines and the clinic's logo; Home; Library with the clinic's
+ * categories under it; Admin with
  * the admin pages, for office admins; the setup card; "Take the tour"; the
  * person's picture and name; and "Powered by Pulse 3D" at the foot.
  *
@@ -141,8 +144,8 @@ export function SideRail({
   const menuButton = useRef<HTMLButtonElement>(null);
   const openTimer = useRef<number | undefined>(undefined);
   const closeTimer = useRef<number | undefined>(undefined);
-  /** After the rail was closed on purpose (the three lines, Escape, a link) while the mouse is on it: it stays closed until the pointer leaves. */
-  const holdShut = useRef(false);
+  /** After the rail was closed on purpose (the three lines, Escape, a link) while the mouse is on it: it stays closed until the pointer leaves (lib/rail.ts). */
+  const hold = useRef(new RailHoverHold());
   /** After Escape moved the focus to the three lines: that focus does not reopen it. */
   const holdFocus = useRef(false);
 
@@ -173,16 +176,16 @@ export function SideRail({
     if (!open) return;
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== "Escape") return;
-      holdShut.current = true;
+      hold.current.closedOnPurpose();
       dismiss();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [open, dismiss]);
 
-  // Opened by the tour: a press anywhere outside it closes it (the tour's own buttons included).
+  // Opened by the keyboard or the tour: a press anywhere outside it closes it (the tour's own buttons included).
   useEffect(() => {
-    if (mode !== "tour") return;
+    if (!closesOnPressOutside(mode)) return;
     const onPress = (event: Event) => {
       if (event.target instanceof Node && nav.current?.contains(event.target)) return;
       send({ kind: "dismissed" });
@@ -203,19 +206,22 @@ export function SideRail({
   // ---- The mouse: open after a short rest, close a moment after it leaves. Touch and pen never open it this way.
   const onPointerEnter = (event: PointerEvent) => {
     if (event.pointerType !== "mouse" || !window.matchMedia(HOVER_QUERY).matches) return;
+    hold.current.mouseEntered();
     window.clearTimeout(closeTimer.current);
-    if (open || holdShut.current) return;
+    if (open || hold.current.blocksHover) return;
     window.clearTimeout(openTimer.current);
     openTimer.current = window.setTimeout(() => {
       // Never over a video that is playing: its controls stay uncovered. The three lines still open it.
       if (aVideoIsPlaying(document.querySelectorAll("video"))) return;
+      // Never while the tour is on screen: it opens the rail itself where a stop needs it (Evan, 2026-11-30).
+      if (tourIsRunning(window.location.search)) return;
       send({ kind: "pointer-rested" });
     }, RAIL_OPEN_DELAY_MS);
   };
 
   const onPointerLeave = (event: PointerEvent) => {
     if (event.pointerType !== "mouse") return;
-    holdShut.current = false;
+    hold.current.mouseLeft();
     clearTimers();
     const closeSoon = () => {
       closeTimer.current = window.setTimeout(() => {
@@ -229,6 +235,8 @@ export function SideRail({
   // ---- The keyboard: focus moving in opens it; focus moving out to something else on the page closes it.
   const onFocus = (event: FocusEvent) => {
     if (holdFocus.current || !focusedByKeyboard(event.target)) return;
+    // Not while the tour is on screen either (as for hover, above).
+    if (tourIsRunning(window.location.search)) return;
     send({ kind: "keyboard-focus-in" });
   };
 
@@ -243,13 +251,14 @@ export function SideRail({
   // ---- Choosing a link closes the rail at once (and keeps it shut while the mouse is still on it).
   const onClick = (event: MouseEvent) => {
     if (!(event.target instanceof Element) || !event.target.closest("a")) return;
-    holdShut.current = true;
+    hold.current.closedOnPurpose();
     clearTimers();
     send({ kind: "dismissed" });
   };
 
   const pressMenu = () => {
-    if (open) holdShut.current = true;
+    // Open on hover, a press pins it open; otherwise a press on an open rail closes it, and it stays shut under the mouse.
+    if (nextRailMode(mode, { kind: "menu-pressed" }) === null) hold.current.closedOnPurpose();
     clearTimers();
     send({ kind: "menu-pressed" });
   };
@@ -305,7 +314,7 @@ export function SideRail({
 
               {setup && <SetupItem setup={setup} open={open} />}
 
-              {/* LIBRARY: the header, the specialty under it, and the categories. The tour's first stop points at this block when open, and at the icon when not. */}
+              {/* LIBRARY: the header and the categories. The tour's first stop points at this block when open, and at the icon when not. */}
               <div
                 data-tour={open ? "categories" : undefined}
                 data-tour-name={open ? "Library, with the procedure categories" : undefined}
@@ -327,7 +336,6 @@ export function SideRail({
                 </button>
                 {open && (
                   <>
-                    <p className="pb-1 pl-14 text-sm text-ink-muted">{CATEGORY_GROUP}</p>
                     <ul className="flex flex-col gap-0.5">
                       {categories.map((category) => {
                         const href = `/library/${category.slug}`;

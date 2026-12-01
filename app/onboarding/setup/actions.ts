@@ -8,14 +8,16 @@ import { inviteAction } from "@/app/admin/people/actions";
 import { saveClinicBrandingPartAction, saveClinicNameAction, uploadClinicLogoAction } from "@/app/admin/branding/actions";
 import { getCurrentClinicId } from "@/lib/clinic";
 import { createShare, SenderRefusedError, ShareRefusedError } from "@/lib/db/shares";
+import { getSeatSummary } from "@/lib/db/seats";
 import { recordSetupStep } from "@/lib/db/setup";
 import { errorKind } from "@/lib/error-kind";
 import { ShareTermsError } from "@/lib/expiry";
 import { qrOriginFor } from "@/lib/qr-code";
 import { qrSvg } from "@/lib/qr";
 import { isClinicAdmin } from "@/lib/roles";
+import { seatsFullMessage } from "@/lib/seats";
 import { resolveSender } from "@/lib/senders";
-import { hrefAfterSave, isSetupStep, type SetupStepKey } from "@/lib/setup";
+import { SETUP_FINISHED, hrefAfterSave, isSetupStep, nextUndoneStep, type SetupStepKey } from "@/lib/setup";
 
 /**
  * The Server Actions behind the four setup steps (app/onboarding/setup).
@@ -54,12 +56,20 @@ async function adminClinic(): Promise<string | null> {
   return getCurrentClinicId();
 }
 
-/** Mark the step and go on. A failure to record it is not the admin's problem to fix: they are sent on all the same, and setup simply shows the step again next time. */
+/**
+ * Mark the step and go on. A failure to record it is not the admin's problem to fix: they are sent on all the same, and setup simply shows the step again next time.
+ *
+ * Where to: in the usual order, the step the clinic is on now (or, past the last step, the library with the welcome dialog).
+ * A step that was LEFT OVER and opened again (from the "Finish setup" reminder or the step list) goes on to the next step
+ * still undone, and leaves setup only when none is left (Evan, 2026-11-30; nextUndoneStep() in lib/setup.ts).
+ */
 async function moveOn(clinicId: string, step: SetupStepKey, outcome: "done" | "skipped"): Promise<never> {
   let next: string | null = null;
   try {
     const progress = await recordSetupStep(clinicId, step, outcome);
-    next = progress ? (progress.finished ? "finished" : progress.current) : "finished";
+    if (!progress) next = SETUP_FINISHED;
+    else if (progress.leftover) next = nextUndoneStep(progress, step, outcome) ?? SETUP_FINISHED;
+    else next = progress.finished ? SETUP_FINISHED : progress.current;
   } catch (error) {
     console.error("Recording a setup step failed", errorKind(error));
   }
@@ -150,8 +160,19 @@ export async function sendSetupInvitationsAction(emails: unknown): Promise<Invit
 
   const sent: string[] = [];
   const failed: InviteOutcome["failed"] = [];
+  // No more invitations are tried than there are free seats, so one press can never mean dozens of calls to Clerk
+  // for addresses that would be refused anyway. At least one is always tried: People's invite checks the seats
+  // against Clerk once when none is free (a seat may be held by someone who has left), and says so plainly if
+  // there is still none. Each address past the limit gets the same sentence People gives when the seats are full.
+  const summary = await getSeatSummary(clinicId);
+  if (!summary) return { sent: [], failed: [], error: NOT_ALLOWED };
+  const limit = Math.max(1, summary.free);
   // One after another, never at once: each holds a seat under the clinic's lock, and the order keeps the answers in the order typed.
-  for (const email of typed) {
+  for (const [index, email] of typed.entries()) {
+    if (index >= limit) {
+      failed.push({ email, message: seatsFullMessage(summary) });
+      continue;
+    }
     try {
       const result = await inviteAction(email, "member");
       if (result.error) failed.push({ email, message: result.error });

@@ -2,6 +2,7 @@
 
 import { useState, type ReactNode } from "react";
 import { ChevronLeftIcon, PlusIcon } from "@/components/ui/icons";
+import { TOUR_PARAM, TOUR_VIDEO_PARAM } from "@/lib/tour";
 
 /**
  * The list-and-detail layout of the admin pages that hold lists (Overview,
@@ -41,6 +42,41 @@ export type SplitItem = {
 
 export type SplitGroup = { heading?: string; items: SplitItem[] };
 
+type Shown = { key: string; detail: ReactNode };
+
+/**
+ * Which detail to draw. Normally the chosen item, or (on a computer) the
+ * first one; an item that has gone (removed, retired) falls back the same way.
+ *
+ * With `keepGone`, an item that leaves the list while its detail is on screen
+ * (Overview's paused link, gone the moment Confirm turns it back on) keeps
+ * that detail, as it was last drawn, until the admin chooses something else,
+ * so the server's "Done" sentence inside it stays readable instead of the
+ * next item jumping into its place. `lastShown` is the detail drawn last time.
+ */
+export function detailToShow({
+  listed,
+  all,
+  chosen,
+  headerAction,
+  lastShown,
+  keepGone,
+}: {
+  listed: Shown[];
+  all: Shown[];
+  chosen: string | null;
+  headerAction?: Shown;
+  lastShown: Shown | null;
+  keepGone: boolean;
+}): Shown | null {
+  const live = all.find((item) => item.key === chosen) ?? listed[0] ?? (headerAction && !listed.length ? headerAction : null);
+  if (!keepGone || !lastShown) return live;
+  const stillThere = all.some((item) => item.key === lastShown.key);
+  // Gone from the list, and nothing else chosen since it was on screen: keep it.
+  if (!stillThere && (chosen === null || chosen === lastShown.key)) return lastShown;
+  return live;
+}
+
 export function SplitView({
   title,
   param,
@@ -51,6 +87,7 @@ export function SplitView({
   empty,
   emptyDetail,
   footer,
+  keepGone = false,
 }: {
   /** The page's title, at the top of the list. */
   title: string;
@@ -69,6 +106,8 @@ export function SplitView({
   emptyDetail?: ReactNode;
   /** A line under the list ("Showing the newest 100"). */
   footer?: ReactNode;
+  /** Keep an item's detail on screen after the item leaves the list, until something else is chosen (see detailToShow). */
+  keepGone?: boolean;
 }) {
   const listed = groups.flatMap((group) => group.items);
   const all: { key: string; detail: ReactNode }[] = headerAction ? [...listed, headerAction] : listed;
@@ -78,8 +117,11 @@ export function SplitView({
   // On a phone, whether the detail is showing instead of the list. An address that named an item opens on it.
   const [phoneDetail, setPhoneDetail] = useState(known(initialKey));
 
-  // The chosen item, or (on a computer) the first one; an item that has gone (removed, retired) falls back the same way.
-  const current = all.find((item) => item.key === chosen) ?? listed[0] ?? (headerAction && !listed.length ? headerAction : null);
+  // The detail drawn last time, so an item that leaves the list can keep it (keepGone, see detailToShow).
+  const [lastShown, setLastShown] = useState<Shown | null>(null);
+  const current = detailToShow({ listed, all, chosen, headerAction, lastShown, keepGone });
+  // Remember what is drawn now (React's way of keeping a value from the last draw: set during the draw, only when it changed).
+  if (keepGone && current && (lastShown?.key !== current.key || lastShown.detail !== current.detail)) setLastShown(current);
 
   function choose(key: string) {
     setChosen(key);
@@ -88,6 +130,9 @@ export function SplitView({
     try {
       const url = new URL(window.location.href);
       url.searchParams.set(param, key);
+      // Choosing something means the person has moved on from the tour: never carry its stop along (lib/tour.ts).
+      url.searchParams.delete(TOUR_PARAM);
+      url.searchParams.delete(TOUR_VIDEO_PARAM);
       window.history.replaceState(null, "", url.pathname + url.search);
     } catch {
       // Remembering is a nicety; choosing still works.

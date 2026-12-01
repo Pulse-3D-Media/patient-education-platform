@@ -742,6 +742,8 @@ export async function setClinicOwner(
 ) {
   if (!isClerkUserId(newOwner)) throw new OwnerChangeRefusedError("That person is not in the clinic.");
   let seatMoved = false;
+  /** The owner as found under the clinic's row lock, just before the change: who was really replaced. */
+  let previousOwner: string | null = null;
   const result = await changeClinicWithLog(
     clinicId,
     async (before, tx) => {
@@ -749,6 +751,7 @@ export async function setClinicOwner(
         throw new OwnerChangeRefusedError("You are no longer the account owner, so nothing was changed. Reload the page to see who is.");
       }
       const oldOwner = before.ownerClerkUserId;
+      previousOwner = oldOwner;
       if (options.oldOwnerStays && oldOwner && oldOwner !== newOwner) {
         const newHolds = await tx.seatAllocation.findUnique({ where: { clinicId_clerkUserId: { clinicId, clerkUserId: newOwner } }, select: { id: true } });
         const oldHolds = await tx.seatAllocation.findUnique({ where: { clinicId_clerkUserId: { clinicId, clerkUserId: oldOwner } }, select: { id: true } });
@@ -768,7 +771,7 @@ export async function setClinicOwner(
     },
     changedBy,
   );
-  return { ...result, seatMoved };
+  return { ...result, seatMoved, previousOwner: previousOwner as string | null };
 }
 
 /**
@@ -854,7 +857,7 @@ export type ClinicBrandingInput = {
   brandColor: string | null;
   /** A font key from lib/branding.ts, or null for the default. */
   brandFont: string | null;
-  /** "light", or null for the default (dark staff screens). */
+  /** "dark", or null for the default (light staff screens, since 2026-11-18). */
   brandTheme: string | null;
   /** A full https address, null to remove it, or left out to leave the logo alone. */
   logoUrl?: string | null;
@@ -865,7 +868,7 @@ function fontWords(key: string | null) {
   return brandFontLabel(parseBrandFont(key) ?? DEFAULT_BRAND_FONT);
 }
 
-/** "Dark" for nothing stored, otherwise "Dark" or "Light" as the forms show it. */
+/** "Light" for nothing stored, otherwise "Dark" or "Light" as the forms show it. */
 function themeWords(key: string | null) {
   return brandThemeLabel(parseBrandTheme(key) ?? DEFAULT_BRAND_THEME);
 }

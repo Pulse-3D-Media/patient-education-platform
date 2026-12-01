@@ -16,6 +16,16 @@ Read the top of `lib/qr-code.ts` first.
   Setup's test link (step 4, "Generate QR code") is NOT a printed code: it is one ordinary patient link from the admin setting up, made through `createShare()` and shown as a QR code to scan, which runs out like any link.
   Made with **+ New code** on the Permanent QR code tab of `/admin/links` (`createQrCode()` in `lib/db/qr-codes.ts`): admins of an open clinic, the clinic from the session, the surgeon checked with Clerk (`resolveSender()`) and, under the same locks as `createShare()`, holding a seat here, and the clinic able to use the video.
   Logged in the clinic log, without the code.
+- **A code can carry the office's own name for where it goes** ("Front desk pamphlet", "Waiting room wall"; Evan, 2026-11-30, who approved the column), so the list can be told apart by more than the procedure.
+  It is `QrCode.label`, optional, at most 60 characters, checked by `readQrLabel()` in `lib/qr-label.ts` on the form and again on the server (spaces trimmed and runs of spaces made one; a line break, a tab, another control character or a hidden character refused with a plain sentence; nothing typed means no name).
+  The box is "Name (optional)" on **+ New code**, with the hint "Where it will go, for example Front desk pamphlet. Never a patient's name."
+  **It is staff side only and never patient information:** it shows in the Printed codes list (the name as the line's first line, with the procedure under it; a code without one looks as before), in the code's detail, on the "Printed code made" card, on the overview's two printed-code items, and on the print page's on-screen bar above the sheet (`print:hidden`, so it never prints).
+  It never reaches `/q`, `/watch`, the printed sheet, the QR picture, a link the code hands out, the clinic's `/pulse` page or any email; the patient-side reads (`getQrCodeByCode()`, `issueShareFromQrCode()`) never select it.
+  An admin changes or clears it from the code's detail (**Save name**, `renameQrCodeAction()` and `renameQrCode()`): this clinic's live codes only, under the code's row lock, the same name again changing nothing, each change logged with the old and new name.
+  A retired code keeps its name and cannot be renamed.
+  Pressing **Make printed code** for a pair that already has its code hands that code back: it keeps its own name when the box is empty, and takes the typed name (logged) when one was typed, so nothing is wiped by an empty box.
+  Replace gives the new code the old one's name.
+  Because there is one live code per procedure per surgeon, two places for the same procedure and surgeon share one code and one name; one code per place would be its own change.
 - **Unguessable.** 25 characters from Node's cryptographic generator, about 128 bits; a clash on the unique column is tried again.
   The code is a secret like a key: never in a log, a log entry, a file name or an admin address (the admin pages use the row id).
 - **The address is fixed on production**: `PERMANENT_QR_ORIGIN` in `lib/qr-code.ts`, `https://learn.pulse3dmedia.com`, never read from the request, because paper cannot be updated.

@@ -1,6 +1,7 @@
 "use client";
 
 import { SignOutButton } from "@clerk/nextjs";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { setMyPatientNameAction } from "@/app/library/[category]/actions";
 import { SenderNameForm } from "@/components/ui/SenderNameForm";
@@ -13,6 +14,9 @@ import { LIBRARY_HOME } from "@/lib/tour";
  * account with no credential, which is what patients would see if they
  * skipped it. Once the server has saved, the library opens, where the menu
  * shows "Take the tour" until the tour is started.
+ *
+ * "Skip for now" goes on to the library without saving anything, so nobody is
+ * ever held here: the name can be set later from the Send panel.
  */
 export function JoinForm({ defaultName }: { defaultName: string | null }) {
   const router = useRouter();
@@ -29,10 +33,15 @@ export function JoinForm({ defaultName }: { defaultName: string | null }) {
         // The library home. Its menu shows "Take the tour" until the tour is started in this browser (components/tour/TourNotice.tsx).
         onSaved={() => router.push(LIBRARY_HOME)}
       />
-      <p className="mt-6 text-[15px] text-ink-soft">
+      <p className="mt-4">
+        <Link href={LIBRARY_HOME} className="inline-flex min-h-11 items-center text-[15px] font-semibold text-brand underline-offset-2 hover:underline">
+          Skip for now
+        </Link>
+      </p>
+      <p className="mt-2 text-[15px] text-ink-soft">
         Not you?{" "}
         <SignOutButton redirectUrl="/sign-in">
-          <button type="button" className="font-semibold text-brand underline-offset-2 hover:underline">
+          <button type="button" className="inline-flex min-h-11 items-center font-semibold text-brand underline-offset-2 hover:underline">
             Sign out
           </button>
         </SignOutButton>

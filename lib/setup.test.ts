@@ -1,5 +1,18 @@
 import { describe, expect, it } from "vitest";
-import { SETUP_FINISHED_HREF, hrefAfterSave, nextSetupState, readSetupProgress, setupIsDue, setupLeftWords, stepAfter, stepBefore, stepIsOpen } from "./setup";
+import {
+  SETUP_FINISHED_HREF,
+  finishMakesCodeFirst,
+  hrefAfterSave,
+  isLeftoverStep,
+  nextSetupState,
+  nextUndoneStep,
+  readSetupProgress,
+  setupIsDue,
+  setupLeftWords,
+  stepAfter,
+  stepBefore,
+  stepIsOpen,
+} from "./setup";
 
 /** The setup rules (lib/setup.ts). Pure: no database. The writes are tested in lib/db/setup.test.ts. */
 
@@ -46,7 +59,7 @@ describe("nextSetupState", () => {
     expect(once && nextSetupState(once, "clinic", "done")).toEqual(once);
   });
 
-  it("never moves back: a step saved again from the finished page keeps setup finished, and adds it to done", () => {
+  it("never moves back: a step saved again after setup has finished keeps setup finished, and adds it to done", () => {
     expect(nextSetupState({ setupStep: "finished", setupDone: ["clinic"] }, "branding", "done")).toEqual({ setupStep: "finished", setupDone: ["clinic", "branding"] });
     // Two admins: one already on step 3, the other saving step 1. Step 3 stays.
     expect(nextSetupState({ setupStep: "team", setupDone: [] }, "clinic", "done")).toEqual({ setupStep: "team", setupDone: ["clinic"] });
@@ -127,5 +140,51 @@ describe("setupReminder: the library's reminder (decided 2026-11-19, after Evan'
 
   it("leaves setupIsDue (which the reminder emails read) about the steps being under way", () => {
     expect(setupIsDue(readSetupProgress("finished", ["clinic"]))).toBe(false);
+  });
+});
+
+describe("coming back to a step left over (Evan, 2026-11-30)", () => {
+  // Setup passed with the clinic's name and the team skipped; branding and the test link done.
+  const passed = (done: string[]) => readSetupProgress("finished", done)!;
+
+  it("knows a step the clinic had moved past from one saved in the usual order", () => {
+    expect(isLeftoverStep("finished", "clinic")).toBe(true);
+    expect(isLeftoverStep("team", "clinic")).toBe(true);
+    expect(isLeftoverStep("team", "team")).toBe(false);
+    expect(isLeftoverStep("team", "test")).toBe(false);
+    expect(isLeftoverStep(null, "clinic")).toBe(false);
+  });
+
+  it("after completing the clinic's name, goes on to Your team, which is still undone", () => {
+    expect(nextUndoneStep(passed(["clinic", "branding", "test"]), "clinic", "done")).toBe("team");
+  });
+
+  it("leaves setup once nothing is left", () => {
+    expect(nextUndoneStep(passed(["clinic", "branding", "team", "test"]), "team", "done")).toBeNull();
+  });
+
+  it("completing the last undone step after an earlier one still undone goes back to that one", () => {
+    expect(nextUndoneStep(passed(["branding", "team", "test"]), "team", "done")).toBe("clinic");
+  });
+
+  it("skipping goes to a later undone step, but never round in a circle to an earlier one", () => {
+    expect(nextUndoneStep(passed(["branding", "test"]), "clinic", "skipped")).toBe("team");
+    expect(nextUndoneStep(passed(["branding", "test"]), "team", "skipped")).toBeNull();
+  });
+
+  it("while the steps are still under way, a step done again goes on to the step the clinic is on", () => {
+    expect(nextUndoneStep(readSetupProgress("team", ["clinic", "branding"])!, "clinic", "done")).toBe("team");
+  });
+});
+
+describe("Finish on the test link step (Evan, 2026-11-30)", () => {
+  it("makes the code first when a procedure is picked and none is on screen", () => {
+    expect(finishMakesCodeFirst({ blocked: null, videoId: "video_1", made: false })).toBe(true);
+  });
+
+  it("ends setup when a code is on screen, nothing is picked, or no link can be made", () => {
+    expect(finishMakesCodeFirst({ blocked: null, videoId: "video_1", made: true })).toBe(false);
+    expect(finishMakesCodeFirst({ blocked: null, videoId: "", made: false })).toBe(false);
+    expect(finishMakesCodeFirst({ blocked: "No procedures yet.", videoId: "video_1", made: false })).toBe(false);
   });
 });

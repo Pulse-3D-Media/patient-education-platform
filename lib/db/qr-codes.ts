@@ -43,8 +43,12 @@ function isUniqueClash(error: unknown): boolean {
   return error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002";
 }
 
-/** What createQrCode() and replaceQrCode() hand back: the code that is live now, and whether this call made it. */
-export type QrCodeMade = { id: string; created: boolean };
+/**
+ * What createQrCode() hands back: the code that is live now, whether this
+ * call made it, and the office's name for it as it stands after the call
+ * (see lib/qr-label.ts).
+ */
+export type QrCodeMade = { id: string; created: boolean; label: string | null };
 
 /**
  * Make the printed code for one procedure from one surgeon at this clinic,
@@ -68,19 +72,26 @@ export type QrCodeMade = { id: string; created: boolean };
  * clinic); its fallback name is stored on the code, so the patient's page can
  * name the surgeon without asking Clerk. `actorName` is the admin's name from
  * Clerk, for the clinic log. Written to the log in the same transaction.
+ *
+ * `label` is the office's name for where the code goes, already checked by
+ * readQrLabel() (null when nothing was typed). When the pair already has a
+ * live code, that code keeps its own name unless a name was typed now, in
+ * which case it takes the new one (logged), so nothing typed is dropped and
+ * no name is wiped by leaving the box empty.
  */
 export async function createQrCode(
   clinicId: string,
   videoId: string,
   sender: ShareSender,
   actorName: string,
-  options: { now?: Date; makeCode?: () => string } = {},
+  options: { now?: Date; makeCode?: () => string; label?: string | null } = {},
 ): Promise<QrCodeMade> {
   if (!isClerkUserId(sender.clerkUserId)) throw new SenderRefusedError();
   const makeCode = options.makeCode ?? randomQrCode;
+  const label = options.label ?? null;
   for (let attempt = 1; ; attempt++) {
     try {
-      return await prisma.$transaction((tx) => writeQrCode(tx, clinicId, videoId, sender, makeCode(), options.now ?? new Date(), (name, title) => ({
+      return await prisma.$transaction((tx) => writeQrCode(tx, clinicId, videoId, sender, makeCode(), options.now ?? new Date(), label, actorName, (name, title) => ({
         body: `Printed QR code made for ${title}, from ${name ?? "no name set"}. It is the same code every time it is printed or downloaded.`,
         authorName: `${actorName} (clinic admin)`,
       })));
@@ -90,7 +101,11 @@ export async function createQrCode(
   }
 }
 
-/** The checks and the insert, inside the caller's transaction. Returns the live code for the pair, made here or found. */
+/**
+ * The checks and the insert, inside the caller's transaction. Returns the
+ * live code for the pair, made here or found. A found code takes `label`
+ * only when one was given (see createQrCode).
+ */
 async function writeQrCode(
   tx: Prisma.TransactionClient,
   clinicId: string,
@@ -98,6 +113,8 @@ async function writeQrCode(
   sender: ShareSender,
   code: string,
   now: Date,
+  label: string | null,
+  actorName: string,
   log: (surgeonName: string | null, title: string) => { body: string; authorName: string },
 ): Promise<QrCodeMade> {
   const access = await lockClinicAccess(tx, clinicId, now);
@@ -108,17 +125,39 @@ async function writeQrCode(
   if (!seat) throw new SenderRefusedError();
 
   const liveKey = liveKeyFor(clinicId, videoId, sender.clerkUserId);
-  const live = await tx.qrCode.findUnique({ where: { liveKey }, select: { id: true } });
-  if (live) return { id: live.id, created: false };
+  const found = await tx.qrCode.findUnique({ where: { liveKey }, select: { id: true, label: true } });
+  if (found) {
+    if (label === null) return { id: found.id, created: false, label: found.label };
+    // A name was typed for a pair that already has its code: the code takes it. Read again under the
+    // code's row lock (as renameQrCode does), so a rename at the same moment is not described wrongly.
+    await tx.$queryRaw`SELECT "id" FROM "QrCode" WHERE "id" = ${found.id} FOR NO KEY UPDATE`;
+    const live = await tx.qrCode.findUniqueOrThrow({ where: { id: found.id }, select: { id: true, label: true } });
+    if (label === live.label) return { id: live.id, created: false, label };
+    await tx.qrCode.update({ where: { id: live.id }, data: { label }, select: { id: true } });
+    const video = await tx.video.findUniqueOrThrow({ where: { id: videoId }, select: { title: true } });
+    await tx.clinicNote.create({ data: { clinicId, kind: "STATUS", ...renameNote(video.title, live.label, label, actorName) }, select: { id: true } });
+    return { id: live.id, created: false, label };
+  }
 
   const video = await tx.video.findUniqueOrThrow({ where: { id: videoId }, select: { title: true } });
   const made = await tx.qrCode.create({
-    data: { code, clinicId, videoId, senderUserId: sender.clerkUserId, senderFallbackName: sender.fallbackName, liveKey, createdAt: now },
+    data: { code, clinicId, videoId, senderUserId: sender.clerkUserId, senderFallbackName: sender.fallbackName, liveKey, createdAt: now, label },
     select: { id: true },
   });
   const entry = log(effectiveSenderName(seat.displayName, sender.fallbackName), video.title);
   await tx.clinicNote.create({ data: { clinicId, kind: "STATUS", ...entry }, select: { id: true } });
-  return { id: made.id, created: true };
+  return { id: made.id, created: true, label };
+}
+
+/** The clinic log's words for a printed code's name changing. Staff data only: the name is never patient information. */
+function renameNote(title: string, from: string | null, to: string | null, actorName: string) {
+  const body =
+    to === null
+      ? `Printed QR code for ${title} no longer has a name (it was "${from}").`
+      : from === null
+        ? `Printed QR code for ${title} named "${to}".`
+        : `Printed QR code for ${title} renamed from "${from}" to "${to}".`;
+  return { body, authorName: `${actorName} (clinic admin)` };
 }
 
 /** What retireQrCode() and replaceQrCode() did, or why they did nothing. Each message is a plain sentence for the admin's screen. */
@@ -187,7 +226,7 @@ export async function replaceQrCode(
     try {
       return await prisma.$transaction(async (tx): Promise<QrChangeOutcome> => {
         const now = options.now ?? new Date();
-        const old = await tx.qrCode.findFirst({ where: { id: qrCodeId, clinicId }, select: { id: true, videoId: true, senderUserId: true, retiredAt: true } });
+        const old = await tx.qrCode.findFirst({ where: { id: qrCodeId, clinicId }, select: { id: true, videoId: true, senderUserId: true, retiredAt: true, label: true } });
         if (!old) return { ok: false, message: NOT_FOUND };
         if (old.retiredAt) return { ok: false, message: ALREADY_RETIRED };
         if (old.senderUserId !== sender.clerkUserId) return { ok: false, message: NOT_FOUND };
@@ -198,7 +237,8 @@ export async function replaceQrCode(
         const retired = await tx.qrCode.updateMany({ where: { id: old.id, clinicId, retiredAt: null }, data: { retiredAt: now, liveKey: null } });
         if (retired.count !== 1) return { ok: false, message: ALREADY_RETIRED };
 
-        const made = await writeQrCode(tx, clinicId, old.videoId, sender, makeCode(), now, (name, title) => ({
+        // The new code keeps the old one's name: it goes in the same place.
+        const made = await writeQrCode(tx, clinicId, old.videoId, sender, makeCode(), now, old.label, actorName, (name, title) => ({
           body: `Printed QR code for ${title}, from ${name ?? "no name set"}, replaced with a new one. The old code stops handing out links; links it already handed out keep working.`,
           authorName: `${actorName} (clinic admin)`,
         }));
@@ -214,10 +254,38 @@ export async function replaceQrCode(
   }
 }
 
+const RETIRED_NAME = "That printed code is retired, so its name stays as it was.";
+
+/**
+ * Change or clear the office's name for one of this clinic's live printed
+ * codes (`label` already checked by readQrLabel(); null clears it). Only this
+ * clinic's codes are found, and a retired code keeps its name for good.
+ *
+ * Safe to repeat: the same name again changes nothing and logs nothing. The
+ * read takes the code's row lock (FOR NO KEY UPDATE, the same lock a Play tap
+ * takes, held only for this short write), so two admins renaming at once take
+ * turns and each log entry names the name it actually replaced. The log entry
+ * goes in the same transaction.
+ */
+export async function renameQrCode(clinicId: string, qrCodeId: string, label: string | null, actorName: string): Promise<QrChangeOutcome> {
+  return prisma.$transaction(async (tx) => {
+    const locked = await tx.$queryRaw<{ id: string }[]>`SELECT "id" FROM "QrCode" WHERE "id" = ${qrCodeId} AND "clinicId" = ${clinicId} FOR NO KEY UPDATE`;
+    if (locked.length !== 1) return { ok: false, message: NOT_FOUND };
+    const qr = await tx.qrCode.findUniqueOrThrow({ where: { id: qrCodeId }, select: { id: true, label: true, retiredAt: true, video: { select: { title: true } } } });
+    if (qr.retiredAt) return { ok: false, message: RETIRED_NAME };
+    if (qr.label === label) return { ok: true, id: qr.id, message: "Saved. Nothing needed changing." };
+    await tx.qrCode.update({ where: { id: qr.id }, data: { label }, select: { id: true } });
+    await tx.clinicNote.create({ data: { clinicId, kind: "STATUS", ...renameNote(qr.video.title, qr.label, label, actorName) }, select: { id: true } });
+    return { ok: true, id: qr.id, message: label === null ? "Saved. This code no longer has a name." : "Saved." };
+  });
+}
+
 /** One live printed code, as /admin/links lists it. */
 export type LiveQrCodeRow = {
   id: string;
   createdAt: Date;
+  /** The office's name for where the code goes, or null. Staff side only (lib/qr-label.ts). */
+  label: string | null;
   videoTitle: string;
   isPlaceholder: boolean;
   /** The video is published right now; a code for an unpublished one hands out nothing until it is back. */
@@ -249,6 +317,7 @@ export async function listLiveQrCodesForClinic(clinicId: string): Promise<{ rows
       select: {
         id: true,
         createdAt: true,
+        label: true,
         senderUserId: true,
         senderFallbackName: true,
         video: { select: { title: true, isPlaceholder: true, isPublished: true } },
@@ -263,6 +332,7 @@ export async function listLiveQrCodesForClinic(clinicId: string): Promise<{ rows
     rows: codes.map((qr) => ({
       id: qr.id,
       createdAt: qr.createdAt,
+      label: qr.label,
       videoTitle: qr.video.title,
       isPlaceholder: qr.video.isPlaceholder,
       isPublished: qr.video.isPublished,
@@ -275,8 +345,9 @@ export async function listLiveQrCodesForClinic(clinicId: string): Promise<{ rows
 
 /**
  * One of this clinic's printed codes, by its row id, for the pamphlet and the
- * picture (/admin/qr-codes/<id>), with the procedure, the clinic's name and
- * the surgeon's seat. Null when the id is not this clinic's, or the code is
+ * picture (/admin/qr-codes/<id>), with the procedure, the clinic's name, the
+ * surgeon's seat, and the office's name for the code (for the page's
+ * on-screen toolbar only, never the printed sheet). Null when the id is not this clinic's, or the code is
  * retired: a retired code is never printed again.
  */
 export async function getLiveQrCodeForClinic(clinicId: string, qrCodeId: string) {
@@ -285,6 +356,7 @@ export async function getLiveQrCodeForClinic(clinicId: string, qrCodeId: string)
     select: {
       id: true,
       code: true,
+      label: true,
       senderUserId: true,
       senderFallbackName: true,
       video: { select: { title: true, isPlaceholder: true } },

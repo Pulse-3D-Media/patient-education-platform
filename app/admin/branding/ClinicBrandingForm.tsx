@@ -256,22 +256,35 @@ export function ClinicBrandingForm({
         </Section>
 
         <Section title="Font">
-          <label htmlFor="clinic-font" className="sr-only">
-            Font
-          </label>
-          <select
-            id="clinic-font"
-            form="clinic-branding"
-            value={font}
-            onChange={(event) => setFont(event.target.value as BrandFontKey)}
-            className={`${INPUT} max-w-xs`}
-          >
-            {BRAND_FONTS.map((choice) => (
-              <option key={choice.key} value={choice.key}>
-                {choice.label}
-              </option>
-            ))}
-          </select>
+          {/* Each choice is written in its own font, so the difference shows (Evan, 2026-11-30). A dropdown cannot do that
+              dependably (an iPad draws its own list in the system font), so these are ordinary radio buttons: arrow keys move
+              between them and a screen reader reads them as one group. Like the dropdown before them, they only set the
+              state; Save sends it as "brandFont" (above), so what is saved is exactly as before. The font files are the
+              approved ones (app/brand-fonts.ts), served from our own address and fetched only when text uses them, so
+              only this page fetches them all. */}
+          <fieldset>
+            <legend className="sr-only">Font</legend>
+            <div className="grid max-w-2xl gap-2 sm:grid-cols-2">
+              {BRAND_FONTS.map((choice) => (
+                <label
+                  key={choice.key}
+                  className="flex min-h-14 cursor-pointer items-center gap-3 rounded-lg border border-line-strong px-4 py-2 has-[:checked]:border-brand has-[:checked]:bg-brand/10 has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-brand-bright"
+                >
+                  <input
+                    type="radio"
+                    name="clinicFontChoice"
+                    value={choice.key}
+                    checked={font === choice.key}
+                    onChange={() => setFont(choice.key)}
+                    className="h-5 w-5 shrink-0 accent-[var(--brand-accent)]"
+                  />
+                  {/* The default has no font class of its own, so it is given the staff screens' default text font: otherwise it
+                      would show in whatever font the clinic has saved, and look the same as that choice. */}
+                  <span className={`min-w-0 text-[17px] leading-tight text-ink ${fontClasses[choice.key] || "staff-type"}`}>{choice.label}</span>
+                </label>
+              ))}
+            </div>
+          </fieldset>
         </Section>
 
         <Section title="Staff screens">
@@ -288,7 +301,7 @@ export function ClinicBrandingForm({
                 role="radio"
                 aria-checked={mode === choice.key}
                 onClick={() => setMode(choice.key)}
-                className={`h-10 min-w-[4.5rem] rounded-lg px-4 text-[15px] font-semibold transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-bright ${
+                className={`h-11 min-w-[4.5rem] rounded-lg px-4 text-[15px] font-semibold transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-bright ${
                   mode === choice.key
                     ? "bg-brand text-on-brand"
                     : "text-ink-soft hover:text-ink"

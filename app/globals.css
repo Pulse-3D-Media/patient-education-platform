@@ -72,10 +72,10 @@
  * before tokens existed. (Checked pixel by pixel against screenshots taken
  * before the change. The dialog backdrop is written as color-mix because
  * that is what matched; as rgba() one row came out a single shade off.)
- * It applies to everything by default, so /pulse, the
- * sign-in pages and anything else with no attribute stay dark, and it applies
- * again inside data-theme="dark", which is how the video player stays dark
- * inside a light clinic's library.
+ * It applies to anything with no data-theme of its own (the clinic shells,
+ * /pulse's console, the landing and sign-in pages and onboarding each set
+ * one), and again inside data-theme="dark", which is how /pulse is dark and
+ * how the video player stays dark inside a light clinic's library.
  *
  * The mode is the clinic's saved setting, written into the page by the
  * server. Nothing here follows the computer's own dark-mode setting, and

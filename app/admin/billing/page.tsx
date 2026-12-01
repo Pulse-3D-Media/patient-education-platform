@@ -1,7 +1,7 @@
 import type { ClinicStatus } from "@prisma/client";
 import type { Category } from "@/lib/categories";
 import Link from "next/link";
-import type { ReactNode } from "react";
+import { Suspense, type ReactNode } from "react";
 import { AdminsOnly } from "@/components/ui/AdminsOnly";
 import { ClinicShell } from "@/components/ui/ClinicShell";
 import { PRIMARY_BUTTON } from "@/components/ui/styles";
@@ -94,7 +94,8 @@ export default async function BillingPage(props: BillingPageProps = {}) {
   const view = await getBillingView(clinic.id);
   const checkout = view ? await getCheckoutView(clinic.id, view.plan) : null;
   // Each category's current name (Pulse staff can rename one): plans already bought say the new name too.
-  const [list, history] = await Promise.all([getCategoryList(), getBillingHistory(clinic.id, Boolean(checkout?.portal))]);
+  // The payment method and history are read from Stripe in their own section below (PaymentArea), so the page never waits on Stripe.
+  const list = await getCategoryList();
   const offer: CheckoutOffer = checkout?.offer ?? { kind: "closed", message: "Your clinic could not be found. Try again in a moment." };
   const params = props.searchParams ? await props.searchParams : {};
   const cameBackWithoutPaying = params.checkout === "cancelled";
@@ -182,9 +183,19 @@ export default async function BillingPage(props: BillingPageProps = {}) {
             </p>
           )}
 
-          {checkout && <WaitingChanges list={list} view={checkout} />}
+          <PlanSection
+            list={list}
+            view={view}
+            subscription={subscription}
+            status={checkout?.billingStatus ?? "NONE"}
+            managed={managed}
+            canPayHere={canPayHere}
+            canChange={canChange && !changing}
+            changeScheduled={Boolean(checkout?.scheduled)}
+          />
 
-          <PlanSection list={list} view={view} subscription={subscription} status={checkout?.billingStatus ?? "NONE"} managed={managed} canPayHere={canPayHere} canChange={canChange && !changing} />
+          {/* Below the plan, because its words say "your plan is still the one above". */}
+          {checkout && <WaitingChanges list={list} view={checkout} />}
 
           {/* Where the library's "Add to your plan" link lands: the picker, the change form, or the words that stand in for them. */}
           {/* The scroll margin keeps the card's heading clear of the banner across the top (64px tall). */}
@@ -192,7 +203,11 @@ export default async function BillingPage(props: BillingPageProps = {}) {
             {(!canChange || changing) && <OfferSection list={list} offer={offer} managed={managed} suggested={suggested} asked={asked} />}
           </div>
 
-          {history.kind !== "none" && <PaymentSection history={history} live={checkout?.billingStatus === "ACTIVE" || checkout?.billingStatus === "PAST_DUE"} />}
+          {checkout?.portal && (
+            <Suspense fallback={<PaymentPlaceholder />}>
+              <PaymentArea clinicId={clinic.id} live={checkout.billingStatus === "ACTIVE" || checkout.billingStatus === "PAST_DUE"} />
+            </Suspense>
+          )}
 
           {checkout?.portal && (
             <div className="mt-8 flex flex-col gap-3 border-t border-line pt-6">
@@ -281,7 +296,6 @@ function OfferSection({
         <h2 id="choose-heading" className="text-lg font-semibold">
           Choose a plan
         </h2>
-        <p className="mt-2 text-ink-soft">Pick what you need, check the total, then pay on Stripe&rsquo;s page. Your clinic opens once Stripe confirms the payment.</p>
         {suggested && suggestedLabel && (
           <p className="mt-2 text-ink">{suggestedLabel} is ticked below because you chose it in the library. Nothing is charged until you pay on Stripe&rsquo;s page.</p>
         )}
@@ -447,6 +461,7 @@ function PlanSection({
   managed,
   canPayHere,
   canChange,
+  changeScheduled,
 }: {
   list: CategoryDetails[];
   view: Awaited<ReturnType<typeof getBillingView>>;
@@ -456,6 +471,8 @@ function PlanSection({
   canPayHere: boolean;
   /** True when the change form can be opened and is not open yet. */
   canChange: boolean;
+  /** A change is scheduled for the renewal, so the next payment's amount is not this plan's: only the date is shown. */
+  changeScheduled: boolean;
 }) {
   const seatsInUse = view?.seatsInUse ?? null;
   const rows: { label: string; value: ReactNode }[] = [];
@@ -469,11 +486,14 @@ function PlanSection({
     rows.push({ label: "Seats", value: seatsInUse !== null ? `${seatsInUse} of ${plan.seats} in use` : `${plan.seats} ${plan.seats === 1 ? "seat" : "seats"}` });
     rows.push({ label: "Billed", value: plan.interval === "YEAR" ? "Yearly" : "Monthly" });
     rows.push({
-      label: ended ? "Ended" : subscription.cancelAt ? "Ends" : status === "PAST_DUE" ? "Missed payment" : "Next payment",
+      label: ended ? "Ended" : subscription.cancelAt ? "Ends" : status === "PAST_DUE" ? "Missed payment" : changeScheduled && subscription.currentPeriodEnd ? "Renews on" : "Next payment",
       value: ended ? (
         `You paid ${formatCents(plan.totalCents)} per ${per}`
       ) : subscription.cancelAt ? (
         `${subscription.cancelAt.toLocaleDateString("en-US", DATE_WORDS)}. A cancellation is scheduled; the plan stays active until then.`
+      ) : changeScheduled && status !== "PAST_DUE" && subscription.currentPeriodEnd ? (
+        // The change waiting below starts on this date, so this plan's amount is not what will be charged then: the date alone.
+        subscription.currentPeriodEnd.toLocaleDateString("en-US", DATE_WORDS)
       ) : subscription.currentPeriodEnd ? (
         <>
           <strong className="font-semibold">{formatCents(plan.totalCents)}</strong> {status === "PAST_DUE" ? "due on" : "on"} {subscription.currentPeriodEnd.toLocaleDateString("en-US", DATE_WORDS)}
@@ -496,7 +516,8 @@ function PlanSection({
       value: seatsInUse !== null ? `${seatsInUse} of ${view.plan.surgeonSeats} in use` : `${view.plan.surgeonSeats} ${view.plan.surgeonSeats === 1 ? "seat" : "seats"}`,
     });
     rows.push({
-      label: "Estimate",
+      // "Total" since Evan's walkthrough of 2026-11-30 (it was "Estimate").
+      label: "Total",
       value: view.problem ? (
         view.problem
       ) : view.estimate?.band === "enterprise" ? (
@@ -510,9 +531,8 @@ function PlanSection({
         "None yet"
       ),
     });
-    note = managed
-      ? "An estimate from the plan on file, not your invoice. Pulse 3D invoices your clinic by agreement."
-      : "An estimate from the plan Pulse 3D put on file for you. It is not an invoice, and nothing has been charged for it.";
+    // A clinic Pulse manages is told who invoices it; the "estimate, not an invoice" sentence came off for everyone else (Evan, 2026-11-30).
+    note = managed ? "Pulse 3D invoices your clinic by agreement." : null;
   }
 
   const paidSeats = subscription?.plan.seats ?? view?.plan.surgeonSeats ?? null;
@@ -590,6 +610,37 @@ const STATUS_WORDS: Record<BillingHistoryEntry["status"], string> = {
   draft: "Draft",
   other: "See Stripe",
 };
+
+/**
+ * The payment method and the billing history, read from Stripe while the rest
+ * of the page is already on screen: the page is sent first with the
+ * placeholder below, and this part follows when Stripe answers. The calls have
+ * a short time limit and no second try (QUICK_READ in lib/stripe.ts), and a
+ * Stripe that does not answer in time gets the usual "could not reach Stripe"
+ * sentences, so Billing stays quick for a closed or past-due clinic.
+ */
+async function PaymentArea({ clinicId, live }: { clinicId: string; live: boolean }) {
+  const history = await getBillingHistory(clinicId, true);
+  if (history.kind === "none") return null;
+  return <PaymentSection history={history} live={live} />;
+}
+
+/** What stands in for the payment method and history while Stripe is asked: the two headings, and grey bars where the words will be. */
+function PaymentPlaceholder() {
+  return (
+    <div aria-busy="true">
+      <section className="mt-6 border-b border-line pb-6">
+        <h2 className="text-lg font-semibold">Payment method</h2>
+        <div aria-hidden="true" className="mt-3 h-5 w-64 max-w-full rounded bg-wash-strong" />
+      </section>
+      <section className="mt-6">
+        <h2 className="text-lg font-semibold">Billing history</h2>
+        <div aria-hidden="true" className="mt-3 h-5 w-full rounded bg-wash-strong" />
+        <div aria-hidden="true" className="mt-2 h-5 w-full rounded bg-wash-strong" />
+      </section>
+    </div>
+  );
+}
 
 /** The payment method and the billing history, both read from Stripe just now (history.ts). */
 function PaymentSection({ history, live }: { history: Exclude<BillingHistoryView, { kind: "none" }>; live: boolean }) {

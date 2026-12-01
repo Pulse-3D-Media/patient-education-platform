@@ -7,7 +7,7 @@ import { PERMANENT_QR_ORIGIN } from "@/lib/qr-code";
 import { fakeClerk } from "@/lib/testing/fake-clerk";
 import { GET as qrImage } from "../qr-codes/[id]/image/route";
 import { GET as linkQrImage } from "../qr/[code]/route";
-import { createQrCodeAction, replaceQrCodeAction, retireQrCodeAction } from "./actions";
+import { createQrCodeAction, renameQrCodeAction, replaceQrCodeAction, retireQrCodeAction } from "./actions";
 
 /**
  * The printed-code actions on /admin/links (make, retire, replace) and the
@@ -129,7 +129,7 @@ describe("making a printed code", () => {
     const first = await createQrCodeAction(video, surgeonA);
     expect(first).toMatchObject({ ok: true, created: true });
     const again = await createQrCodeAction(video, surgeonA);
-    expect(again).toEqual({ ok: true, id: (first as { id: string }).id, created: false });
+    expect(again).toEqual({ ok: true, id: (first as { id: string }).id, created: false, label: null });
     const row = await prisma.qrCode.findUniqueOrThrow({ where: { id: (first as { id: string }).id } });
     expect(row).toMatchObject({ clinicId: clinicA, senderUserId: surgeonA, senderFallbackName: "Jane Smith" });
   });
@@ -267,5 +267,75 @@ describe("retiring, replacing and downloading", () => {
     } finally {
       fakeClerk.addMember(orgA, { userId: surgeonA, firstName: "Jane", lastName: "Smith", role: "org:member" });
     }
+  });
+});
+
+describe("a printed code's name", () => {
+  /** A fresh live code for the pair in clinic A, made by its admin. */
+  async function freshCode(label?: string) {
+    fakeClerk.signIn(adminA, orgA);
+    const existing = await prisma.qrCode.findMany({ where: { clinicId: clinicA, retiredAt: null }, select: { id: true } });
+    for (const { id } of existing) await retireQrCodeAction(id);
+    const made = await createQrCodeAction(video, surgeonA, label);
+    expect(made).toMatchObject({ ok: true, created: true });
+    return (made as { id: string }).id;
+  }
+  const labelOf = async (id: string) => (await prisma.qrCode.findUniqueOrThrow({ where: { id }, select: { label: true } })).label;
+
+  it("is saved, tidied, when the admin types one with the code", async () => {
+    const id = await freshCode("  Front   desk pamphlet ");
+    expect(await labelOf(id)).toBe("Front desk pamphlet");
+  });
+
+  it("refuses a name that is too long, on two lines or not text, and makes nothing", async () => {
+    await freshCode();
+    const existing = await prisma.qrCode.findMany({ where: { clinicId: clinicA, retiredAt: null }, select: { id: true } });
+    for (const { id } of existing) await retireQrCodeAction(id);
+    const before = await codesIn(clinicA);
+    fakeClerk.signIn(adminA, orgA);
+    expect(await createQrCodeAction(video, surgeonA, "a".repeat(61))).toEqual({ ok: false, error: "Keep the name to 60 characters or fewer." });
+    expect(await createQrCodeAction(video, surgeonA, "Front\ndesk")).toEqual({ ok: false, error: "Keep the name on one line." });
+    expect(await createQrCodeAction(video, surgeonA, { label: "x" })).toMatchObject({ ok: false });
+    expect(await codesIn(clinicA)).toBe(before);
+  });
+
+  it("is changed and cleared by the admin from the code's detail", async () => {
+    const id = await freshCode("Front desk pamphlet");
+    expect(await renameQrCodeAction(id, " Waiting room wall ")).toEqual({ message: "Saved." });
+    expect(await labelOf(id)).toBe("Waiting room wall");
+    // Pressing Save again with the same name changes nothing.
+    expect(await renameQrCodeAction(id, "Waiting room wall")).toMatchObject({ message: expect.any(String) });
+    expect(await renameQrCodeAction(id, "   ")).toMatchObject({ message: expect.stringContaining("no longer has a name") });
+    expect(await labelOf(id)).toBeNull();
+  });
+
+  it("refuses a member, someone signed out, an admin of a clinic that is not open, and another clinic's admin, and changes nothing", async () => {
+    const id = await freshCode("Front desk pamphlet");
+    fakeClerk.signIn(memberA, orgA);
+    expect(await renameQrCodeAction(id, "Changed")).toMatchObject({ error: expect.stringContaining("office admins") });
+    fakeClerk.signIn(null, null);
+    expect(await renameQrCodeAction(id, "Changed")).toMatchObject({ error: expect.any(String) });
+    fakeClerk.signIn(adminPending, orgPending);
+    expect(await renameQrCodeAction(id, "Changed")).toMatchObject({ error: expect.any(String) });
+    fakeClerk.signIn(adminB, orgB);
+    expect(await renameQrCodeAction(id, "Changed")).toEqual({ error: "We couldn't find that printed code for your clinic." });
+    expect(await labelOf(id)).toBe("Front desk pamphlet");
+  });
+
+  it("refuses bad input with a plain sentence and changes nothing", async () => {
+    const id = await freshCode("Front desk pamphlet");
+    expect(await renameQrCodeAction(id, "a".repeat(61))).toEqual({ error: "Keep the name to 60 characters or fewer." });
+    expect(await renameQrCodeAction(id, "Front\tdesk")).toEqual({ error: "Keep the name on one line." });
+    expect(await renameQrCodeAction(id, 42)).toMatchObject({ error: expect.any(String) });
+    expect(await renameQrCodeAction("", "Changed")).toMatchObject({ error: expect.any(String) });
+    expect(await renameQrCodeAction(null, "Changed")).toMatchObject({ error: expect.any(String) });
+    expect(await labelOf(id)).toBe("Front desk pamphlet");
+  });
+
+  it("will not rename a retired code", async () => {
+    const id = await freshCode("Front desk pamphlet");
+    await retireQrCodeAction(id);
+    expect(await renameQrCodeAction(id, "Changed")).toMatchObject({ error: expect.stringContaining("retired") });
+    expect(await labelOf(id)).toBe("Front desk pamphlet");
   });
 });

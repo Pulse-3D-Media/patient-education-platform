@@ -39,12 +39,11 @@ export function CategoryChoices({
 }) {
   return (
     <fieldset>
-      <legend className="text-[15px] font-medium text-ink">Categories</legend>
-      <p className="mt-1 text-sm text-ink-muted">
-        The price depends on how many you take, not which.
-        {config.fullLibraryFrom !== null && ` Take ${config.fullLibraryFrom} or more and every category is included.`}
-      </p>
-      <div className="mt-3 grid gap-2 sm:grid-cols-2">
+      {/* Read out by a screen reader, not drawn (Evan, 2026-11-30: the boxes say what they are). */}
+      <legend className="sr-only">Categories</legend>
+      {/* Only where the prices have a full-library offer: at that many categories, every other one comes with them. */}
+      {config.fullLibraryFrom !== null && <p className="text-sm text-ink-muted">Select {config.fullLibraryFrom} or more categories and the rest are free.</p>}
+      <div className={`${config.fullLibraryFrom !== null ? "mt-3 " : ""}grid gap-2 sm:grid-cols-2`}>
         {options.map((option) => {
           const canBuy = canPick(option, alreadyHas);
           // A category the clinic already has reads as "On your plan", not as "Not for sale".
@@ -171,18 +170,18 @@ function IntervalChoice({
  * the details. The number flashes briefly each time it changes, unless the
  * computer is set to reduce motion.
  *
- * It is labelled an ESTIMATE on purpose. It comes from the same pricing
- * engine the server uses, but the server works the price out again from its
- * own numbers when the form is sent (rule 8), and the amount that counts is
- * the one shown on the next step: Review for a change, Stripe's page for a
- * first plan.
+ * It says "Total" and nothing more (Evan, 2026-11-30, took off the
+ * "Estimate" badge and the "an estimate until..." words). It comes from the
+ * same pricing engine the server uses, and the server still works the price
+ * out again from its own numbers when the form is sent (rule 8): the amount
+ * that is charged is the one shown on the next step, Review for a change,
+ * Stripe's page for a first plan.
  */
 export function RunningTotal({
   heading,
   amounts,
   tooManySeats,
   clinicMax,
-  until,
   before = null,
 }: {
   /** "Total", or "New total" for a change. */
@@ -190,8 +189,6 @@ export function RunningTotal({
   amounts: QuoteAmounts | null;
   tooManySeats: boolean;
   clinicMax: number;
-  /** Where the exact amount is shown: "until you pay on Stripe's page", "until you review the change". */
-  until: string;
   /** For a change, what the plan comes to now, so the two can be compared. */
   before?: string | null;
 }) {
@@ -210,10 +207,7 @@ export function RunningTotal({
       ) : (
         <>
           <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-            <p className="flex items-center gap-2 text-[15px] font-medium text-ink">
-              <span className="rounded-md bg-wash-strong px-2 py-0.5 text-[13px] font-medium uppercase tracking-wide text-ink-soft">Estimate</span>
-              {heading}
-            </p>
+            <p className="text-[15px] font-medium text-ink">{heading}</p>
             <p className="text-2xl font-semibold text-brand-bright">
               {/* Keyed by the amount, so a new amount is a new element and its flash runs again. */}
               <span key={amounts.totalCents} className="running-total rounded-md px-1">
@@ -223,8 +217,8 @@ export function RunningTotal({
             </p>
           </div>
           <p className="mt-1 text-sm text-ink-soft">
-            {formatCents(amounts.perSeatCents)} per surgeon seat per {amounts.interval}, times {amounts.seats} {amounts.seats === 1 ? "seat" : "seats"}. In US dollars, an
-            estimate {until}.{before && ` ${before}`}
+            {formatCents(amounts.perSeatCents)} per surgeon seat per {amounts.interval}, times {amounts.seats} {amounts.seats === 1 ? "seat" : "seats"}. In US dollars.
+            {before && ` ${before}`}
           </p>
         </>
       )}

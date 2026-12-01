@@ -1134,12 +1134,21 @@ export function paymentMethodFacts(method: Stripe.PaymentMethod | string | null 
  * The card is the subscription's own default payment method (Stripe
  * Checkout puts it there), or else the customer's default for invoices.
  */
+/**
+ * The time limit for the read-only calls behind Billing's payment method and
+ * history: short, and never tried a second time. Billing is the page a closed
+ * or past-due clinic must reach, so a slow Stripe must not hold it up; the
+ * page says calmly that Stripe could not be reached instead. (Calls that
+ * change something keep the client's longer limit and its one retry.)
+ */
+export const QUICK_READ = { timeout: 3000, maxNetworkRetries: 0 } as const;
+
 export async function readBillingRecord(ids: { customerId: string; subscriptionId: string | null }): Promise<BillingRecord> {
   const stripe = getStripe();
   const [invoices, subscription] = await Promise.all([
-    stripe.invoices.list({ customer: ids.customerId, limit: BILLING_HISTORY_LIMIT }),
+    stripe.invoices.list({ customer: ids.customerId, limit: BILLING_HISTORY_LIMIT }, QUICK_READ),
     ids.subscriptionId
-      ? stripe.subscriptions.retrieve(ids.subscriptionId, { expand: ["default_payment_method"] }).catch((error: unknown) => {
+      ? stripe.subscriptions.retrieve(ids.subscriptionId, { expand: ["default_payment_method"] }, QUICK_READ).catch((error: unknown) => {
           if (isStripeRequestError(error, "resource_missing")) return null;
           throw error;
         })
@@ -1147,7 +1156,7 @@ export async function readBillingRecord(ids: { customerId: string; subscriptionI
   ]);
   let facts = subscription && !subscription.livemode ? paymentMethodFacts(subscription.default_payment_method) : null;
   if (!facts) {
-    const customer = await stripe.customers.retrieve(ids.customerId, { expand: ["invoice_settings.default_payment_method"] });
+    const customer = await stripe.customers.retrieve(ids.customerId, { expand: ["invoice_settings.default_payment_method"] }, QUICK_READ);
     if (!customer.deleted && !customer.livemode) facts = paymentMethodFacts(customer.invoice_settings?.default_payment_method);
   }
   return { card: facts?.card ?? null, method: facts?.method ?? null, history: historyFromInvoices(invoices.data) };

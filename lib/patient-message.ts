@@ -137,7 +137,11 @@ export async function shareMessage(tools: MessageTools, message: string): Promis
  * Nothing after a share or a closed sheet: the device's own sheet was the
  * answer. After a refusal the message is shown in a box to copy by hand.
  */
-export function messageNotice(action: "copy" | "share", outcome: CopyOutcome | ShareOutcome): string {
+export function messageNotice(action: "copy-link" | "copy" | "share", outcome: CopyOutcome | ShareOutcome): string {
+  if (action === "copy-link") {
+    if (outcome === "copied") return "Link copied.";
+    return outcome === "refused" ? "This browser would not copy it. The link is above: select it and copy it by hand." : "";
+  }
   if (outcome === "copied") return "Message copied. Paste it into a text, an email or your patient portal.";
   if (outcome !== "refused") return "";
   return action === "copy"

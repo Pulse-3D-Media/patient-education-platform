@@ -103,7 +103,7 @@ model Clinic {
   // value that is not understood falls back to the Pulse look.
   brandColor       String? // one brand colour as "#rrggbb"; empty means the Pulse teal. The readable shades are worked out from it, never stored
   brandFont        String? // the key of one font from the short list in lib/branding.ts; empty means Inter
-  brandTheme       String? // "light" for light staff screens (/library and /admin); empty or "dark" means dark, which is what every clinic had before. Checked by parseBrandTheme in lib/branding.ts. The patient page and /pulse ignore it
+  brandTheme       String? // "dark" for dark staff screens (/library and /admin); empty (or "light", from before 2026-11-18) means light, the default. Checked by parseBrandTheme in lib/branding.ts. The patient page and /pulse ignore it
   shares           Share[]
   clinicNotes      ClinicNote[]
   qrCodes          QrCode[]
@@ -489,6 +489,7 @@ model QrCode {
   liveKey            String?   @unique // "<clinicId>:<videoId>:<senderUserId>" while the code is live, empty once it is retired. The unique column is what makes "one live code per procedure per surgeon" true even when two admins press at once
   createdAt          DateTime  @default(now())
   retiredAt          DateTime? // when an office admin retired it (or replaced it). Set once; the code never works again
+  label              String? // the office's own name for where the code goes ("Front desk pamphlet", "Waiting room wall"), at most 60 characters, checked by readQrLabel() in lib/qr-label.ts. Empty means none. Staff side only (/admin): never shown to a patient, never on the paper, the picture or a link the code hands out, and never patient information (added 2026-11-30, approved by Evan)
   shares             Share[]
 
   @@index([clinicId, retiredAt])

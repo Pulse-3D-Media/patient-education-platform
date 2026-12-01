@@ -42,7 +42,7 @@ export function SetupFrame({
 }: {
   clinic: { name: string; logoUrl: string | null };
   progress: SetupProgress;
-  /** The step on screen, or null for the finished page. */
+  /** The step on screen. (Null was for setup's finished page, taken out on 2026-11-20; nothing passes it now.) */
   step: SetupStepKey | null;
   children: ReactNode;
 }) {
@@ -60,7 +60,7 @@ export function SetupFrame({
       <header className="flex h-[76px] shrink-0 items-center justify-between gap-4 border-b border-line bg-surface px-6 sm:px-10">
         <ClinicLogo src={clinic.logoUrl} name={clinic.name} boxClassName="h-10 w-[220px] max-w-[60vw]" nameClassName="truncate text-[17px] font-semibold text-ink" />
         {step && (
-          <Link href="/library" className="shrink-0 text-[15px] font-medium text-ink-soft hover:text-ink">
+          <Link href="/library" className="inline-flex min-h-11 shrink-0 items-center text-[15px] font-medium text-ink-soft hover:text-ink">
             Finish later
           </Link>
         )}
@@ -83,11 +83,13 @@ export function SetupFrame({
         <ol aria-label="Setup steps" className="mt-2 grid grid-cols-4 gap-1">
           {progress.steps.map((entry) => {
             const onScreen = entry.key === step;
+            // One piece of text, so the tick stays with the words when a narrow phone wraps them (in the flex box
+            // below, a loose tick would otherwise stand apart from the label as a column of its own).
             const body = (
-              <>
+              <span>
                 {entry.state === "done" && <span aria-hidden="true">✓&nbsp;</span>}
                 {entry.label}
-              </>
+              </span>
             );
             const box = "flex min-h-11 items-center justify-center rounded-lg px-1 text-center text-[13px] leading-tight";
             return (
@@ -179,8 +181,8 @@ export function StepHeading({ children, sub }: { children: ReactNode; sub?: stri
 /**
  * One step's page inside the frame: the words and boxes on the left, the
  * phone showing the patient page on the right (on a wide screen), and the
- * step's buttons along the bottom: "Skip for now" on the left, Back and the
- * step's own button on the right, as drawn. No hooks, so a step's form (a
+ * step's buttons directly under the words and boxes: "Skip for now" on the
+ * left, Back and the step's own button on the right. No hooks, so a step's form (a
  * client component) can wrap the whole of it, buttons included.
  */
 export function StepBody({
@@ -190,7 +192,7 @@ export function StepBody({
   actions,
   children,
 }: {
-  /** The step on screen, or null for the finished page (no Skip and no Back). */
+  /** The step on screen. (Null, with no Skip and no Back, was for setup's finished page, taken out on 2026-11-20; nothing passes it now.) */
   step: SetupStepKey | null;
   /** "Welcome back." above the heading, for an admin who left and came back (06-setup-resume). */
   welcomeBack?: boolean;
@@ -201,26 +203,41 @@ export function StepBody({
   children: ReactNode;
 }) {
   const back = step ? stepBefore(step) : null;
+  // THE BUTTONS SIT RIGHT UNDER THE FIELDS (Evan and Van, 2026-11-23): the
+  // button row is the last thing in the fields' own column, with ordinary
+  // space above it. Nothing here stretches to the height of the screen, so
+  // on a tall monitor Continue stays next to the boxes instead of sinking to
+  // the bottom edge, and the phone picture sits beside them on a wide screen.
   return (
-    <div className="flex flex-1 flex-col">
-      <div className="mx-auto flex w-full max-w-[884px] flex-1 flex-col gap-10 lg:flex-row lg:items-start lg:justify-between">
-        <div className="min-w-0 flex-1 lg:max-w-[560px]">
-          {welcomeBack && <p className="mb-3 text-[15px] font-semibold text-brand">Welcome back.</p>}
-          {children}
-        </div>
-        {preview && <div className="hidden shrink-0 lg:block">{preview}</div>}
-      </div>
-      <div className="mx-auto mt-10 flex w-full max-w-[884px] flex-wrap items-center gap-3">
-        {step && <SkipButton step={step} />}
-        <div className="ml-auto flex flex-wrap items-center gap-3">
+    <div className="mx-auto flex w-full max-w-[884px] flex-col gap-10 lg:flex-row lg:items-start lg:justify-between">
+      <div className="min-w-0 flex-1 lg:max-w-[560px]">
+        {welcomeBack && <p className="mb-3 text-[15px] font-semibold text-brand">Welcome back.</p>}
+        {children}
+        {/*
+          On a computer: "Skip for now" on the left, Back and the step's own button on the right.
+          On a phone (as the approved design draws it at 390px): the step's own button across the
+          whole width first, then "Skip for now" and Back sharing the row under it, so nothing is
+          squeezed into one line beside a tall button.
+        */}
+        <div className="mt-10 flex flex-wrap items-center gap-3">
+          {step && (
+            <div className="flex-1 sm:flex-none">
+              <SkipButton step={step} />
+            </div>
+          )}
+          <span aria-hidden="true" className="hidden flex-1 sm:block" />
           {back && (
-            <StepLink href={setupStepHref(back)} className="inline-flex h-12 items-center rounded-xl border border-line-strong bg-surface px-5 text-[15px] font-semibold text-ink hover:border-brand">
+            <StepLink
+              href={setupStepHref(back)}
+              className="inline-flex h-12 flex-1 items-center justify-center rounded-xl border border-line-strong bg-surface px-5 text-[15px] font-semibold text-ink hover:border-brand sm:flex-none"
+            >
               Back
             </StepLink>
           )}
-          {actions}
+          <div className="order-first flex w-full flex-wrap gap-3 *:flex-1 sm:order-none sm:w-auto sm:*:flex-none">{actions}</div>
         </div>
       </div>
+      {preview && <div className="hidden shrink-0 lg:block">{preview}</div>}
     </div>
   );
 }

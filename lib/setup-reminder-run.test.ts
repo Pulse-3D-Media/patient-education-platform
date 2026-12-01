@@ -166,6 +166,47 @@ describe("a run of the daily setup reminder job", () => {
     expect(service.sent).toHaveLength(0);
   });
 
+  it("a refusal that would hit every message (a revoked key, say) stops the run: one reminder lost, the rest left for the next run", async () => {
+    for (let i = 0; i < 3; i++) await clinic(2);
+    const revoked = vi.fn(async () => new Response("no", { status: 401 })) as unknown as typeof fetch;
+    expect(await runSetupReminders(options({ fetch: revoked }))).toMatchObject({ checked: 1, failed: 1, sent: 0, more: true });
+    expect(revoked).toHaveBeenCalledTimes(1);
+    expect(logs.join(" ")).toContain("the run stopped");
+    // Fixed by the next day: the two that were never tried are still due, and go.
+    const service = resend();
+    expect(await runSetupReminders(options({ fetch: service.fetch }))).toMatchObject({ checked: 2, sent: 2 });
+  });
+
+  it("Resend not answering stops the run the same way", async () => {
+    for (let i = 0; i < 2; i++) await clinic(2);
+    const down = vi.fn(async () => {
+      throw new TypeError("fetch failed");
+    }) as unknown as typeof fetch;
+    expect(await runSetupReminders(options({ fetch: down }))).toMatchObject({ checked: 1, failed: 1, more: true });
+    expect(down).toHaveBeenCalledTimes(1);
+  });
+
+  it("a refusal about that one message (Resend's 422) loses only that one, and the run goes on", async () => {
+    for (let i = 0; i < 3; i++) await clinic(2);
+    let calls = 0;
+    const firstRefused = vi.fn(async () => new Response("{}", { status: ++calls === 1 ? 422 : 200 })) as unknown as typeof fetch;
+    expect(await runSetupReminders(options({ fetch: firstRefused }))).toMatchObject({ checked: 3, failed: 1, sent: 2, more: false });
+  });
+
+  it("a reply address Resend would refuse is left out before anything is sent, with one line of words in the log", async () => {
+    await clinic(2);
+    await clinic(2);
+    const service = resend();
+    const malformed = "hello@example.test, other@example.test";
+    expect(await runSetupReminders(options({ fetch: service.fetch, env: { ...ENV, EMAIL_REPLY_TO: malformed } }))).toMatchObject({ sent: 2, failed: 0 });
+    for (const email of service.sent) {
+      expect(email.body.reply_to).toBeUndefined();
+      expect(String(email.body.text)).not.toContain("Reply to this email");
+    }
+    expect(logs.filter((line) => line.includes("EMAIL_REPLY_TO"))).toHaveLength(1);
+    expect(logs.join(" ")).not.toContain("hello@example.test");
+  });
+
   it("with email or the app's address not set up, nothing is read, recorded or sent", async () => {
     const id = await clinic(2);
     const service = resend();

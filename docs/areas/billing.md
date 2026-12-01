@@ -171,7 +171,7 @@ Stripe test mode only, like everything above, and offered only where Billing's o
 
 - **The pages.**
   `/onboarding/plan` ("Choose your plan": category tiles, seats with minus and plus, Monthly or Yearly with "2 months free" beside Yearly when the prices make it true, "Your plan" with the total), `/onboarding/payment` ("Payment method", no subtitle) and `/onboarding/done` (the return from Stripe), all inside `SignUpFrame` (`components/sign-up`): the logo and "Finish later" across the top and the progress list on the left (Email, Plan, Payment), never the app's menu.
-  "Finish later" goes to `/admin/billing`.
+  "Finish later" goes to `/admin/billing`, and is on the plan step only: the payment step and "Confirming your payment" have none (Evan, 2026-11-30).
 - **Offered only where Billing's picker is.**
   `requireSignUpPicker()` (`app/onboarding/sign-up-view.ts`) draws the steps only when `getCheckoutView()` would draw Billing's plan picker for the clinic, so `checkoutIsOpen()` (not edited), a missing pricing version, a first payment under way, a hospital, a managed clinic, a hand pause and a live subscription all keep them shut.
   In every one of those cases the person is sent to `/admin/billing`, which is exactly where a new clinic's owner went before (its "not open yet" card on production), so there is never a dead end and never a payment form; a member, or a clinic already open, goes to the library.
@@ -241,7 +241,9 @@ The timing rule is `lib/plan-change.ts` (pure; read its top comment first); the 
   Starting from `Clinic.categories` instead was not chosen: a plain add would then read as also taking the turned-off categories away, which waits for the renewal and stops paying for them.
   The first-plan picker reopens on a checkout that was started and not paid, except from an "Add to your plan" link, where it opens on the plan on file plus that category.
   Both forms keep a **running total** in view while picking (`RunningTotal` in `app/admin/billing/PlanFields.tsx`: pinned to the bottom of the screen while the form is on it, the total and the price per seat, a brief flash when it changes unless the computer asks for less motion, and, on the change form, what the plan comes to now).
-  It is labelled an **estimate**: it comes from the same engine, but the amount that counts is the one shown by Review or on Stripe's page, and the server works the price out again (rule 8).
+  It says **Total** (or New total) and nothing more: the "Estimate" badge and the "an estimate until..." words came off on 2026-11-30 (Evan). It comes from the same engine, the amount that is charged is still the one shown by Review or on Stripe's page, and the server works the price out again (rule 8).
+- **The first-plan picker's words** (Evan, 2026-11-30): no sentence under "Choose a plan", no visible "Categories" heading (kept for screen readers), and above the boxes only "Select N or more categories and the rest are free.", N being the pricing version's full-library count (`fullLibraryFrom`), shown only when the version has a full-library offer; the box under the total that said what the plan includes and how Stripe charges it came off (Stripe's page shows the charge before anything is paid), leaving only a way to schedule a call past the self-serve seat limit.
+  The Test mode notices are unchanged. The change form keeps its box under the total, because it says whether the change starts now or at the renewal; the sign-up plan step (`components/sign-up/SignUpPlanForm.tsx`) is its own design, shares neither piece, and was not changed.
 - **Prices.**
   A change is quoted from the pricing version on the clinic's CURRENT plan, the prices it signed up at.
   **Nobody is moved to other prices by loading a page or by a notification.**
@@ -278,6 +280,8 @@ The timing rule is `lib/plan-change.ts` (pure; read its top comment first); the 
 - **The payment method and billing history on the page** (built with the design of 2026-11-19, `getBillingHistory()` in `app/admin/billing/history.ts`): the card on file (brand, last four digits and expiry, or the kind of method when it is not a card) and the newest six invoices (`BILLING_HISTORY_LIMIT`), each with its date, what it was for (from Stripe's own reason: first payment, renewal, plan change), its amount and status as Stripe reports them, and Stripe's own page for it (only an address on `invoice.stripe.com`).
   Read from Stripe at the moment of asking, through `readBillingRecord()` in `lib/stripe.ts`, and never stored: no schema, no package and no change to the content policy (the receipt is a link, opened in a new tab).
   Asked only where Stripe's billing page may be opened (`portal`, the same gate as Update on Stripe), for the customer and subscription on the clinic's own record.
+  The page never waits for it: the rest of Billing is drawn first, with the two headings and grey bars in their place, and this section follows when Stripe answers (its own `Suspense` section, `PaymentArea` in `app/admin/billing/page.tsx`).
+  These reads have a three-second limit and are never tried twice (`QUICK_READ` in `lib/stripe.ts`), so Billing stays quick for a closed or past-due clinic; calls that change something keep the client's eight seconds and one retry.
   When Stripe cannot be reached, the page says so in a calm sentence and the rest of the page is unaffected; only the kind of failure is logged.
   Older invoices are on Stripe's billing page.
 - **Recovery.**

@@ -11,8 +11,9 @@
  *   4. Test link       pick a procedure, then "Generate QR code".
  *
  * Every step can be skipped ("Skip for now"). Pressing a step's Continue
- * (or Finish) counts it as done, with whatever was saved; skipping is the
- * only thing that leaves a step undone, apart from a logo upload that failed
+ * (or Finish) counts it as done, with whatever was saved. A step is left
+ * undone by skipping it, by moving past it from the step list (which links
+ * one step ahead, accepted by Evan on 2026-11-30), or by a logo upload that failed
  * (decided 2026-11-19 after Evan's walkthrough). Where a clinic stands is kept
  * on its row, so whoever leaves comes back to the step they were on
  * ("Welcome back."), and any admin of the clinic sees the same place.
@@ -134,8 +135,8 @@ export function stepBefore(step: SetupStepKey): SetupStepKey | null {
 
 /**
  * What to store after one step was completed or skipped, given what is
- * stored now. Never moves backwards: a step saved again from the finished
- * page ("Add it now") keeps the clinic finished, and of two admins saving
+ * stored now. Never moves backwards: a step saved again after setup has
+ * finished (opened again from its own address) keeps the clinic finished, and of two admins saving
  * different steps at once, the one further on wins. Completing adds the step
  * to setupDone once; skipping never takes a completed step out of it.
  *
@@ -208,8 +209,9 @@ export type SetupReminder = { title: string; href: string; doneCount: number; to
  * there is nothing left (decided 2026-11-19, after Evan's walkthrough).
  *
  * A step counts as done when the admin pressed its Continue (or Finish), with
- * whatever was saved; "Skip for now" is the only thing that leaves a step
- * undone (and a logo upload that failed, which leaves branding undone).
+ * whatever was saved. A step is left undone by "Skip for now", by moving past
+ * it from the step list (opening the next step there and pressing its
+ * Continue), or by a logo upload that failed, which leaves branding undone.
  *
  *   - while the steps are under way: "Finish setup", "1 of 4 done", opening
  *     setup at the step the clinic is on, as drawn;
@@ -227,4 +229,48 @@ export function setupReminder(progress: SetupProgress | null): SetupReminder | n
   if (!progress.finished) return { title: "Finish setup", href: SETUP_PATH, ...counts };
   const left = progress.steps.find((step) => step.state !== "done");
   return left ? { title: SETUP_STEP_TODO[left.key], href: setupStepHref(left.key), ...counts } : null;
+}
+
+/**
+ * Step 4's Finish (Evan, 2026-11-30): does this press make the test code
+ * first, instead of ending setup? Yes only when a procedure is picked, a link
+ * can be made here, and no code is on screen yet. Otherwise Finish ends setup.
+ */
+export function finishMakesCodeFirst({ blocked, videoId, made }: { blocked: string | null; videoId: string; made: boolean }): boolean {
+  return !blocked && videoId.trim() !== "" && !made;
+}
+
+/**
+ * Where to go after a step that was LEFT OVER was completed or skipped: one
+ * the clinic had already moved past (skipped, or passed from the step list),
+ * opened again from the "Finish setup" reminder or the step list (Evan,
+ * 2026-11-30: adding the clinic's name used to close setup even though "Your
+ * team" was still undone).
+ *
+ *   - the next step after it that is still undone (left for later, or the
+ *     step the clinic is on);
+ *   - none after it: when it was completed, the first undone step before it,
+ *     if any; when it was skipped, nothing, so skipping never sends anyone
+ *     round in a circle;
+ *   - null means leave setup (the library, with the welcome dialog).
+ *
+ * `progress` is where setup stands AFTER the save. A step saved in the usual
+ * order (the one the clinic is on) is not a leftover, and goes on as before
+ * (hrefAfterSave).
+ */
+export function nextUndoneStep(progress: SetupProgress, step: SetupStepKey, outcome: "done" | "skipped"): SetupStepKey | null {
+  const undone = progress.steps.filter((entry) => entry.state !== "done" && entry.key !== step).map((entry) => entry.key);
+  const at = position(step);
+  const later = undone.find((key) => position(key) > at);
+  if (later) return later;
+  if (outcome === "skipped") return null;
+  return undone[0] ?? null;
+}
+
+/** Was this step one the clinic had already moved past, before this save? `storedStep` is Clinic.setupStep as it was. */
+export function isLeftoverStep(storedStep: string | null, step: SetupStepKey): boolean {
+  if (storedStep === null) return false;
+  const now = position(storedStep);
+  // A stored value not understood counts as finished, as everywhere else here.
+  return position(step) < (now === -1 ? SETUP_STEPS.length : now);
 }

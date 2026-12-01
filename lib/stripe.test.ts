@@ -13,6 +13,7 @@ import {
   checkoutSessionParams,
   eventRefs,
   getStripe,
+  readBillingRecord,
   getWebhookSecret,
   historyFromInvoices,
   isHandledEventType,
@@ -612,6 +613,27 @@ describe("the card form's publishable key: test keys only, matching the server's
     expect(isTestPublishableKey("pk_test_madeUpExample123")).toBe(true);
     for (const key of ["pk_live_madeUpExample123", "sk_test_madeUpExample123", "rk_test_madeUp", "pk_test_", "pk_test_has space", "pk_test_x\"><script>", "", undefined, null]) {
       expect(isTestPublishableKey(key)).toBe(false);
+    }
+  });
+});
+
+describe("readBillingRecord: Billing's payment method and history", () => {
+  it("asks Stripe with a short time limit and no second try, so a slow Stripe never holds Billing up", async () => {
+    vi.stubEnv("STRIPE_SECRET_KEY", "sk_test_madeup_for_vitest_only");
+    const stripe = getStripe();
+    const list = vi.spyOn(stripe.invoices, "list").mockResolvedValue({ data: [] } as never);
+    const sub = vi.spyOn(stripe.subscriptions, "retrieve").mockResolvedValue({ livemode: false, default_payment_method: null } as never);
+    const customer = vi.spyOn(stripe.customers, "retrieve").mockResolvedValue({ deleted: false, livemode: false, invoice_settings: { default_payment_method: null } } as never);
+    try {
+      await readBillingRecord({ customerId: "cus_madeup", subscriptionId: "sub_madeup" });
+      for (const spy of [list, sub, customer]) {
+        expect(spy).toHaveBeenCalledTimes(1);
+        expect(spy.mock.calls[0].at(-1)).toEqual({ timeout: 3000, maxNetworkRetries: 0 });
+      }
+    } finally {
+      list.mockRestore();
+      sub.mockRestore();
+      customer.mockRestore();
     }
   });
 });

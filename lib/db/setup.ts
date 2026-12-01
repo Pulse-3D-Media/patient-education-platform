@@ -1,4 +1,4 @@
-import { nextSetupState, readSetupProgress, type SetupProgress, type SetupStepKey } from "../setup";
+import { isLeftoverStep, nextSetupState, readSetupProgress, type SetupProgress, type SetupStepKey } from "../setup";
 import { readClinicLocked } from "./clinic-lock";
 import { prisma } from "./client";
 
@@ -25,7 +25,10 @@ export async function getSetupProgress(clinicId: string): Promise<SetupProgress 
 /**
  * Record that one step was completed ("done") or skipped, and move the
  * clinic on. Returns where setup stands afterwards (null for a clinic not
- * going through setup, for which nothing is written).
+ * going through setup, for which nothing is written), with `leftover` true
+ * when the clinic had already moved past this step before the save (it was
+ * opened again to finish it), so the caller can go on to the next undone
+ * step (nextUndoneStep() in lib/setup.ts).
  *
  * Read, decide and write are one transaction holding the clinic's row lock
  * (the lock every change to a clinic takes), so two admins saving at the
@@ -35,7 +38,7 @@ export async function getSetupProgress(clinicId: string): Promise<SetupProgress 
  * exactly where the first one did, and a save that changes nothing writes
  * nothing.
  */
-export async function recordSetupStep(clinicId: string, step: SetupStepKey, outcome: "done" | "skipped"): Promise<SetupProgress | null> {
+export async function recordSetupStep(clinicId: string, step: SetupStepKey, outcome: "done" | "skipped"): Promise<(SetupProgress & { leftover: boolean }) | null> {
   return prisma.$transaction(async (tx) => {
     const clinic = await readClinicLocked(tx, clinicId, { setupStep: true, setupDone: true });
     if (!clinic) throw new Error(`No clinic has the id "${clinicId}".`);
@@ -43,6 +46,7 @@ export async function recordSetupStep(clinicId: string, step: SetupStepKey, outc
     if (!next) return null;
     const unchanged = next.setupStep === clinic.setupStep && next.setupDone.join() === (clinic.setupDone ?? []).join();
     if (!unchanged) await tx.clinic.update({ where: { id: clinicId }, data: next, select: { id: true } });
-    return readSetupProgress(next.setupStep, next.setupDone);
+    const progress = readSetupProgress(next.setupStep, next.setupDone);
+    return progress ? { ...progress, leftover: isLeftoverStep(clinic.setupStep, step) } : null;
   });
 }

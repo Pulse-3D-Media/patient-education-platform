@@ -12,6 +12,7 @@ import LinksPage from "./links/page";
 import AdminOverviewPage from "./page";
 import PeoplePage from "./people/page";
 import PrintPage from "./print/[code]/page";
+import PrintedCodePage from "./qr-codes/[id]/page";
 import ReactivatePage from "./reactivate/[id]/page";
 
 /**
@@ -187,6 +188,7 @@ beforeEach(() => {
 
 afterAll(async () => {
   await prisma.share.deleteMany({ where: { OR: [{ clinicId: { in: createdClinicIds } }, { videoId: { in: createdVideoIds } }] } });
+  await prisma.qrCode.deleteMany({ where: { clinicId: { in: createdClinicIds } } });
   await prisma.video.deleteMany({ where: { id: { in: createdVideoIds } } });
   await prisma.clinic.deleteMany({ where: { id: { in: createdClinicIds } } });
   await prisma.$disconnect();
@@ -212,7 +214,7 @@ function afterTopBar(html: string): string {
 }
 
 /** The words that only belong on /admin/billing (the headings of its plan and estimate cards). */
-const PLAN_WORDS = ["Your plan", "Surgeon seats", "Estimate"];
+const PLAN_WORDS = ["Your plan", "Surgeon seats", "per surgeon seat"];
 
 /** True when the page shows a dollar amount. "$" alone is not enough: React's own form script contains "$$". */
 function showsAnAmount(html: string) {
@@ -251,9 +253,10 @@ describe("an admin of a PENDING clinic", () => {
     expect(html).toContain("Knee");
     expect(html).toContain("Shoulder");
     expect(html).toMatch(/0 of 1 in use|1 seat/);
-    expect(html).toContain("Estimate");
-    expect(html).toContain("not an invoice");
-    expect(html).toContain("nothing has been charged");
+    // "Total" since 2026-11-30, and no "estimate, not an invoice" sentence.
+    expect(html).toContain(">Total<");
+    expect(html).not.toContain("not an invoice");
+    expect(html).not.toContain("nothing has been charged");
     // The navigation is there, and Billing is marked as the current page.
     expect(html).toContain('aria-label="Clinic admin"');
     // React writes attributes in prop order, and Link puts href last, so the mark comes before the address.
@@ -442,16 +445,16 @@ describe("an admin of an ACTIVE clinic", () => {
     expect(html).not.toContain("/watch/");
   });
 
-  it("sees an estimate on Billing that is labelled as one", async () => {
+  it("sees the plan's total on Billing", async () => {
     signInAs(orgActive, "admin", "Vitest pages clinic (active)");
     const html = await render(BillingPage, "/admin/billing");
     expect(html).toContain("Active");
     expect(html).toMatch(/0 of 2 in use|2 seats/);
-    expect(html).toContain(">Estimate<");
+    expect(html).toContain(">Total<");
     expect(html).toContain("per month");
     expect(html).toContain("Test mode, no card is charged");
     expect(showsAnAmount(html)).toBe(true);
-    expect(html).toContain("not an invoice");
+    expect(html).not.toContain("not an invoice");
     expect(html).not.toContain("managed by Pulse 3D");
   });
 
@@ -468,9 +471,10 @@ describe("an admin of an ACTIVE clinic", () => {
     expect(html).toContain('accept="image/png,image/jpeg,image/webp,.png,.jpg,.jpeg,.webp"');
     expect(html).toContain("Upload logo");
     expect(html).not.toContain("Update profile");
-    // The form: one colour (swatches and a hex box), the six fonts in one list, the phone.
+    // The form: one colour (swatches and a hex box), the six fonts as one group of radio buttons (no dropdown, Evan, 2026-11-30), the phone.
     expect(html).toContain('aria-label="Brand colour as a hex code"');
-    expect(html.match(/<option value="(inter|open-sans|source-sans|montserrat|nunito-sans|merriweather)"/g)).toHaveLength(6);
+    expect(html.match(/<input type="radio"[^>]*name="clinicFontChoice"[^>]*value="(inter|open-sans|source-sans|montserrat|nunito-sans|merriweather)"/g)).toHaveLength(6);
+    expect(html).not.toContain('id="clinic-font"');
     // Dark or light: two choices, and a clinic that never chose opens on Light (the default since 2026-11-18).
     expect(html).toMatch(/role="radio" aria-checked="true"[^>]*>Light</);
     expect(html).toMatch(/role="radio" aria-checked="false"[^>]*>Dark</);
@@ -951,5 +955,99 @@ describe("a paused link a patient has asked about", () => {
     expect(pending).toContain("Choose a plan to start");
     expect(pending).toContain('href="/admin/billing"');
     expect(pending).not.toContain("Confirm");
+  });
+});
+
+describe("a printed code's name, on the staff pages only", () => {
+  const orgNamed = fakeOrgId();
+  let clinicId = "";
+  let namedId = "";
+  let plainId = "";
+  let namedVideoTitle = "";
+  let plainVideoTitle = "";
+  const NAME = "Front desk pamphlet";
+
+  beforeAll(async () => {
+    clinicId = (
+      await prisma.clinic.create({
+        data: { name: "Vitest pages clinic (named codes)", clerkOrgId: orgNamed, status: "ACTIVE", categories: ["KNEE"], surgeonSeats: 2, seatAllocations: { create: [{ clerkUserId: "user_vitest", syncState: "SYNCED" }] } },
+        select: { id: true },
+      })
+    ).id;
+    createdClinicIds.push(clinicId);
+    const makeVideo = async () => {
+      const title = `Vitest pages named-code video ${randomBytes(4).toString("hex")}`;
+      const made = await prisma.video.create({ data: { title, category: "KNEE", videoUrl: "https://example.com/vitest.mp4", isPublished: true }, select: { id: true } });
+      createdVideoIds.push(made.id);
+      return { id: made.id, title };
+    };
+    const [one, two] = [await makeVideo(), await makeVideo()];
+    namedVideoTitle = one.title;
+    plainVideoTitle = two.title;
+    // Made-up codes, straight into the table: what the pages draw is the point here, not how a code is made.
+    const row = (videoId: string, label: string | null) => ({
+      code: randomBytes(16).toString("hex").slice(0, 25),
+      clinicId,
+      videoId,
+      senderUserId: "user_vitest",
+      senderFallbackName: "Vi Test",
+      liveKey: `${clinicId}:${videoId}:user_vitest`,
+      label,
+    });
+    namedId = (await prisma.qrCode.create({ data: row(one.id, NAME), select: { id: true } })).id;
+    plainId = (await prisma.qrCode.create({ data: row(two.id, null), select: { id: true } })).id;
+  });
+
+  it("leads the code's line in the Printed codes list, with the procedure under it; a code without one looks as before", async () => {
+    signInAs(orgNamed, "admin", "Vitest pages clinic (named codes)");
+    const html = await renderWith(LinksPage, "/admin/links", { tab: "qr" });
+    expect(html).toContain(NAME);
+    // The named code's line: the name first, then the procedure and who it is from.
+    expect(html.indexOf(NAME)).toBeLessThan(html.indexOf(namedVideoTitle));
+    expect(html).toContain(`${namedVideoTitle} · Vi Test`);
+    // The plain code: its procedure as its title, and just who it is from under it.
+    expect(html).toContain(plainVideoTitle);
+    expect(html).not.toContain(`${plainVideoTitle} · `);
+  });
+
+  it("heads the code's detail, with the box to change it and the procedure in the facts", async () => {
+    signInAs(orgNamed, "admin", "Vitest pages clinic (named codes)");
+    const html = await renderWith(LinksPage, "/admin/links", { code: namedId });
+    expect(html).toContain("Name (optional)");
+    expect(html).toContain(`value="${NAME}"`);
+    expect(html).toContain('maxLength="60"');
+    expect(html).toContain("Never a patient&#x27;s name.");
+    expect(html).toContain(">Save name<");
+    expect(html).toContain(">Procedure<");
+
+    // The New code form has the same box, empty.
+    const fresh = await renderWith(LinksPage, "/admin/links", { item: "new-code" });
+    expect(fresh).toContain('id="code-name"');
+  });
+
+  it("names the code on the overview's Printed code made item", async () => {
+    signInAs(orgNamed, "admin", "Vitest pages clinic (named codes)");
+    const html = await render(AdminOverviewPage, "/admin");
+    expect(html).toContain("Printed code made");
+    expect(html).toContain(`${NAME} · ${namedVideoTitle}`);
+  });
+
+  it("shows on the print page's on-screen bar only, never on the sheet that prints", async () => {
+    signInAs(orgNamed, "admin", "Vitest pages clinic (named codes)");
+    const html = renderToStaticMarkup(await PrintedCodePage({ params: Promise.resolve({ id: namedId }) } as never));
+    const sheet = html.indexOf('class="sheet');
+    expect(sheet).toBeGreaterThan(-1);
+    // Once, in the bar above the sheet, which is print:hidden.
+    expect(html.split(NAME)).toHaveLength(2);
+    expect(html.indexOf(NAME)).toBeLessThan(sheet);
+    // The bar that holds it is the first print:hidden part of the page (the toolbar).
+    const bar = html.indexOf("print:hidden");
+    expect(bar).toBeGreaterThan(-1);
+    expect(bar).toBeLessThan(html.indexOf(NAME));
+    expect(html.slice(bar, html.indexOf(NAME))).toContain("Back to shared links");
+    expect(html.slice(sheet)).not.toContain(NAME);
+    // A code with no name: nothing extra on the bar.
+    const plain = renderToStaticMarkup(await PrintedCodePage({ params: Promise.resolve({ id: plainId }) } as never));
+    expect(plain).toContain("Back to shared links");
   });
 });

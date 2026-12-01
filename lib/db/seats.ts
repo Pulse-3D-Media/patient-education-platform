@@ -121,9 +121,20 @@ export async function listSeatHolds(clinicId: string): Promise<HoldRow[]> {
 }
 
 /** Whether one person holds a seat at this clinic, with the name typed for them for patients. Null when they hold none. A plain read, for a page deciding what to show. */
-export async function getSeatFor(clinicId: string, clerkUserId: string): Promise<{ displayName: string | null } | null> {
+export async function getSeatFor(clinicId: string, clerkUserId: string): Promise<{ displayName: string | null; reservedAt: Date } | null> {
   if (!isClerkUserId(clerkUserId)) return null;
-  return prisma.seatAllocation.findUnique({ where: { clinicId_clerkUserId: { clinicId, clerkUserId } }, select: { displayName: true } });
+  return prisma.seatAllocation.findUnique({ where: { clinicId_clerkUserId: { clinicId, clerkUserId } }, select: { displayName: true, reservedAt: true } });
+}
+
+/**
+ * Is an invitation from this clinic out there that someone may have just
+ * accepted (a seat held for an invitation Clerk has made)? The join screen
+ * asks before it checks the seats against Clerk, so that check runs only
+ * when it could turn a held seat into the person's own.
+ */
+export async function hasInvitationWaiting(clinicId: string): Promise<boolean> {
+  const hold = await prisma.seatInvitation.findFirst({ where: { clinicId, clerkInvitationId: { not: null } }, select: { id: true } });
+  return hold !== null;
 }
 
 /** Everyone holding a seat at one clinic, with the name typed for them for patients (null means the default). */
@@ -338,6 +349,34 @@ export async function linkSeatHold(clinicId: string, holdId: string, clerkInvita
     if (!clinic) throw new Error(`No clinic has the id "${clinicId}".`);
     const changed = await tx.seatInvitation.updateMany({ where: { id: holdId, clinicId, clerkInvitationId: null }, data: { clerkInvitationId } });
     if (changed.count === 1) await note(tx, clinicId, log, await summaryIn(tx, clinicId, clinic.surgeonSeats));
+    return changed.count === 1;
+  });
+}
+
+/**
+ * Step one of sending an invitation again (resendInvitation() in
+ * lib/seat-changes.ts): the hold KEEPS its seat, and is only unlinked from
+ * the old Clerk invitation and given a fresh start time, under the clinic's
+ * lock. Nothing is freed, so nobody else can take the seat in between. From
+ * here the hold behaves exactly like one for an invitation about to be sent:
+ * linkSeatHold() records the new invitation, or, if the server dies before
+ * that, the seat check links it by the hold id the new invitation carries, or
+ * lets the hold go after a few minutes if no invitation was made.
+ *
+ * Returns false, changing nothing, when this clinic has no such hold, or it
+ * belongs to a different invitation than the one being sent again (another
+ * press got there first).
+ */
+export async function restartSeatHold(clinicId: string, holdId: string, oldClerkInvitationId: string, now: Date = new Date()): Promise<boolean> {
+  checkHoldId(holdId);
+  return prisma.$transaction(async (tx) => {
+    const clinic = await readClinicLocked(tx, clinicId, { id: true });
+    if (!clinic) throw new Error(`No clinic has the id "${clinicId}".`);
+    // Linked to the old invitation, or not linked yet (the id was never recorded): either way it is this invitation's hold.
+    const changed = await tx.seatInvitation.updateMany({
+      where: { id: holdId, clinicId, OR: [{ clerkInvitationId: oldClerkInvitationId }, { clerkInvitationId: null }] },
+      data: { clerkInvitationId: null, reservedAt: now },
+    });
     return changed.count === 1;
   });
 }

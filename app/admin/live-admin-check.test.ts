@@ -5,7 +5,7 @@ import { prisma } from "@/lib/db/client";
 import { listSeatRows } from "@/lib/db/seats";
 import { fakeClerk } from "@/lib/testing/fake-clerk";
 import { saveClinicBrandingAction, saveClinicNameAction, uploadClinicLogoAction } from "./branding/actions";
-import { createQrCodeAction, retireQrCodeAction, replaceQrCodeAction } from "./links/actions";
+import { createQrCodeAction, renameQrCodeAction, retireQrCodeAction, replaceQrCodeAction } from "./links/actions";
 import { giveSeatAction, removePersonAction, setAdminAction } from "./people/actions";
 import { reactivateLinkAction } from "./reactivate/[id]/actions";
 
@@ -233,7 +233,7 @@ describe("people changes", () => {
   });
 });
 
-describe("printed QR codes: Retire and Replace", () => {
+describe("printed QR codes: Retire, Replace and the name", () => {
   it("are refused for a demoted admin before the code is even looked up", async () => {
     const { orgId, admin } = await makeClinic();
     fakeClerk.signIn(admin, orgId);
@@ -241,6 +241,7 @@ describe("printed QR codes: Retire and Replace", () => {
     fakeClerk.setRoleOutsideTheApp(orgId, admin, "org:member");
     expect((await retireQrCodeAction(`cmvitest${id()}`)).error).toBe(LINKS_NOT_ADMIN);
     expect((await replaceQrCodeAction(`cmvitest${id()}`)).error).toBe(LINKS_NOT_ADMIN);
+    expect((await renameQrCodeAction(`cmvitest${id()}`, "Front desk pamphlet")).error).toBe(LINKS_NOT_ADMIN);
   });
 
   it("are answered in plain words when Clerk does not answer", async () => {

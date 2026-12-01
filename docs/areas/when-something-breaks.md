@@ -12,6 +12,7 @@ A handful of files under `app/` see to it, one file at the root tells Pulse, and
   Next.js draws the nearest `error.tsx` when a page fails while it is being drawn.
   `app/watch/error.tsx` is the patient's: light, large text, "Something went wrong loading this video. Try again in a moment.", one Try again button, nothing else, and no phone number, because the page that reads the clinic's number is the one that failed and this page fetches nothing on purpose.
   `app/library/error.tsx`, `app/admin/error.tsx` and `app/pulse/error.tsx` are the staff version (`StaffError` in `components/ui`): a plain sentence, Try again, and a way back, in the tokens, so inside the library's shell it takes the clinic's mode.
+  The admin area draws no shell around its error and not-found pages, so the admin layout's wrapper carries the clinic's mode itself (`data-theme`, light when the clinic cannot be read), and those two pages use the staff heading font.
   `app/error.tsx` is the neutral catch-all for anything with no closer page (a staff layout failing before it drew its shell), `app/global-error.tsx` the last resort when the root layout itself fails (it draws its own `<html>` and brings its own stylesheet), and both use the calm frame the patient page uses (`CalmFrame`, `CalmError`).
   Try again is Next's `retry`: it fetches the page again.
   None of them shows the error, its message or its digest; the one thing read from the error is whether its digest is the sign-in one, below.
@@ -66,6 +67,8 @@ A run looks at no more than 25 clinics, oldest sign-up first, and stops starting
 **Safe twice, late or overlapped.**
 The reminder is decided and recorded (`Clinic.setupReminder`, `Clinic.setupReminderAt`) in one transaction holding the clinic's row lock, and only then sent, so two runs at once send one email and a rerun sends none.
 If the send fails after the record, that reminder is missed rather than sent twice; Resend also gets an idempotency key per clinic and reminder.
+So that one setting cannot use up a whole day's reminders, a refusal that would apply to every message (a revoked key, a domain not verified, too many requests, Resend down or not answering) stops the run there: at most one reminder is lost, and the clinics after it stay due for the next run; only Resend's refusal of that one message (422) lets the run go on.
+`EMAIL_REPLY_TO`, the one setting in every message, is checked before anything is sent: one plain address, or a name and one address in angle brackets (`usableReplyAddress()`), and anything else is left out of the reminders with one line of words in the log.
 If Clerk does not answer, or the owner left, nothing is recorded and the next run looks again.
 
 **The secret.**

@@ -18,7 +18,7 @@ The box is the page's one "for education only" statement: the sentence that used
 So once the box is ticked and gone, no "for education only" words remain on the page while the video plays (accepted with option B and the box folding away).
 Neither wording is changed without asking.
 See the speed rule below.
-The other exception to "nothing but play": a link that has paused shows one button, Ask my clinic, and no box to type into (see "How a link expires, pauses, and is turned back on").
+The one exception to "nothing but play": a link that has paused shows one button, Ask my clinic, and no box to type into (see "How a link expires, pauses, and is turned back on").
 That is the only exception: a working link's page, and a printed code's page before and after the Play tap, have nothing to press but the box and Play.
 **There is no "Save or share this link" button** (Evan, 2026-11-20: "is the save or share link a bad idea to give to patients? i think it is, get rid of that on the patient link videos"); the button added on 2026-11-16 (audit finding B11) was taken off, with its code, and a patient who wants to keep or pass on the link still has the message it arrived in.
 The no-JavaScript sentence and the screen reader's announcements (`player-announcement.ts`) were approved as written by Evan on 2026-11-18.
@@ -70,7 +70,7 @@ The rule is `renewalState()` in `lib/expiry.ts`: a first-play link that has been
   **Opening the email, or the page, changes nothing**: mail programs and hospital filters open links to scan them, and a forwarded email must not be able to turn anything on.
   Only Confirm does.
   The address in the email is built from a trusted origin (`pickTrustedOrigin()`), never from the Host header as it came.
-  **At most ten of these emails per clinic per UTC day** (`RENEWAL_EMAILS_PER_DAY` in `lib/expiry.ts`, a constant on purpose; decided by Evan on 2026-10-08 in Prompt M): the first ten requests recorded at a clinic in a day each send the email; after that a request is still recorded and still listed under "Links waiting to be reactivated", and no email goes out until midnight UTC.
+  **At most ten of these emails per clinic per UTC day** (`RENEWAL_EMAILS_PER_DAY` in `lib/expiry.ts`, a constant on purpose; decided by Evan on 2026-10-08 in Prompt M): the first ten requests recorded at a clinic in a day each send the email; after that a request is still recorded and still listed on the overview (under New, "A paused link asks to come back"), and no email goes out until midnight UTC.
   `requestShareRenewal()` takes the clinic's renewal lock (`lockAndCountRenewalRequests()` in `lib/db/renewal-lock.ts`, a named Postgres lock per clinic, so link making and settings are never held up), counts the requests recorded there since midnight UTC, and writes its own in the same transaction, so two requests at once can never both be the tenth email; it answers `emailClinic`, and the ask route emails only when that is true.
   A link turned back on has its request cleared, so it leaves the count; only an office admin can do that.
   The waiting list stays as it was (the ten most recently asked, newest first): under a flood of requests the older ones scroll off it, which a later prompt could answer with a count or a page of its own.

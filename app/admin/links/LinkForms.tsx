@@ -1,15 +1,15 @@
 "use client";
 
 import { useRef, useState, type FormEvent } from "react";
-import { CloseIcon, CopyIcon, PrinterIcon, QrIcon } from "@/components/ui/icons";
+import { PrinterIcon } from "@/components/ui/icons";
 import { PatientMessageButtons } from "@/components/ui/PatientMessageButtons";
-import { useModalFocus } from "@/components/ui/useModalFocus";
 import { patientMessage } from "@/lib/patient-message";
 import { INPUT, LABEL } from "@/components/ui/styles";
 import type { Sender } from "@/lib/sender-name";
 import { watchLink } from "@/lib/share-link";
 import { ConfirmButton } from "../people/ConfirmButton";
-import { createLinkAction, createQrCodeAction, replaceQrCodeAction, retireQrCodeAction } from "./actions";
+import { QR_LABEL_MAX, readQrLabel } from "@/lib/qr-label";
+import { createLinkAction, createQrCodeAction, renameQrCodeAction, replaceQrCodeAction, retireQrCodeAction } from "./actions";
 
 /**
  * The forms and buttons on Shared links (/admin/links), from the approved
@@ -17,11 +17,19 @@ import { createLinkAction, createQrCodeAction, replaceQrCodeAction, retireQrCode
  *
  *   - NewLinkForm: "New patient link". Pick a procedure and the doctor it is
  *     from, press Create link, and the new link appears with its QR code and
- *     Copy, QR on screen, Print and Download.
- *   - NewCodeForm: "New printed code". The same two picks, then Make printed
+ *     Copy link, Copy link with message and Share message, with the message
+ *     under them (Evan, 2026-11-30: printing and downloading are for a
+ *     permanent printed code only, so a temporary link has neither).
+ *   - NewCodeForm: "New printed code". The same two picks and an optional
+ *     name for where the code goes (Evan, 2026-11-30), then Make printed
  *     code: the permanent code for that procedure from that doctor (or the
  *     one already live for them), with Print and Download.
+ *   - CodeNameForm: change or clear one printed code's name.
  *   - CodeActions: Print, Download, Replace and Retire on one printed code.
+ *
+ * A printed code's name is the office's own, staff side only: it never
+ * reaches the patient's page, the printed sheet, the QR picture or a link
+ * (lib/qr-label.ts).
  *
  * EVERY LINK IS FROM A DOCTOR, CHOSEN FOR THAT LINK, NOTHING PICKED IN
  * ADVANCE (decided by Evan on 2026-09-25; the mock-up drew a doctor already
@@ -53,7 +61,7 @@ type Choices = {
 
 const BIG_PRIMARY = "inline-flex h-11 shrink-0 items-center gap-2 rounded-xl bg-brand px-5 text-[15px] font-semibold text-on-brand transition hover:bg-brand-hover disabled:cursor-wait disabled:opacity-60";
 const BIG_SECONDARY = "inline-flex h-11 shrink-0 items-center gap-2 rounded-xl border border-line-strong px-4 text-[15px] font-semibold text-ink transition hover:bg-wash";
-/** The same button for a moment after Copy message worked. */
+/** The same button for a moment after a copy worked. */
 const BIG_SECONDARY_DONE = "inline-flex h-11 shrink-0 items-center gap-2 rounded-xl border border-transparent bg-brand/20 px-4 text-[15px] font-semibold text-brand-bright";
 
 /**
@@ -193,18 +201,6 @@ export function NewLinkForm({ procedures, senders, blocked, baseUrl, clinicName 
 /** The new link: its QR code, its address, and what can be done with it. Making another link replaces it here; this one keeps working. */
 function LinkReady({ link, baseUrl, clinicName }: { link: MadeLink; baseUrl: string; clinicName: string }) {
   const address = watchLink(baseUrl, link.code);
-  const [copied, setCopied] = useState(false);
-  const [showQr, setShowQr] = useState(false);
-
-  async function copy() {
-    try {
-      await navigator.clipboard.writeText(address);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
-    } catch {
-      // The browser refused (the page is not on https, say). The address is on screen beside the button, so it can still be selected by hand.
-    }
-  }
 
   return (
     <div className="mt-6 flex flex-col gap-5 rounded-2xl border border-line bg-surface p-5 sm:flex-row sm:items-center">
@@ -219,87 +215,56 @@ function LinkReady({ link, baseUrl, clinicName }: { link: MadeLink; baseUrl: str
         </p>
         <p className="mt-1 break-all text-[17px] font-semibold text-ink">{address}</p>
         {link.isPlaceholder && <p className="mt-1 text-sm text-warn">This plays a placeholder animation, not this procedure.</p>}
-        <div className="mt-3 flex flex-wrap gap-2">
-          <button type="button" onClick={copy} aria-live="polite" className={BIG_PRIMARY}>
-            <CopyIcon className="h-5 w-5" />
-            {copied ? "Copied" : "Copy"}
-          </button>
-          <button type="button" onClick={() => setShowQr(true)} className={BIG_SECONDARY}>
-            <QrIcon className="h-5 w-5" />
-            QR on screen
-          </button>
-          {/* The pamphlet opens in a new tab, so the link is still here afterwards. */}
-          <a href={`/admin/print/${link.code}`} target="_blank" rel="noopener" className={BIG_SECONDARY}>
-            <PrinterIcon className="h-5 w-5" />
-            Print
-          </a>
-          {/* A plain download link: the browser saves the picture under the name the server gives it. */}
-          <a href={`/admin/qr/${link.code}`} download className={BIG_SECONDARY}>
-            Download QR
-          </a>
-        </div>
-        {/* The ready-made message with the link in it, for the office's own texting, email or patient portal.
-            Made here in the browser; nothing about it goes to the server, and there is no box for the patient (lib/patient-message.ts). */}
+        {/* Copy link, Copy link with message, Share message, and the message under them: the same row as the library's Send panel.
+            Made here in the browser; nothing about it goes to the server, and there is no box for the patient (lib/patient-message.ts).
+            No QR on screen, Print or Download QR on a temporary link (Evan, 2026-11-30): those belong to a permanent printed code. */}
         <div className="mt-3">
-          <PatientMessageButtons message={patientMessage({ link: address, senderName: link.senderName, clinicName })} buttonClass={BIG_SECONDARY} doneClass={BIG_SECONDARY_DONE} />
+          <PatientMessageButtons
+            link={address}
+            message={patientMessage({ link: address, senderName: link.senderName, clinicName })}
+            firstClass={BIG_PRIMARY}
+            buttonClass={BIG_SECONDARY}
+            doneClass={BIG_SECONDARY_DONE}
+          />
         </div>
       </div>
-      {showQr && <QrOnScreen title={link.title} image={`/admin/qr/${link.code}`} onClose={() => setShowQr(false)} />}
     </div>
   );
 }
 
-/**
- * The link's QR code as large as the screen allows, on white, for a patient
- * at the desk to scan with their own phone. Done, Escape or a tap on the dark
- * edge closes it; the link stays made.
- */
-function QrOnScreen({ title, image, onClose }: { title: string; image: string; onClose: () => void }) {
-  const panel = useRef<HTMLDivElement>(null);
-  useModalFocus(panel, true);
+/** The box for a printed code's name: "Name (optional)", with the hint under it. Used when making a code and on a code's detail. */
+function NameBox({ id, value, onChange, disabled }: { id: string; value: string; onChange: (text: string) => void; disabled: boolean }) {
   return (
-    <div
-      ref={panel}
-      className="fixed inset-0 z-50 flex overflow-y-auto bg-scrim p-3 sm:p-6"
-      onClick={(event) => event.target === event.currentTarget && onClose()}
-      onKeyDown={(event) => event.key === "Escape" && onClose()}
-    >
-      <div
-        tabIndex={-1}
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="qr-screen-title"
-        className="m-auto flex w-full max-w-2xl flex-col items-center rounded-2xl border border-line bg-surface p-5 text-center shadow-panel outline-none sm:p-7"
-      >
-        <div className="flex w-full items-start justify-between gap-4 text-left">
-          <h2 id="qr-screen-title" className="text-2xl font-semibold leading-tight">
-            {title}
-          </h2>
-          <button type="button" onClick={onClose} aria-label="Close" className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-ink-soft hover:bg-wash hover:text-ink">
-            <CloseIcon className="h-5 w-5" />
-          </button>
-        </div>
-        <div className="mt-5 rounded-2xl bg-white p-4">
-          {/* eslint-disable-next-line @next/next/no-img-element -- a drawn QR code, not a photo to resize */}
-          <img src={image} alt="QR code that opens the patient's link to this video" className="h-[min(72vw,52vh,26rem)] w-[min(72vw,52vh,26rem)]" />
-        </div>
-        <p className="mt-5 text-lg text-ink">Point your phone&apos;s camera at the code, then tap the link that appears.</p>
-        <div className="mt-5 flex w-full justify-end">
-          <button type="button" onClick={onClose} className={BIG_PRIMARY}>
-            Done
-          </button>
-        </div>
-      </div>
+    <div>
+      <label htmlFor={id} className={LABEL}>
+        Name (optional)
+      </label>
+      <input
+        id={id}
+        type="text"
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
+        maxLength={QR_LABEL_MAX}
+        autoComplete="off"
+        disabled={disabled}
+        aria-describedby={`${id}-hint`}
+        className={`${INPUT} disabled:opacity-60`}
+      />
+      <p id={`${id}-hint`} className="mt-1 text-sm text-ink-muted">
+        Where it will go, for example Front desk pamphlet. Never a patient&apos;s name.
+      </p>
     </div>
   );
 }
 
-/** The printed code the form just made, or found already live for that doctor. */
-type MadeCode = { id: string; created: boolean; title: string };
+/** The printed code the form just made, or found already live for that doctor, with its name as the server now has it. */
+type MadeCode = { id: string; created: boolean; title: string; label: string | null; namedNow: boolean };
 
 export function NewCodeForm({ procedures, senders, blocked }: Choices) {
   const [procedure, setProcedure] = useState("");
   const [sender, setSender] = useState("");
+  // The optional name for where the code goes (lib/qr-label.ts). Kept as typed when something goes wrong.
+  const [label, setLabel] = useState("");
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [made, setMade] = useState<MadeCode | null>(null);
@@ -311,13 +276,23 @@ export function NewCodeForm({ procedures, senders, blocked }: Choices) {
     if (blocked) return setError(blocked);
     if (!procedure) return setError("Choose a procedure first.");
     if (!sender) return setError("Choose the doctor this code is from.");
+    // The same check the server makes, so a mistake is said at once; the server checks again.
+    const name = readQrLabel(label);
+    if ("error" in name) return setError(name.error);
     busy.current = true;
     setPending(true);
     setError(null);
     try {
-      const result = await createQrCodeAction(procedure, sender);
-      if (result.ok) setMade({ id: result.id, created: result.created, title: procedures.find((entry) => entry.id === procedure)?.title ?? "" });
-      else setError(result.error);
+      const result = await createQrCodeAction(procedure, sender, label);
+      if (result.ok) {
+        setMade({
+          id: result.id,
+          created: result.created,
+          title: procedures.find((entry) => entry.id === procedure)?.title ?? "",
+          label: result.label,
+          namedNow: !result.created && name.label !== null,
+        });
+      } else setError(result.error);
     } catch {
       setError("We could not reach the server. Check the connection, then try again.");
     } finally {
@@ -329,6 +304,9 @@ export function NewCodeForm({ procedures, senders, blocked }: Choices) {
   return (
     <form onSubmit={submit} className="mt-8 max-w-2xl">
       <Picks idPrefix="code" procedures={procedures} senders={senders} procedure={procedure} sender={sender} onProcedure={setProcedure} onSender={setSender} disabled={pending} />
+      <div className="mt-4 sm:max-w-[calc(50%-0.5rem)]">
+        <NameBox id="code-name" value={label} onChange={setLabel} disabled={pending} />
+      </div>
       <div className="mt-5 flex flex-wrap items-center gap-3">
         <button type="submit" disabled={pending} className={BIG_PRIMARY}>
           {pending ? "Making..." : "Make printed code"}
@@ -348,8 +326,11 @@ export function NewCodeForm({ procedures, senders, blocked }: Choices) {
           <div className="min-w-0">
             <p role="status" className="text-sm font-semibold text-brand-bright">
               {made.created ? "Printed code made" : "This doctor already has a printed code for this procedure"}
+              {made.namedNow ? ". It now has the name you typed." : ""}
             </p>
-            <p className="mt-1 text-[17px] font-semibold text-ink">{made.title}</p>
+            {/* The office's name first when there is one, with the procedure under it. Staff side only. */}
+            <p className="mt-1 break-words text-[17px] font-semibold text-ink">{made.label ?? made.title}</p>
+            {made.label && <p className="text-[15px] text-ink-soft">{made.title}</p>}
             <div className="mt-3 flex flex-wrap gap-2">
               <a href={`/admin/qr-codes/${made.id}`} target="_blank" rel="noopener" className={BIG_PRIMARY}>
                 <PrinterIcon className="h-5 w-5" />
@@ -362,6 +343,70 @@ export function NewCodeForm({ procedures, senders, blocked }: Choices) {
           </div>
         </div>
       )}
+    </form>
+  );
+}
+
+/**
+ * The name of one live printed code, on its detail: change it or clear it
+ * and press Save name. What was typed stays when the save fails, with a
+ * plain sentence; the server checks the name and the code again
+ * (renameQrCodeAction). A retired code is never shown here, and the server
+ * refuses to rename one.
+ */
+export function CodeNameForm({ id, label }: { id: string; label: string | null }) {
+  const [text, setText] = useState(label ?? "");
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [message, setMessage] = useState<string | null>(null);
+  const busy = useRef(false);
+
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    if (busy.current) return;
+    const name = readQrLabel(text);
+    if ("error" in name) {
+      setMessage(null);
+      return setError(name.error);
+    }
+    busy.current = true;
+    setPending(true);
+    setError(null);
+    setMessage(null);
+    try {
+      const result = await renameQrCodeAction(id, text);
+      if (result.error) setError(result.error);
+      else {
+        // Show the name as it was saved (spaces tidied), so the box matches the list.
+        setText(name.label ?? "");
+        setMessage(result.message ?? "Saved.");
+      }
+    } catch {
+      setError("We could not reach the server. Your entry is still here. Try again.");
+    } finally {
+      busy.current = false;
+      setPending(false);
+    }
+  }
+
+  return (
+    <form onSubmit={submit} className="max-w-md">
+      <NameBox id={`code-name-${id}`} value={text} onChange={setText} disabled={pending} />
+      <div className="mt-3 flex flex-wrap items-center gap-3">
+        <button type="submit" disabled={pending} className={BIG_SECONDARY}>
+          {pending ? "Saving..." : "Save name"}
+        </button>
+        {error && (
+          <p role="alert" className="text-sm text-problem">
+            {error}
+          </p>
+        )}
+        {message && (
+          <p role="status" className="text-sm text-ink-soft">
+            {message}
+          </p>
+        )}
+      </div>
     </form>
   );
 }

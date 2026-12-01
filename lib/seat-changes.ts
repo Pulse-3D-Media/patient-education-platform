@@ -14,6 +14,7 @@ import {
   releaseSeat,
   releaseSeatHold,
   reserveSeat,
+  restartSeatHold,
   setSeatDisplayName,
   type SeatLog,
 } from "./db/seats";
@@ -280,6 +281,115 @@ export async function revokeInvitation(args: { clinicId: string; invitationId: u
     }).catch((error) => logFailure("a revoked invitation's hold could not be let go; the next check does it", error));
   }
   return { ok: true, message: "Invitation revoked." };
+}
+
+/**
+ * Send one of the clinic's open invitations again (Evan, 2026-11-30), to the
+ * same address with the same role, keeping the seat it holds.
+ *
+ * Clerk has no "resend" for an organization invitation, so this revokes the
+ * old one and makes a new one. THE SEAT IS NEVER FREED IN BETWEEN: our hold
+ * row (the thing that counts against the plan) stays where it is the whole
+ * time, and the new invitation carries the same hold id, so accepting it
+ * turns the same hold into the person's seat. In order:
+ *
+ *   1. Under the admin-change lock (one admin change at a time per clinic),
+ *      check the asker is still an admin and the invitation is still open
+ *      in THIS clinic's organization and holds one of our seats.
+ *   2. Unlink the hold from the old invitation and restart its clock
+ *      (restartSeatHold()), so a seat check running while the old one is
+ *      revoked does not let the seat go.
+ *   3. Revoke the old invitation in Clerk.
+ *   4. Make the new one, carrying the same hold id, and record it on the hold.
+ *
+ * Every way it can stop halfway is harmless: before step 3 the old invitation
+ * is still out and the next check links it back; after step 3 with no new
+ * invitation, the hold lets itself go after a few minutes, as a hold for an
+ * invitation that was never made does; if Clerk made the new one but we did
+ * not record it, the next check links it by the hold id it carries.
+ *
+ * SAFE TO PRESS TWICE: the second press waits for the lock, then finds the
+ * old invitation no longer open and changes nothing, so the person gets one
+ * new email, not two. There is no daily limit on invitations in the app
+ * (Clerk applies its own); each press replaces one invitation with one.
+ */
+export async function resendInvitation(args: { clinicId: string; invitationId: unknown; actor: Actor; acceptUrl?: string | null }): Promise<Outcome> {
+  const invitationId = typeof args.invitationId === "string" ? args.invitationId.trim() : "";
+  if (!/^[A-Za-z0-9_]{1,100}$/.test(invitationId)) return { ok: false, message: "That invitation could not be found." };
+
+  const clinic = await clinicFor(args.clinicId);
+  if (!clinic) return { ok: false, message: "Your clinic could not be found. Sign in again and try once more." };
+
+  return underAdminLock(args.clinicId, async (startWrite) => {
+    const refusal = await actorStillAdmin(clinic.orgId, args.actor);
+    if (refusal) return refusal;
+
+    // Read from THIS clinic's organization: another clinic's invitation id is simply not in the list.
+    let invitation: OpenInvitation | undefined;
+    try {
+      invitation = (await listOpenInvitations(clinic.orgId)).find((open) => open.id === invitationId);
+    } catch (error) {
+      logFailure("could not read the clinic's invitations before sending one again", error);
+      return { ok: false, message: NOT_SAVED };
+    }
+    // Already revoked, expired, accepted, or sent again by a press a moment ago.
+    if (!invitation) return { ok: false, message: "That invitation is no longer open. Reload this page to see where it stands." };
+    if (!invitation.seatHoldId) {
+      return { ok: false, message: "This invitation was not sent from this page, so it holds no seat. Revoke it and invite the person again." };
+    }
+
+    // Step 2: the hold keeps its seat and forgets the old invitation, under the clinic's lock.
+    const restarted = await restartSeatHold(args.clinicId, invitation.seatHoldId, invitation.id).catch((error) => {
+      logFailure("an invitation's hold could not be readied for sending again", error);
+      return null;
+    });
+    if (restarted === null) return { ok: false, message: NOT_SAVED };
+    if (!restarted) return { ok: false, message: "That invitation's seat could not be found. Reload this page and try again." };
+
+    // Step 3: revoke the old invitation.
+    startWrite();
+    try {
+      await revokeInvitationInClerk(clinic.orgId, invitation.id, args.actor.userId);
+    } catch (error) {
+      logFailure("Clerk did not revoke the invitation being sent again", error);
+      if (isClerkTimeout(error)) return { ok: false, message: MAYBE_SAVED };
+      // The old invitation is still out and still carries the hold's id: link them back now (the next check would too).
+      await linkSeatHold(args.clinicId, invitation.seatHoldId, invitation.id).catch((linkError) =>
+        logFailure("a hold could not be linked back to its invitation; the next check does it", linkError),
+      );
+      return { ok: false, message: NOT_SAVED };
+    }
+
+    // Step 4: the new invitation, carrying the same hold.
+    let newId: string;
+    try {
+      newId = await sendInvitationFromClerk(clinic.orgId, {
+        email: invitation.email,
+        role: invitation.role,
+        inviterUserId: args.actor.userId,
+        seatHoldId: invitation.seatHoldId,
+        acceptUrl: args.acceptUrl ? invitationAcceptUrl(args.acceptUrl, clinic.name) : null,
+      });
+    } catch (error) {
+      logFailure("Clerk did not send the invitation again", error);
+      if (isClerkTimeout(error)) {
+        // It may still go out: the hold is kept, and is linked by the next check, or lets itself go in a few minutes.
+        return { ok: false, message: "Sign-in took too long to answer, so we cannot be sure the invitation went out. Reload this page in a minute: if it is not listed, invite the person again." };
+      }
+      // The old one is revoked and no new one was made: let the seat go now, with a log line, rather than in a few minutes.
+      await releaseSeatHold(args.clinicId, invitation.seatHoldId, {
+        authorName: byAdmin(args.actor),
+        describe: (summary) => `An invitation could not be sent again, so the seat it held is free. Now ${seatCountWords(summary)}.`,
+      }).catch((releaseError) => logFailure("a hold could not be let go; it lets itself go in a few minutes", releaseError));
+      return { ok: false, message: `The old invitation was cancelled, but a new one could not be sent. Invite ${invitation.email} again.` };
+    }
+
+    await linkSeatHold(args.clinicId, invitation.seatHoldId, newId, {
+      authorName: byAdmin(args.actor),
+      describe: (summary) => `Invitation sent again as ${ROLE_WORDS[invitation.role]}, still holding the same seat. Now ${seatCountWords(summary)}.`,
+    }).catch((error) => logFailure("the new invitation id could not be recorded on its hold; the next check does it", error));
+    return { ok: true as const, message: "Invitation sent again." };
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -641,6 +751,13 @@ export async function setOwnerByStaff(args: { clinicId: string; toUserId: unknow
       { oldOwnerStays: oldOwnerName !== null },
     );
     logged = Boolean(saved.logged);
+    // The former owner to tell is the one found under the clinic's row lock (saved.previousOwner), not the one read
+    // above: a handover on People in between would otherwise email someone who was no longer the owner. When it is
+    // the one read above, they are told only if Clerk said they are still in the clinic; when it changed in between,
+    // the owner email asks Clerk itself and sends nothing to someone no longer in the clinic.
+    const underLock = saved.previousOwner;
+    const tellFormerOwner =
+      !underLock || underLock === member.userId ? null : underLock === clinic.ownerClerkUserId ? (oldOwnerName !== null ? underLock : null) : underLock;
     // The change has committed. Tell the new owner, and the old owner when they are still in the clinic
     // (someone else moved them out of the role), without waiting. Only a logged change sends, once.
     if (saved.noteId) {
@@ -650,7 +767,7 @@ export async function setOwnerByStaff(args: { clinicId: string; toUserId: unknow
           changeId: saved.noteId,
           newOwnerId: member.userId,
           changedBy: { pulse: true },
-          tellFormerOwner: oldOwnerName !== null ? clinic.ownerClerkUserId : null,
+          tellFormerOwner,
         },
         sendOwnerEmails,
       );

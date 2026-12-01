@@ -11,7 +11,7 @@ import { brandFontClass } from "./brand-fonts";
  * Every stored value is checked on the way through (lib/branding.ts and
  * lib/phone.ts), here as well as when it was saved. So a value this app
  * does not understand (a hand edit, a font taken off the list later) gives
- * the Pulse look, no logo, or no call link. It never gives a broken page,
+ * the Pulse look (in light, the default), no logo, or no call link. It never gives a broken page,
  * and nothing but a plain hex colour can reach a style attribute.
  *
  * Runs on the server, in the pages and layouts. The result is plain data,

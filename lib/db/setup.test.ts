@@ -58,10 +58,11 @@ describe("setup progress", () => {
     expect(await getSetupProgress(clinicId)).toMatchObject({ current: "team", doneCount: 1 });
     await recordSetupStep(clinicId, "team", "done");
     const end = await recordSetupStep(clinicId, "test", "done");
-    expect(end).toMatchObject({ finished: true, doneCount: 3 });
+    expect(end).toMatchObject({ finished: true, doneCount: 3, leftover: false });
     expect(end?.steps.find((step) => step.key === "branding")?.state).toBe("later");
-    // "Add it now" from the finished page: done, still finished.
-    expect(await recordSetupStep(clinicId, "branding", "done")).toMatchObject({ finished: true, doneCount: 4 });
+    // A step saved again after setup has finished: done, still finished.
+    // It was left over (the clinic had moved past it), which the action uses to go on to the next undone step.
+    expect(await recordSetupStep(clinicId, "branding", "done")).toMatchObject({ finished: true, doneCount: 4, leftover: true });
   });
 
   it("the same save twice ends where the first did", async () => {

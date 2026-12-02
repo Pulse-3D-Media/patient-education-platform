@@ -3,9 +3,9 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import type { Category } from "@/lib/categories";
-import { planHref, SIGN_UP_PATHS } from "@/lib/sign-up-steps";
+import { arrivedWithoutPageLoad, planHref, SIGN_UP_PATHS } from "@/lib/sign-up-steps";
 import { checkoutDestination, isTestPublishableKey, STRIPE_JS_URL } from "@/lib/stripe-pages";
-import { startSignUpCardAction } from "@/app/admin/billing/actions";
+import { startSignUpCardAction, startSignUpCheckoutAction } from "@/app/admin/billing/actions";
 
 /**
  * Stripe's card form, drawn inside our own sign-up payment step (Evan, 2026-11-20:
@@ -29,6 +29,14 @@ import { startSignUpCardAction } from "@/app/admin/billing/actions";
  *   4. When Stripe says the payment went through, this goes to /onboarding/done,
  *      which still waits for Stripe's notification that the invoice was PAID
  *      before the clinic opens. Nothing here opens anything.
+ *
+ * WHEN IT CANNOT LOAD OR START (Stripe's script blocked, a slow network, a refusal), the page says so and
+ * offers Try again and "Pay on Stripe's page" (Stripe's hosted page, the same checkout), so a new clinic can
+ * always pay. The loading message has a time limit (CARD_FORM_TIME_LIMIT_MS) and then does the same.
+ *
+ * THE PAGE MUST BE LOADED AS A PAGE OF ITS OWN: only its content policy lets Stripe in, and a browser keeps
+ * the policy of the page it first loaded. Every way here is a plain link or a full load; if the page was
+ * reached by an in-app move anyway, it loads itself again before doing anything (arrivedWithoutPageLoad).
  *
  * Opening the page again, in a second tab, or after a refresh gets the same
  * payment page back from the server, so a second subscription cannot be made
@@ -63,11 +71,18 @@ function loadStripeScript(): Promise<StripeFactory> {
     const script = document.createElement("script");
     script.src = STRIPE_JS_URL;
     script.async = true;
-    script.onload = () => (window.Stripe ? resolve(window.Stripe) : reject(new Error("Stripe's script loaded without Stripe in it.")));
-    script.onerror = () => {
-      // Forget the failed try, so Try again adds the script afresh.
+    // Forget a failed try (and take its tag away), so Try again adds the script afresh.
+    const forget = () => {
       scriptLoading = null;
       script.remove();
+    };
+    script.onload = () => {
+      if (window.Stripe) return resolve(window.Stripe);
+      forget();
+      reject(new Error("Stripe's script loaded without Stripe in it."));
+    };
+    script.onerror = () => {
+      forget();
       reject(new Error("Stripe's script could not be loaded."));
     };
     document.head.appendChild(script);
@@ -90,6 +105,12 @@ type Phase =
   | { kind: "changed"; message: string }
   | { kind: "problem"; message: string; signIn?: boolean };
 
+/**
+ * How long "Loading the secure card form..." may stay on screen before the page gives up and offers Try again
+ * and Stripe's own page instead. Stripe's script and our server normally answer in a second or two.
+ */
+export const CARD_FORM_TIME_LIMIT_MS = 20_000;
+
 /** The sentence when the form could not be drawn for a reason that is not the server's to explain. */
 const NOT_LOADED = "The card form could not be loaded just now. Nothing was charged. Try again in a moment.";
 
@@ -111,16 +132,76 @@ export function CardForm({
   // Pressing Try again adds one, which draws the form afresh.
   const [tries, setTries] = useState(0);
 
+  // "Pay on Stripe's page" in the problem state: null (not pressed), "opening", or the server's sentence.
+  const [hosted, setHosted] = useState<string | null>(null);
+
   // The picks, joined, so the effect below runs again only when the plan itself changes.
   const categories = plan.categories.join(",");
+
+  /** What was picked and which total was on screen. The server works the price out again and never charges these. */
+  function planForm(): FormData {
+    const form = new FormData();
+    for (const category of plan.categories) form.append("categories", category);
+    form.append("seats", String(plan.seats));
+    form.append("interval", plan.interval);
+    form.append("seenVersionId", versionId);
+    form.append("seenTotalCents", String(totalCents));
+    return form;
+  }
+
+  /**
+   * The way out when the card form cannot load or start (Stripe's script blocked by an ad blocker or a clinic's
+   * network, a key from another Stripe account, a slow connection): Stripe's own hosted payment page, exactly what
+   * the page offers when there is no publishable key. The same action, the same checks and the same server pricing
+   * (startSignUpCheckoutAction); the server closes the card form's page as it opens this one, so only one is payable.
+   */
+  async function payOnStripe() {
+    setHosted("opening");
+    try {
+      const answer = await startSignUpCheckoutAction(null, planForm());
+      const destination = answer?.redirectTo ? checkoutDestination(answer.redirectTo) : null;
+      if (destination?.kind === "stripe") return window.location.assign(destination.url);
+      if (destination?.kind === "here") return window.location.assign(destination.path);
+      if (answer?.signIn) {
+        setHosted(null);
+        return setPhase({ kind: "problem", message: answer.error ?? "", signIn: true });
+      }
+      if (answer?.changed) {
+        setHosted(null);
+        return setPhase({ kind: "changed", message: answer.changed });
+      }
+      setHosted(answer?.error ?? "Stripe's page could not be opened just now. Nothing was charged. Try again in a moment.");
+    } catch {
+      setHosted("Stripe's page could not be opened just now. Nothing was charged. Try again in a moment.");
+    }
+  }
 
   useEffect(() => {
     let cancelled = false;
     let mine: StripeEmbeddedCheckout | null = null;
 
+    // Arrived by an in-app move? Then this page runs under the policy of the page before it, which blocks
+    // Stripe's script. Load this same address again as a page of its own, before asking the server for anything.
+    const loaded = performance.getEntriesByType("navigation")[0] as PerformanceNavigationTiming | undefined;
+    if (arrivedWithoutPageLoad(loaded?.name)) {
+      window.location.replace(window.location.href);
+      return;
+    }
+
+    // The time limit on the loading message: after it, the problem state, with Try again and Stripe's own page.
+    // Anything that answers later is ignored (and a form drawn late is taken down), exactly as if the page had closed.
+    const limit = window.setTimeout(() => {
+      if (cancelled) return;
+      cancelled = true;
+      // A script that never answered: the next try adds it afresh instead of waiting on the same one.
+      scriptLoading = null;
+      setPhase({ kind: "problem", message: NOT_LOADED });
+    }, CARD_FORM_TIME_LIMIT_MS);
+
     async function draw() {
       // Never with a live key (the page has already checked; this is the browser checking again).
       if (!isTestPublishableKey(publishableKey)) {
+        window.clearTimeout(limit);
         setPhase({ kind: "problem", message: NOT_LOADED });
         return;
       }
@@ -170,12 +251,16 @@ export function CardForm({
       } catch {
         // Only the kind of failure would be worth logging, and the server logs its own; the person gets a sentence.
         if (!cancelled) setPhase({ kind: "problem", message: NOT_LOADED });
+      } finally {
+        // Nothing is being waited on any more (drawn, refused, failed or gave up): the time limit has no job left.
+        window.clearTimeout(limit);
       }
     }
 
     void draw();
     return () => {
       cancelled = true;
+      window.clearTimeout(limit);
       if (mine) {
         mine.destroy();
         if (onScreen === mine) onScreen = null;
@@ -198,16 +283,29 @@ export function CardForm({
                   Sign in
                 </a>
               ) : (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setPhase({ kind: "loading" });
-                    setTries((n) => n + 1);
-                  }} className="font-semibold text-brand-bright underline underline-offset-2">
-                  Try again
-                </button>
+                <>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setHosted(null);
+                      setPhase({ kind: "loading" });
+                      setTries((n) => n + 1);
+                    }}
+                    className="font-semibold text-brand-bright underline underline-offset-2"
+                  >
+                    Try again
+                  </button>
+                  <button type="button" onClick={payOnStripe} disabled={hosted === "opening"} className="font-semibold text-brand-bright underline underline-offset-2 disabled:opacity-60">
+                    {hosted === "opening" ? "Opening Stripe..." : "Pay on Stripe’s page"}
+                  </button>
+                </>
               )}
             </div>
+            {hosted && hosted !== "opening" && (
+              <p role="alert" className="mt-3 font-medium text-problem">
+                {hosted}
+              </p>
+            )}
           </div>
         </div>
       )}
@@ -218,9 +316,13 @@ export function CardForm({
           <button
             type="button"
             onClick={() => {
+              // A full page load, so the server draws the new total and the form starts afresh with it. (Refreshing in
+              // place could leave "Loading" up for good when the total and version came back the same.)
               setPhase({ kind: "loading" });
-              router.refresh();
-            }} className="mt-3 font-semibold text-brand-bright underline underline-offset-2">
+              window.location.reload();
+            }}
+            className="mt-3 font-semibold text-brand-bright underline underline-offset-2"
+          >
             Show the new total
           </button>
         </div>

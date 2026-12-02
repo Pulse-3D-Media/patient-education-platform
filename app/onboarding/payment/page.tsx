@@ -64,7 +64,7 @@ export default async function SignUpPaymentPage({ searchParams }: { searchParams
         <div>
           <h1 className="text-[2.25rem] font-semibold leading-tight tracking-[-0.02em] text-ink sm:text-[2.5rem]">Payment method</h1>
 
-          {stopped && !cardHere && (
+          {stopped && (
             <div role="alert" className="mt-6 flex gap-3 rounded-xl border border-warn/40 bg-warn/10 px-5 py-4 text-[15px] text-ink">
               <span aria-hidden="true" className="text-warn">
                 ⚠

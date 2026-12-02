@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { auth } from "@clerk/nextjs/server";
 import { headers } from "next/headers";
 import { errorKind } from "@/lib/error-kind";
-import { checkPayment, startCheckout } from "@/lib/checkout";
+import { ALREADY_SUBSCRIBED, checkPayment, startCheckout } from "@/lib/checkout";
 import { readPlanSelection } from "@/lib/checkout-rules";
 import { getCategoryList } from "@/lib/db/category-config";
 import { ADMIN_CHECK_UNREACHABLE, confirmAdminWithClerk, getBillingClinicId } from "@/lib/clinic";
@@ -132,6 +132,10 @@ async function checkoutFor(formData: FormData, flow: CheckoutFlow): Promise<Chec
     if (result.kind === "redirect") return { redirectTo: result.url };
     if (result.kind === "embedded") return { clientSecret: result.clientSecret };
     if (result.kind === "confirming") return { redirectTo: signUp ? "/onboarding/done" : "/admin/billing/return" };
+    // Sign-up only: the clinic already has its subscription (Back after paying, say). The confirming page reads the
+    // record and moves the person on (to the library once open), so go there rather than offer a Try again that
+    // can only be refused. Billing keeps the sentence. Nothing is granted by going there.
+    if (signUp && result.kind === "refused" && result.message === ALREADY_SUBSCRIBED) return { redirectTo: "/onboarding/done" };
     if (result.kind === "changed") {
       revalidatePath(signUp ? "/onboarding/payment" : "/admin/billing");
       return { changed: result.message };

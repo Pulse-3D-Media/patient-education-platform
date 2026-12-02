@@ -1,7 +1,6 @@
 "use client";
 
 import type { BillingInterval } from "@prisma/client";
-import { useRouter } from "next/navigation";
 import { useState } from "react";
 import type { Category } from "@/lib/categories";
 import { PULSE_CONTACT_URL } from "@/lib/brand";
@@ -33,7 +32,6 @@ export function SignUpPlanForm({
   options: CategoryOption[];
   initial: { categories: Category[]; seats: number; interval: BillingInterval };
 }) {
-  const router = useRouter();
   const [picked, setPicked] = useState<Category[]>(initial.categories);
   const [seats, setSeats] = useState(initial.seats);
   const [every, setEvery] = useState<BillingInterval>(initial.interval);
@@ -66,7 +64,10 @@ export function SignUpPlanForm({
   const onContinue = () => {
     if (!canContinue) return;
     setGoing(true);
-    router.push(planHref(plan));
+    // A full page load, never router.push: only the payment page's own content policy lets Stripe's
+    // card form in, and a browser keeps the policy of the page it first loaded (arrivedWithoutPageLoad
+    // in lib/sign-up-steps.ts says more). An in-app move here is what broke the card form on the demo site.
+    window.location.assign(planHref(plan));
   };
 
   const stepButton = "grid h-12 w-12 place-items-center text-xl text-ink hover:bg-wash disabled:opacity-40";

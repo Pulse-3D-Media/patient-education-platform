@@ -1,10 +1,10 @@
 import { auth, clerkClient } from "@clerk/nextjs/server";
 import { randomBytes } from "node:crypto";
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { checkPayment, startCheckout } from "@/lib/checkout";
+import { ALREADY_SUBSCRIBED, checkPayment, startCheckout } from "@/lib/checkout";
 import { ADMIN_CHECK_UNREACHABLE } from "@/lib/clinic";
 import { prisma } from "@/lib/db/client";
-import { checkPaymentAction, startCheckoutAction, startSignUpCheckoutAction } from "./actions";
+import { checkPaymentAction, startCheckoutAction, startSignUpCardAction, startSignUpCheckoutAction } from "./actions";
 
 /**
  * The two checkout Server Actions at the permission boundary, with Clerk
@@ -28,7 +28,7 @@ import { checkPaymentAction, startCheckoutAction, startSignUpCheckoutAction } fr
 
 vi.mock("@clerk/nextjs/server", () => ({ auth: vi.fn(), clerkClient: vi.fn() }));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
-vi.mock("@/lib/checkout", () => ({ startCheckout: vi.fn(), checkPayment: vi.fn() }));
+vi.mock("@/lib/checkout", async (original) => ({ ALREADY_SUBSCRIBED: (await original<typeof import("@/lib/checkout")>()).ALREADY_SUBSCRIBED, startCheckout: vi.fn(), checkPayment: vi.fn() }));
 
 let currentHost = "localhost:3000";
 vi.mock("next/headers", () => ({ headers: async () => new Map([["host", currentHost]]) }));
@@ -270,6 +270,18 @@ describe("startSignUpCheckoutAction (the sign-up steps' Pay button)", () => {
     signInAs(orgId, "admin");
     vi.mocked(startCheckout).mockResolvedValueOnce({ kind: "confirming" });
     expect(await startSignUpCheckoutAction(null, form(GOOD))).toEqual({ redirectTo: "/onboarding/done" });
+  });
+
+  it("a clinic that already has its subscription (Back after paying) moves on to the confirming page; Billing keeps the sentence", async () => {
+    const { orgId } = await makeClinic();
+    signInAs(orgId, "admin");
+    vi.mocked(startCheckout).mockResolvedValue({ kind: "refused", message: ALREADY_SUBSCRIBED });
+    expect(await startSignUpCheckoutAction(null, form(GOOD))).toEqual({ redirectTo: "/onboarding/done" });
+    expect(await startSignUpCardAction(form(GOOD))).toEqual({ redirectTo: "/onboarding/done" });
+    expect(await startCheckoutAction(null, form(GOOD))).toEqual({ error: ALREADY_SUBSCRIBED });
+    // Any other refusal is still said, on the sign-up steps too.
+    vi.mocked(startCheckout).mockResolvedValue({ kind: "refused", message: "A made-up refusal." });
+    expect(await startSignUpCardAction(form(GOOD))).toEqual({ error: "A made-up refusal." });
   });
 
   it("Billing's own button still asks for Billing's return addresses", async () => {

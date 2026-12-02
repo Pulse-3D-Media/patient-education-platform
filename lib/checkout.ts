@@ -284,7 +284,8 @@ function seatWords(seats: number) {
   return `${seats} surgeon ${seats === 1 ? "seat" : "seats"}`;
 }
 
-const ALREADY_SUBSCRIBED = "Your clinic already has a subscription, so a second one was not started.";
+/** Exported so the sign-up steps can move on to the confirming page instead of showing it (app/admin/billing/actions.ts). */
+export const ALREADY_SUBSCRIBED = "Your clinic already has a subscription, so a second one was not started.";
 
 /** Stripe's words for a subscription that is over or never started. Neither can be paid any more. */
 const isDead = (status: string) => status === "canceled" || status === "incomplete_expired";

@@ -62,16 +62,17 @@ export async function makeOfficeLinkAction(requestId: unknown): Promise<MakeOffi
 
 export type DismissOfficeResult = { ok: true } | { ok: false; error: string };
 
-/** Close a request without a link. Already closed counts as done. */
+/** Close a request without a link. One already closed is answered with the same sentence as Make the link. */
 export async function dismissOfficeRequestAction(requestId: unknown): Promise<DismissOfficeResult> {
   try {
     if (!(await isClinicAdmin())) return { ok: false, error: NOT_ALLOWED };
     const clinicId = await getCurrentClinicId();
     if (!clinicId) return { ok: false, error: NOT_ALLOWED };
-    if (typeof requestId !== "string" || !requestId || requestId.length > 64) return { ok: true };
-    await dismissOfficeRequest(clinicId, requestId);
+    if (typeof requestId !== "string" || !requestId || requestId.length > 64) return { ok: false, error: GONE };
+    const closed = await dismissOfficeRequest(clinicId, requestId);
     revalidatePath("/admin");
-    return { ok: true };
+    // Already closed (another admin made the link or dismissed it a moment ago): nothing changed here, so say so.
+    return closed ? { ok: true } : { ok: false, error: GONE };
   } catch (error) {
     console.error("Dismissing an office request failed", errorKind(error));
     return { ok: false, error: COULD_NOT };

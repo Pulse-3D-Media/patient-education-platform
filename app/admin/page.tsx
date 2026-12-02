@@ -285,7 +285,7 @@ function officeItem(request: OfficeRequestRow, clinic: CurrentClinic, baseUrl: s
   return {
     key: `office-${request.id}`,
     dot: true,
-    title: "Please send a patient this link",
+    title: "Please send a patient a link",
     sub: title,
     meta: sameDay ? time : shortDate(request.createdAt, now),
     detail: (

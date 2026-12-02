@@ -169,10 +169,13 @@ export type MakeFromRequestOutcome =
  * must be the person who asked.
  */
 export async function makeLinkFromOfficeRequest(clinicId: string, requestId: string, sender: ShareSender, now: Date = new Date()): Promise<MakeFromRequestOutcome> {
-  let videoId: string | null = null;
-  const found = await prisma.officeSendRequest.findFirst({ where: { ...openWhere(clinicId, now), id: requestId }, select: { videoId: true } });
+  // Everything the answer needs is read here, before the link's transaction, so nothing that can fail runs after it commits.
+  const found = await prisma.officeSendRequest.findFirst({
+    where: { ...openWhere(clinicId, now), id: requestId },
+    select: { videoId: true, video: { select: { title: true, isPlaceholder: true } } },
+  });
   if (!found) return { ok: false, reason: "gone" };
-  videoId = found.videoId;
+  const videoId = found.videoId;
 
   try {
     const share = await createShare(clinicId, videoId, {
@@ -193,8 +196,7 @@ export async function makeLinkFromOfficeRequest(clinicId: string, requestId: str
         },
       },
     });
-    const video = await prisma.video.findUnique({ where: { id: videoId }, select: { title: true, isPlaceholder: true } });
-    return { ok: true, code: share.code, senderName: share.senderName, videoTitle: video?.title ?? "", isPlaceholder: video?.isPlaceholder ?? false };
+    return { ok: true, code: share.code, senderName: share.senderName, videoTitle: found.video.title, isPlaceholder: found.video.isPlaceholder };
   } catch (error) {
     if (error instanceof RequestGoneError) return { ok: false, reason: "gone" };
     throw error;

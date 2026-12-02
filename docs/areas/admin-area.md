@@ -48,7 +48,7 @@ A surgeon's "Ask the office to send it" in the library (see `docs/areas/library.
 **Make the link** makes the link exactly as Shared links would, FROM the surgeon who asked (never someone the browser names), and shows the same Copy link, Copy link with message and Share message with the fixed message from `patientMessage()`.
 `makeLinkFromOfficeRequest()` locks the request's row first and closes it in the same transaction as `createShare()` writes the link, so two admins pressing at once make one link, and the second is told the request is no longer waiting.
 If the surgeon no longer holds a seat, or the video is no longer on the plan, no link is made, the admin reads why, and the request stays so they can dismiss it.
-**Dismiss** closes it without a link; pressing it twice is harmless.
+**Dismiss** closes it without a link; on a request already closed by another admin it changes nothing and says the request is no longer waiting.
 Both are Server Actions in `app/admin/office-actions.ts` with the Create link gate: an office admin of an open clinic, the clinic from the session, and the request looked up within that clinic only.
 The office is emailed when a request is made, following the paused-link email exactly: every office admin, each a copy of their own, at most ten per clinic per UTC day, an address from a trusted origin to `/admin?item=office-<id>`, and only a one-word reason in the log (`lib/office-request-email.ts`).
 **It is never a history:** a request with a link made or dismissed leaves the list at once and is never shown on the clinic side again, an open one drops off after seven days, and no number of requests is shown anywhere or added to the Pulse reports.

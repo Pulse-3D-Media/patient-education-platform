@@ -103,37 +103,59 @@ describe("asking, from the library", () => {
 });
 
 describe("Make the link and Dismiss, from the overview", () => {
-  it("are refused for the surgeon, an admin of another clinic, and an admin of a closed clinic", async () => {
-    const [request] = await openFor(a.clinic);
+  /** A fresh open request from this clinic's seated surgeon, written straight to the database, so no test leans on another's. */
+  async function requestIn(org: Org) {
+    const row = await prisma.officeSendRequest.create({ data: { clinicId: org.clinic, videoId: video, requesterUserId: org.surgeon, requesterName: "Dr. Jane Smith" } });
+    return row.id;
+  }
+  const isOpen = async (id: string) => (await prisma.officeSendRequest.findUniqueOrThrow({ where: { id } })).linkMadeAt === null && (await prisma.officeSendRequest.findUniqueOrThrow({ where: { id } })).dismissedAt === null;
+
+  it("are refused when signed out", async () => {
+    const id = await requestIn(a);
+    fakeClerk.signIn(null, null);
+    expect((await makeOfficeLinkAction(id)).ok).toBe(false);
+    expect((await dismissOfficeRequestAction(id)).ok).toBe(false);
+    expect(await isOpen(id)).toBe(true);
+  });
+
+  it("are refused for the surgeon and for an admin of another clinic", async () => {
+    const id = await requestIn(a);
     fakeClerk.signIn(a.surgeon, a.org);
-    expect((await makeOfficeLinkAction(request.id)).ok).toBe(false);
+    expect((await makeOfficeLinkAction(id)).ok).toBe(false);
+    expect((await dismissOfficeRequestAction(id)).ok).toBe(false);
     fakeClerk.signIn(b.admin, b.org);
-    expect((await makeOfficeLinkAction(request.id)).ok).toBe(false);
-    await dismissOfficeRequestAction(request.id);
+    expect((await makeOfficeLinkAction(id)).ok).toBe(false);
+    expect((await dismissOfficeRequestAction(id)).ok).toBe(false);
+    expect(await isOpen(id)).toBe(true);
+    expect(await prisma.share.count({ where: { clinicId: { in: [a.clinic, b.clinic] } } })).toBe(0);
+  });
+
+  it("are refused for an admin of a closed clinic, on that clinic's own request", async () => {
     const closed = await makeOrg("PENDING");
+    const id = await requestIn(closed);
     fakeClerk.signIn(closed.admin, closed.org);
-    expect((await dismissOfficeRequestAction(request.id)).ok).toBe(false);
-    expect(await openFor(a.clinic)).toHaveLength(1);
-    expect(await prisma.share.count({ where: { clinicId: a.clinic } })).toBe(0);
+    expect((await makeOfficeLinkAction(id)).ok).toBe(false);
+    expect((await dismissOfficeRequestAction(id)).ok).toBe(false);
+    expect(await isOpen(id)).toBe(true);
+    expect(await prisma.share.count({ where: { clinicId: closed.clinic } })).toBe(0);
   });
 
   it("lets the office admin make the link from the surgeon who asked, which closes the request", async () => {
-    const [request] = await openFor(a.clinic);
+    const id = await requestIn(a);
     fakeClerk.signIn(a.admin, a.org);
-    const made = await makeOfficeLinkAction(request.id);
+    const made = await makeOfficeLinkAction(id);
     expect(made).toMatchObject({ ok: true, senderName: "Dr. Jane Smith" });
-    expect(await openFor(a.clinic)).toHaveLength(0);
-    expect(await makeOfficeLinkAction(request.id)).toEqual({ ok: false, error: expect.stringContaining("no longer waiting") });
+    expect(await isOpen(id)).toBe(false);
+    expect(await makeOfficeLinkAction(id)).toEqual({ ok: false, error: expect.stringContaining("no longer waiting") });
+    expect(await dismissOfficeRequestAction(id)).toEqual({ ok: false, error: expect.stringContaining("no longer waiting") });
   });
 
-  it("lets the office admin dismiss a request, twice harmlessly", async () => {
-    fakeClerk.signIn(a.surgeon, a.org);
-    await askOfficeAction(video);
-    const [request] = await openFor(a.clinic);
+  it("lets the office admin dismiss a request; a second Dismiss says it is no longer waiting", async () => {
+    const id = await requestIn(a);
     fakeClerk.signIn(a.admin, a.org);
-    expect(await dismissOfficeRequestAction(request.id)).toEqual({ ok: true });
-    expect(await dismissOfficeRequestAction(request.id)).toEqual({ ok: true });
-    expect(await openFor(a.clinic)).toHaveLength(0);
+    expect(await dismissOfficeRequestAction(id)).toEqual({ ok: true });
+    expect(await dismissOfficeRequestAction(id)).toEqual({ ok: false, error: expect.stringContaining("no longer waiting") });
+    expect(await isOpen(id)).toBe(false);
   });
 });
 

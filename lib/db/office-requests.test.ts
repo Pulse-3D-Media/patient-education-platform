@@ -163,11 +163,15 @@ describe("Make the link", () => {
       }
       return real.lockClinicAccess(...args);
     });
-    const results = await Promise.all([
-      makeLinkFromOfficeRequest(c.id, asked.facts.requestId, c.sender),
-      new Promise((resolve) => setTimeout(resolve, 200)).then(() => makeLinkFromOfficeRequest(c.id, asked.facts.requestId, c.sender)),
-    ]);
-    vi.mocked(access.lockClinicAccess).mockImplementation(real.lockClinicAccess);
+    let results;
+    try {
+      results = await Promise.all([
+        makeLinkFromOfficeRequest(c.id, asked.facts.requestId, c.sender),
+        new Promise((resolve) => setTimeout(resolve, 200)).then(() => makeLinkFromOfficeRequest(c.id, asked.facts.requestId, c.sender)),
+      ]);
+    } finally {
+      vi.mocked(access.lockClinicAccess).mockImplementation(real.lockClinicAccess);
+    }
     expect(results.filter((r) => r.ok)).toHaveLength(1);
     expect(results.filter((r) => !r.ok)).toEqual([{ ok: false, reason: "gone" }]);
     expect(await prisma.share.count({ where: { clinicId: c.id } })).toBe(1);

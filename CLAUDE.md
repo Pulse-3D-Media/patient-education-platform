@@ -363,6 +363,7 @@ Do not invent a new palette.
 **Motion** (agreed 2026-11-20, built 2026-12-02): small, quick and calm, on the staff screens only.
 After a move inside the app, the page area of `/library`, `/admin`, `/pulse` and the setup steps fades in over 180 ms, from 30% to full, while the rail and top bar stay still; the library's Send and Show QR panels fade in over 150 ms as they open, and close at once.
 The first page of a visit is drawn at once with no fade, nothing ever waits for a fade, and nothing fades out.
+So far it has been tried in Chromium only, with reduced motion simulated in the page, and on no real iPad, phone, Safari or Firefox.
 It all lives in `components/ui/motion.ts`, uses the browser's own `element.animate` (no package, no stylesheet), and "reduce motion" on the device turns it off.
 **Never any motion on the patient's pages** (`app/watch`, `app/q`, the calm error and not-found pages), and `/onboarding/payment` is always reached by a full page load.
 The detail is under "Motion" in `docs/areas/branding-and-players.md`.

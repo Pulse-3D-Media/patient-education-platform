@@ -44,7 +44,8 @@ function namesPaymentStep(code: string): boolean {
 }
 
 /** The in-app moves: Next.js's router, a <Link> element, and redirect(). Each match is the code that says where to. */
-const IN_APP_MOVES = [/router\.(?:push|replace)\(([^)]*\)?)\)/g, /<Link\b[\s\S]*?>/g, /\bredirect\(([^;]*?)\);/g];
+// redirect() and permanentRedirect() are read to the end of their line, with or without a semicolon.
+const IN_APP_MOVES = [/router\.(?:push|replace)\(([^)]*\)?)\)/g, /<Link\b[\s\S]*?>/g, /\b(?:permanentRedirect|redirect)\([^\n]*/g];
 
 function inAppMovesToPayment(source: string): string[] {
   const found: string[] = [];
@@ -59,7 +60,14 @@ function inAppMovesToPayment(source: string): string[] {
 
 describe("every way into the sign-up payment step is a full page load", () => {
   it("no router.push, <Link> or redirect() to the payment step anywhere in app, components or lib", () => {
-    const offenders = sourceFiles().flatMap((file) =>
+    const files = sourceFiles();
+    // A scan of nothing would pass: make sure it really read the code, including the places that matter.
+    const names = files.map((file) => path.relative(root, file).split(path.sep).join("/"));
+    expect(names.length).toBeGreaterThan(100);
+    expect(names).toContain("components/sign-up/SignUpPlanForm.tsx");
+    expect(names).toContain("app/onboarding/done/page.tsx");
+    expect(names).toContain("components/sign-up/CardForm.tsx");
+    const offenders = files.flatMap((file) =>
       inAppMovesToPayment(readFileSync(file, "utf8")).map((code) => `${path.relative(root, file).split(path.sep).join("/")}: ${code}`),
     );
     expect(offenders).toEqual([]);
@@ -70,6 +78,8 @@ describe("every way into the sign-up payment step is a full page load", () => {
     expect(inAppMovesToPayment(`router.replace(SIGN_UP_PATHS.payment);`)).toHaveLength(1);
     expect(inAppMovesToPayment(`<Link\n  href={\`\${SIGN_UP_PATHS.payment}?stopped=1\`}\n  className="x">`)).toHaveLength(1);
     expect(inAppMovesToPayment(`redirect("/onboarding/payment?stopped=1");`)).toHaveLength(1);
+    expect(inAppMovesToPayment(`redirect(SIGN_UP_PATHS.payment)\n`)).toHaveLength(1);
+    expect(inAppMovesToPayment(`permanentRedirect(planHref(plan));`)).toHaveLength(1);
     // Fine: plain links and full loads into the payment step, and moves back to the plan step.
     expect(inAppMovesToPayment(`window.location.assign(planHref(plan));`)).toEqual([]);
     expect(inAppMovesToPayment(`<a href={\`\${SIGN_UP_PATHS.payment}?stopped=1\`}>`)).toEqual([]);
@@ -81,7 +91,9 @@ describe("every way into the sign-up payment step is a full page load", () => {
     const planForm = readFileSync(path.join(root, "components/sign-up/SignUpPlanForm.tsx"), "utf8");
     expect(planForm).toContain("window.location.assign(planHref(plan))");
     const done = readFileSync(path.join(root, "app/onboarding/done/page.tsx"), "utf8");
-    expect(done).toMatch(/<a href=\{`\$\{SIGN_UP_PATHS\.payment\}\?stopped=1`\}/);
+    expect(done).toMatch(/<a href=\{SIGN_UP_PATHS\.payment\}/);
+    // Pressing it is not coming back from Stripe unpaid, so it never claims so (?stopped=1 is Stripe's cancel address only).
+    expect(done).not.toMatch(/href=\{[^}]*stopped=1/);
   });
 
   it("the card form loads its page again before anything else when it was reached by an in-app move", () => {

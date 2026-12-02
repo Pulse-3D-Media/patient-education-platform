@@ -1,7 +1,7 @@
 "use client";
 
 import type { BillingInterval } from "@prisma/client";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { Category } from "@/lib/categories";
 import { PULSE_CONTACT_URL } from "@/lib/brand";
 import { freeMonthsOnYearly, freeMonthsWords, type PricingConfig } from "@/lib/pricing";
@@ -36,6 +36,16 @@ export function SignUpPlanForm({
   const [seats, setSeats] = useState(initial.seats);
   const [every, setEvery] = useState<BillingInterval>(initial.interval);
   const [going, setGoing] = useState(false);
+
+  // Continue is a full page load, so the browser's Back can bring this page back exactly as it was left (its
+  // back-forward cache), with Continue still saying "One moment". Put it back when that happens.
+  useEffect(() => {
+    const restored = (event: PageTransitionEvent) => {
+      if (event.persisted) setGoing(false);
+    };
+    window.addEventListener("pageshow", restored);
+    return () => window.removeEventListener("pageshow", restored);
+  }, []);
 
   const clinicMax = config.seats.clinicMax;
   const tooManySeats = seats > clinicMax;

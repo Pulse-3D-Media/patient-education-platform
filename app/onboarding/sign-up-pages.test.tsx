@@ -310,6 +310,19 @@ describe("the payment step", () => {
     expect(html).toMatch(/name="categories" value="KNEE"/);
   });
 
+  it("with the card form: the sentence shows only after really coming back from Stripe's page unpaid (?stopped=1), not on the confirming page's 'Go back to payment'", async () => {
+    vi.stubEnv("NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY", "pk_test_vitestMadeUpNotAKey");
+    signInAs(await makeClinic({ billing: { status: "NONE", plan: "pending" } }), "admin");
+    const back = await drawPayment({ stopped: "1" });
+    expect(back).toContain("data-card-form");
+    expect(back).toContain("The payment was not finished.");
+    // What the confirming page's link opens: the plan on record, the card form, and no claim that a payment stopped.
+    const fromDone = await drawPayment();
+    expect(fromDone).toContain("data-card-form");
+    expect(fromDone).toContain("3 seats · monthly");
+    expect(fromDone).not.toContain("The payment was not finished.");
+  });
+
   it("no plan in the address and none on record: back to the plan step", async () => {
     signInAs(await makeClinic(), "admin");
     expect(await drawPayment()).toBe("redirect:/onboarding/plan");

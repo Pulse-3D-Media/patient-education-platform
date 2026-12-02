@@ -56,7 +56,7 @@ An applied migration is never edited, never deleted from the folder, and never r
 
 ## The database
 
-Fourteen models and nine enums (the tenth, `Category`, became plain text in K2, approved by Evan on 2026-10-24; see "Categories are text" below; `QrCode` was the thirteenth, approved by Evan on 2026-10-08 for Prompt 9; `PersonalVideo` the fourteenth, approved by Evan on 2026-10-15 for the library rows).
+Fourteen models and nine enums (the tenth, `Category`, became plain text in K2, approved by Evan on 2026-10-24; see "Categories are text" below; `QrCode` was the thirteenth, approved by Evan on 2026-10-08 for Prompt 9; `PersonalVideo` the fourteenth, approved by Evan on 2026-10-15 for the library rows; `OfficeSendRequest` the fifteenth, added on 2026-12-02 under Evan's standing word for additive schema changes, for "Ask the office to send it", migration `20261202120000_add_office_send_request`).
 If a task seems to need a fifteenth model, stop and ask. (`Video` and `Clinic` also list `personalVideos PersonalVideo[]`: a back-reference Prisma needs, with no column of its own.)
 
 **Setup progress (`Clinic.setupStep`, `Clinic.setupDone`, migration `20261119180000_add_clinic_setup_progress`, approved by Evan on 2026-11-18).**

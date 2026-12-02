@@ -172,7 +172,11 @@ export async function getShareTerms(clinicId: string): Promise<ShareTerms | null
  * sender; such a link says only which clinic sent it, as every link made
  * before surgeons were recorded does.
  */
-export async function createShare(clinicId: string, videoId: string, options: { now?: Date; sender?: ShareSender; makeCode?: () => string } = {}) {
+export async function createShare(
+  clinicId: string,
+  videoId: string,
+  options: { now?: Date; sender?: ShareSender; makeCode?: () => string; steps?: ShareSteps } = {},
+) {
   const now = options.now ?? new Date();
   const sender = options.sender;
   // The code is random unless a test hands in its own maker, to force a clash.
@@ -192,13 +196,28 @@ export async function createShare(clinicId: string, videoId: string, options: { 
   // it does.
   for (let attempt = 1; ; attempt++) {
     try {
-      return await writeShare(clinicId, videoId, now, sender, makeCode());
+      return await writeShare(clinicId, videoId, now, sender, makeCode(), options.steps);
     } catch (error) {
       if (!isCodeClash(error)) throw error;
       if (attempt >= CODE_ATTEMPTS) throw new Error("Could not find an unused share code. Please try again.");
     }
   }
 }
+
+/**
+ * Extra work done inside the very transaction that writes a link, for a
+ * caller whose own record must change together with it. `before` runs
+ * first, before any of createShare's locks (it may lock its own row, and
+ * throw to stop everything with nothing written); `after` runs once the
+ * link is written. Used by lib/db/office-requests.ts, so the office's "Make
+ * the link" closes the surgeon's request in the same commit as the link.
+ * On a code clash the whole attempt is made again, so both may run twice;
+ * only the last attempt's work is ever committed.
+ */
+export type ShareSteps = {
+  before: (tx: Prisma.TransactionClient) => Promise<void>;
+  after: (tx: Prisma.TransactionClient) => Promise<void>;
+};
 
 /** How many codes createShare() tries before giving up. */
 const CODE_ATTEMPTS = 5;
@@ -209,8 +228,9 @@ function isCodeClash(error: unknown) {
 }
 
 /** One attempt at createShare(): every check and the insert, in one transaction, with the code it was handed. */
-async function writeShare(clinicId: string, videoId: string, now: Date, sender: ShareSender | undefined, code: string) {
+async function writeShare(clinicId: string, videoId: string, now: Date, sender: ShareSender | undefined, code: string, steps?: ShareSteps) {
   return prisma.$transaction(async (tx) => {
+    if (steps) await steps.before(tx);
     const access = await lockClinicAccess(tx, clinicId, now);
     // An unknown clinic id has nothing to grant, so it answers as closed.
     const decision: AccessDecision = access
@@ -238,7 +258,7 @@ async function writeShare(clinicId: string, videoId: string, now: Date, sender: 
 
     // No look-up for the code first: the unique column refuses a taken one,
     // and createShare() tries again with another (see "THE CODE" above).
-    return tx.share.create({
+    const share = await tx.share.create({
       data: {
         code,
         clinicId,
@@ -250,6 +270,8 @@ async function writeShare(clinicId: string, videoId: string, now: Date, sender: 
         senderName,
       },
     });
+    if (steps) await steps.after(tx);
+    return share;
   });
 }
 

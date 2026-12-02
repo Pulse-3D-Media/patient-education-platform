@@ -36,7 +36,7 @@ It also adds **`app/pulse`**, the Pulse 3D master dashboard (see the four surfac
 
 **Decided: self sign-up with card payment.**
 Solo (1 surgeon) and Clinic (2 to 20 surgeons, the limit on the active pricing version) sign themselves up and pay by card; on a version with the seat price shape, more than one seat cannot be paid by card until pricing part 2 (see "Pricing shape").
-Enterprise (11 or more surgeons, or any hospital) is set up by Pulse from `app/pulse`.
+Enterprise (more surgeons than the active pricing version's limit, 21 or more under the defaults, or any hospital) is set up by Pulse from `app/pulse`.
 **Decided by Evan on 2026-09-25: clinics are not asked whether they are a clinic or a hospital.**
 The seat limit is what sends a big practice to Pulse (more seats than the active pricing version's Clinic maximum, 20 by default, is Enterprise, quoted with no amount and refused at checkout), and only Pulse staff can mark a clinic a hospital, on its `/pulse` page.
 The trade-off, accepted: a small hospital with that many surgeons or fewer can pay by card without talking to Pulse first, unless Pulse staff have marked it a hospital.

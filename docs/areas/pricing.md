@@ -8,7 +8,8 @@ A section name in quotes ("Billing state", "Roles") is a heading in one of the f
 Pricing is a **ladder by number of categories, per surgeon seat**: one monthly price per seat for one category, another for two, and so on, whichever categories they are (defaults $59 / $89 / $109 / $125 / $139 for one to five).
 **The seat price shape (decided by Evan and Van on 2026-11-23):** on a version that has an extra-seat price, the ladder price for the number of categories covers the first seat, and each seat after it adds the extra-seat price, one flat amount all the way to the self-serve limit ($20 by default, edited on `/pulse/pricing`).
 Example: 2 categories and 10 seats is $89 + 9 x $20 = $269 a month.
-A seat is a seat: no free owner or admin seat.
+A seat is a seat: every seat on the plan is priced, and none is free for an owner or an admin.
+What the code does today is unchanged: everyone but the account owner holds a seat, and the owner holds one only when a paid seat is free (see "Surgeon seats"); anything further waits for pricing part 2.
 A version saved before that date has no extra-seat price (`PricingConfig.extraSeatCents` absent or null), and charges the ladder price times the seats, exactly as it always did; a clinic's accepted plan on such a version keeps its totals to the cent.
 A year is charged as a set number of months, for the first seat and for each extra seat alike.
 Office staff are never charged.

@@ -16,8 +16,8 @@ import {
 /**
  * The sign-up card form's states, with a fake page, a fake Stripe script, a fake server and fake timers.
  *
- * What these prove: the 20-second limit puts up the problem state and abandons the script; Try again after it adds
- * exactly one fresh script tag; a script that loads without Stripe in it is forgotten so Try again works; a page that
+ * What these prove: the 20-second limit puts up the problem state and leaves the script loading; Try again after it
+ * waits on that same tag (never a second one, which could run Stripe's script twice); a script that loads without Stripe in it is forgotten so Try again works; a page that
  * goes away mid-load draws nothing; and "Pay on Stripe's page" calls the hosted action and goes only to the address
  * it returns when that is Stripe's checkout page or one of ours.
  *
@@ -60,7 +60,6 @@ function setUp(overrides: Partial<DrawDeps> = {}) {
   const deps: DrawDeps = {
     testKey: true,
     loadScript: async () => factory,
-    abandonScript: vi.fn(),
     askServer: async () => ({ clientSecret: "cs_test_made_up_secret" }),
     makeForm: (f, secret, onComplete) => f("pk_test_madeUp").createEmbeddedCheckoutPage({ fetchClientSecret: async () => secret, onComplete }),
     target: () => ({}) as HTMLElement,
@@ -86,7 +85,7 @@ describe("drawing the card form", () => {
     expect(last()).toEqual({ kind: "ready" });
   });
 
-  it("gives up after 20 seconds of loading: the problem state, the script abandoned, a late answer ignored", async () => {
+  it("gives up after 20 seconds of loading: the problem state, and a late answer ignored", async () => {
     let answer!: (value: { clientSecret: string }) => void;
     const { deps, phases, made, last } = setUp({ askServer: () => new Promise((resolve) => (answer = resolve)) });
     drawCardForm(deps);
@@ -94,7 +93,6 @@ describe("drawing the card form", () => {
     expect(phases).toEqual([]);
     await vi.advanceTimersByTimeAsync(1);
     expect(last()).toEqual({ kind: "problem", message: NOT_LOADED });
-    expect(deps.abandonScript).toHaveBeenCalledOnce();
 
     answer({ clientSecret: "cs_test_late" });
     await vi.runAllTimersAsync();
@@ -122,7 +120,7 @@ describe("drawing the card form", () => {
     await vi.runAllTimersAsync();
     expect(made.mounted).toBe(false);
     expect(phases).toEqual([]);
-    expect(deps.abandonScript).not.toHaveBeenCalled();
+    expect(vi.getTimerCount()).toBe(0);
   });
 
   it("a failed script or a server refusal is the problem state, with the server's own sentence where it has one", async () => {
@@ -151,11 +149,18 @@ describe("drawing the card form", () => {
   });
 
   it("never draws with a key that is not a test key", async () => {
-    const { deps, made, last } = setUp({ testKey: false });
+    const { deps, made, phases, last } = setUp({ testKey: false });
     drawCardForm(deps);
-    await vi.runAllTimersAsync();
+    await vi.advanceTimersByTimeAsync(0);
     expect(made.mounted).toBe(false);
     expect(last()).toEqual({ kind: "problem", message: NOT_LOADED });
+    // No time limit left running: it would put the problem state up again 20 seconds later, over whatever the
+    // person has been shown since (the answer to "Pay on Stripe's page", say).
+    expect(vi.getTimerCount()).toBe(0);
+    deps.setPhase({ kind: "changed", message: "Shown since." });
+    await vi.advanceTimersByTimeAsync(CARD_FORM_TIME_LIMIT_MS * 2);
+    expect(last()).toEqual({ kind: "changed", message: "Shown since." });
+    expect(phases).toHaveLength(2);
   });
 });
 
@@ -174,24 +179,29 @@ describe("Stripe's script on the page", () => {
     await expect(first).resolves.toBe(factory);
   });
 
-  it("abandoned at the time limit: its tag is taken away, Try again adds exactly one fresh tag, and the old one finishing late changes nothing", async () => {
+  it("a tag still loading when the time limit gave up is waited on again by Try again, never doubled, and its late load is used", async () => {
     const fake = fakePage();
     const loader = createScriptLoader(fake.page);
-    void loader.load();
-    const stalled = fake.tags[0];
-    loader.abandon();
-    expect(fake.live()).toHaveLength(0);
-
-    const retry = loader.load();
-    expect(fake.tags).toHaveLength(2);
+    // The first try: the tag goes in and stalls; the form's time limit gives up (that try's own business).
+    const stalledTry = drawCardForm(setUp({ loadScript: () => loader.load(), askServer: () => new Promise(() => undefined) }).deps);
+    await vi.advanceTimersByTimeAsync(CARD_FORM_TIME_LIMIT_MS);
+    stalledTry();
     expect(fake.live()).toHaveLength(1);
-    expect(stalled.onload).toBeNull();
-    expect(stalled.onerror).toBeNull();
 
-    const factory: StripeFactory = () => ({ createEmbeddedCheckoutPage: async () => form() });
+    // Try again: the same tag, not a second one.
+    const again = setUp({ loadScript: () => loader.load() });
+    drawCardForm(again.deps);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(fake.tags).toHaveLength(1);
+    expect(again.phases).toEqual([]);
+
+    // The browser finishes fetching the first tag after all: Stripe arrives once, and the second try draws with it.
+    const factory: StripeFactory = () => ({ createEmbeddedCheckoutPage: async () => again.made });
     fake.stripeArrives(factory);
-    fake.tags[1].onload?.();
-    await expect(retry).resolves.toBe(factory);
+    fake.tags[0].onload?.();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(again.last()).toEqual({ kind: "ready" });
+    expect(fake.tags).toHaveLength(1);
   });
 
   it("loaded without Stripe in it: forgotten, so Try again adds the script afresh", async () => {

@@ -39,9 +39,10 @@ export type ScriptTag = { src: string; async: boolean; onload: (() => void) | nu
 /**
  * Adds Stripe's script to the page once and shares it between tries.
  *
- * A try that failed (could not load, or loaded without Stripe in it) or was given up on (the time limit) takes
- * its tag away and is forgotten, so the next try adds exactly one fresh tag. A late answer from an abandoned tag
- * is ignored. Stripe warns when its script is on a page twice; this never leaves two tags for it.
+ * A tag still loading is never replaced: when the time limit gives up, the tag stays and the next try waits on
+ * the same one (with its own fresh time limit), because taking an async tag away does not stop the browser from
+ * fetching and running it, and a second tag could then run Stripe's script twice. Only a real failure (could
+ * not load, or loaded without Stripe in it) takes the tag away, so the next try adds one fresh tag.
  */
 export function createScriptLoader(page: { url: string; stripe(): StripeFactory | undefined; createScript(): ScriptTag; append(tag: ScriptTag): void }) {
   let loading: Promise<StripeFactory> | null = null;
@@ -79,11 +80,6 @@ export function createScriptLoader(page: { url: string; stripe(): StripeFactory 
       });
       return loading;
     },
-    /** The time limit gave up on the script: take its tag away, so Try again adds one fresh tag. */
-    abandon() {
-      if (tag) forget(tag);
-      loading = null;
-    },
   };
 }
 
@@ -92,7 +88,6 @@ export type DrawDeps = {
   /** The key is a TEST publishable key (checked on the server first; this is the browser checking again). */
   testKey: boolean;
   loadScript(): Promise<StripeFactory>;
-  abandonScript(): void;
   /** Ask our server for the payment page (startSignUpCardAction). */
   askServer(): Promise<CheckoutFormState>;
   /** Ask Stripe's script to make the form for that payment page. */
@@ -112,7 +107,8 @@ export type DrawDeps = {
 
 /**
  * One try at drawing the form. Returns the clean-up to run when the page goes or the try is replaced.
- * The time limit puts up the problem state, abandons the script, and makes every later answer count for nothing.
+ * The time limit puts up the problem state and makes every later answer to this try count for nothing. A script
+ * still loading is left to finish: the next try waits on it (createScriptLoader).
  */
 export function drawCardForm(deps: DrawDeps): () => void {
   let cancelled = false;
@@ -121,12 +117,13 @@ export function drawCardForm(deps: DrawDeps): () => void {
   const limit = deps.timers.set(() => {
     if (cancelled) return;
     cancelled = true;
-    deps.abandonScript();
     deps.setPhase({ kind: "problem", message: NOT_LOADED });
   }, deps.timeLimitMs ?? CARD_FORM_TIME_LIMIT_MS);
 
   async function draw() {
     if (!deps.testKey) {
+      // Nothing will be waited on, so the time limit goes now (left running, it would replace what is shown later).
+      deps.timers.clear(limit);
       deps.setPhase({ kind: "problem", message: NOT_LOADED });
       return;
     }

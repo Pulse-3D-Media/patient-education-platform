@@ -147,7 +147,6 @@ export function CardForm({
     return drawCardForm({
       testKey: isTestPublishableKey(publishableKey),
       loadScript: () => script.load(),
-      abandonScript: () => script.abandon(),
       askServer: () => startSignUpCardAction(form),
       makeForm: (factory, clientSecret, onComplete) =>
         factory(publishableKey).createEmbeddedCheckoutPage({ fetchClientSecret: async () => clientSecret, onComplete }),

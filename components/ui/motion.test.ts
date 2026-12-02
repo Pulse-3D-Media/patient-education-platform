@@ -24,7 +24,7 @@ function reduceMotion(reduce: boolean) {
 }
 
 /** Draw a shell on the current address: calls the hook as a render would. */
-function draw(target: HTMLElement) {
+function useDraw(target: HTMLElement) {
   usePageFade({ current: target });
 }
 
@@ -58,43 +58,43 @@ describe("fadeIn", () => {
 describe("usePageFade", () => {
   it("never fades the first page of a visit, and fades a move to another path from 30%", () => {
     const { el, animate } = element();
-    draw(el);
+    useDraw(el);
     expect(animate).not.toHaveBeenCalled();
     path = "/library/knee";
-    draw(el);
+    useDraw(el);
     expect(animate).toHaveBeenCalledTimes(1);
     expect(animate).toHaveBeenCalledWith([{ opacity: PAGE_FADE_FROM }, { opacity: 1 }], { duration: PAGE_FADE_MS, easing: "ease-out" });
   });
 
   it("does not fade when only the part after ? changes, since the path is the same", () => {
     const { el, animate } = element();
-    draw(el);
+    useDraw(el);
     // A filter or a page of a list changes the search part only; usePathname() gives the same path.
-    draw(el);
+    useDraw(el);
     expect(animate).not.toHaveBeenCalled();
   });
 
   it("does not fade the first page when it is drawn twice (strict mode in next dev, or Try again on an error page)", () => {
     const { el, animate } = element();
-    draw(el);
-    draw(el);
+    useDraw(el);
+    useDraw(el);
     expect(animate).not.toHaveBeenCalled();
   });
 
   it("fades a new shell on a new path, as the admin pages draw one for each page", () => {
-    draw(element().el);
+    useDraw(element().el);
     path = "/admin/links";
     const next = element();
-    draw(next.el);
+    useDraw(next.el);
     expect(next.animate).toHaveBeenCalledTimes(1);
   });
 
   it("does not fade under reduced motion, even on a move", () => {
     reduceMotion(true);
     const { el, animate } = element();
-    draw(el);
+    useDraw(el);
     path = "/library/knee";
-    draw(el);
+    useDraw(el);
     expect(animate).not.toHaveBeenCalled();
   });
 });

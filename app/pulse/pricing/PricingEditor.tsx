@@ -69,6 +69,8 @@ type Draft = {
   foundingDiscount: string;
   soloMax: string;
   clinicMax: string;
+  /** Each seat after the first, per month, as dollars text. Blank is the old shape: the ladder price times the seats. */
+  extraSeat: string;
 };
 
 /** What the calculator is asked. */
@@ -88,6 +90,7 @@ function draftFromConfig(config: PricingConfig): Draft {
     foundingDiscount: bpToPercentText(config.foundingDiscountBp),
     soloMax: String(config.seats.soloMax),
     clinicMax: String(config.seats.clinicMax),
+    extraSeat: typeof config.extraSeatCents === "number" ? centsToDollarsText(config.extraSeatCents) : "",
   };
 }
 
@@ -115,6 +118,14 @@ function configFromDraft(draft: Draft): { config: PricingConfig | null; errors: 
   const foundingBp = parsePercentToBp(draft.foundingDiscount);
   if (foundingBp === null) readingErrors.push({ field: "foundingDiscountBp", message: "Enter a percentage, like 10, or 0 for no offer." });
 
+  // Blank means the old shape (no field saved); anything else must read as dollars.
+  let extraSeatCents: number | null = null;
+  if (draft.extraSeat.trim() !== "") {
+    const cents = parseDollarsToCents(draft.extraSeat);
+    if (cents === null) readingErrors.push({ field: "extraSeatCents", message: "Enter a dollar amount, like 20, or leave it blank." });
+    extraSeatCents = cents ?? Number.NaN;
+  }
+
   const candidate = {
     currency: "usd",
     perSeatByCountCents,
@@ -122,6 +133,7 @@ function configFromDraft(draft: Draft): { config: PricingConfig | null; errors: 
     yearlyMonths: wholeNumberOrNaN(draft.yearlyMonths),
     foundingDiscountBp: foundingBp ?? Number.NaN,
     seats: { soloMax: wholeNumberOrNaN(draft.soloMax), clinicMax: wholeNumberOrNaN(draft.clinicMax) },
+    extraSeatCents,
   };
 
   const checked = validatePricingConfig(candidate);
@@ -195,7 +207,9 @@ export function PricingEditor({
   const errors = [...parsed.errors, ...serverErrors.filter((server) => !parsed.errors.some((own) => own.field === server.field))];
   const errorFor = (field: string) => errors.find((error) => error.field === field)?.message;
 
-  const seats = /^\d+$/.test(calc.seats.trim()) ? Number(calc.seats.trim()) : Number.NaN;
+  // A hospital is always priced by agreement, so its seat count is not asked (the box is greyed out) and one seat is quoted.
+  const hospital = calc.practiceType === "hospital";
+  const seats = hospital ? 1 : /^\d+$/.test(calc.seats.trim()) ? Number(calc.seats.trim()) : Number.NaN;
   const result = parsed.config
     ? quote(parsed.config, { seats, categories: calc.categories, interval: calc.interval, founding: calc.founding, practiceType: calc.practiceType, sellable, labels: names, library })
     : null;
@@ -374,6 +388,24 @@ export function PricingEditor({
                 </p>
                 <FieldNote message={errorFor("foundingDiscountBp")} />
               </div>
+              <div>
+                <label htmlFor="extraSeatCents" className={LABEL}>
+                  Each extra seat, per month
+                </label>
+                <div className="relative w-36">
+                  <span className="pointer-events-none absolute inset-y-0 left-3 flex items-center text-[#667085]">$</span>
+                  <input
+                    id="extraSeatCents"
+                    inputMode="decimal"
+                    value={draft.extraSeat}
+                    onChange={(event) => edit((d) => ({ ...d, extraSeat: event.target.value }))}
+                    aria-invalid={Boolean(errorFor("extraSeatCents"))}
+                    className={`${INPUT} pl-7 text-right`}
+                  />
+                </div>
+                <p className="mt-1 text-xs text-[#667085]">The ladder price covers the first seat. Blank: the ladder price times the seats.</p>
+                <FieldNote message={errorFor("extraSeatCents")} />
+              </div>
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label htmlFor="seats.soloMax" className={LABEL}>
@@ -474,8 +506,9 @@ export function PricingEditor({
                 id="calcSeats"
                 inputMode="numeric"
                 value={calc.seats}
+                disabled={hospital}
                 onChange={(event) => setCalc((c) => ({ ...c, seats: event.target.value }))}
-                className={`${INPUT} w-28`}
+                className={`${INPUT} w-28 disabled:cursor-not-allowed disabled:opacity-40`}
               />
             </div>
             <div>
@@ -749,10 +782,27 @@ function QuoteView({ quote: q, names }: { names: Partial<Record<Category, string
                 <span>Founding offer: {formatBp(q.amounts.foundingDiscountBp)} off</span>
               </li>
             )}
-            <li className="flex justify-between gap-3 border-t border-white/10 pt-1 font-medium">
-              <span>Per seat, per {per}</span>
-              <span>{formatCents(q.amounts.perSeatCents)}</span>
-            </li>
+            {q.amounts.extraSeatCents === null ? (
+              <li className="flex justify-between gap-3 border-t border-white/10 pt-1 font-medium">
+                <span>Per seat, per {per}</span>
+                <span>{formatCents(q.amounts.perSeatCents)}</span>
+              </li>
+            ) : (
+              <>
+                <li className="flex justify-between gap-3 border-t border-white/10 pt-1 font-medium">
+                  <span>First seat, per {per}</span>
+                  <span>{formatCents(q.amounts.perSeatCents)}</span>
+                </li>
+                {q.amounts.seats > 1 && (
+                <li className="flex justify-between gap-3 font-medium">
+                  <span>
+                    {q.amounts.seats - 1} extra {q.amounts.seats - 1 === 1 ? "seat" : "seats"} at {formatCents(q.amounts.extraSeatCents)}
+                  </span>
+                  <span>{formatCents(q.amounts.extraSeatCents * (q.amounts.seats - 1))}</span>
+                </li>
+                )}
+              </>
+            )}
             <li className="flex justify-between gap-3 text-lg font-semibold">
               <span>
                 {q.amounts.seats} {q.amounts.seats === 1 ? "seat" : "seats"}, per {per}

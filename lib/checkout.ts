@@ -13,7 +13,7 @@ import { reconcileAndTellPulse } from "./billing-gone-alert";
 import { labelsOf } from "./categories";
 import { getCategoryList, libraryForQuote, listSellableCategories } from "./db/category-config";
 import { getActivePricing } from "./db/pricing";
-import { categoryLabel, formatCents, quote } from "./pricing";
+import { SEAT_PRICE_NOT_YET_PAYABLE, categoryLabel, chargeableAsOnePrice, formatCents, quote } from "./pricing";
 import { PULSE_CONTACT_WORDS } from "./brand";
 import type { CheckoutFlow, CheckoutGateway, CheckoutSessionInfo, FetchSubscription } from "./stripe";
 import { STRIPE_CHECKOUT_PREFIX } from "./stripe-pages";
@@ -161,6 +161,10 @@ export async function startCheckout(args: {
       message: `More than ${pricing.config.seats.clinicMax} surgeon seats is set up by Pulse 3D by agreement, so there is no card payment for it here. ${PULSE_CONTACT_WORDS}`,
     };
   }
+
+  // Stripe charges one price times a quantity of seats. A seat price shape version with more than one seat needs two
+  // lines (pricing part 2, not built yet), so it is refused here rather than charged a different amount than shown.
+  if (!chargeableAsOnePrice(amounts)) return { kind: "refused", message: SEAT_PRICE_NOT_YET_PAYABLE };
 
   // 3. Is that the total the admin was looking at?
   if (selection.seenVersionId !== version.id || selection.seenTotalCents !== amounts.totalCents) {

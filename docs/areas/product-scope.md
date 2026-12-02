@@ -35,10 +35,10 @@ Phase 2 is the clinic dashboard: logins, clinics, doctors, permissions, real vid
 It also adds **`app/pulse`**, the Pulse 3D master dashboard (see the four surfaces above).
 
 **Decided: self sign-up with card payment.**
-Solo (1 surgeon) and Clinic (2 to 10 surgeons) sign themselves up and pay by card.
+Solo (1 surgeon) and Clinic (2 to 20 surgeons, the limit on the active pricing version) sign themselves up and pay by card; on a version with the seat price shape, more than one seat cannot be paid by card until pricing part 2 (see "Pricing shape").
 Enterprise (11 or more surgeons, or any hospital) is set up by Pulse from `app/pulse`.
 **Decided by Evan on 2026-09-25: clinics are not asked whether they are a clinic or a hospital.**
-The seat limit is what sends a big practice to Pulse (more seats than the active pricing version's Clinic maximum, 10 by default, is Enterprise, quoted with no amount and refused at checkout), and only Pulse staff can mark a clinic a hospital, on its `/pulse` page.
+The seat limit is what sends a big practice to Pulse (more seats than the active pricing version's Clinic maximum, 20 by default, is Enterprise, quoted with no amount and refused at checkout), and only Pulse staff can mark a clinic a hospital, on its `/pulse` page.
 The trade-off, accepted: a small hospital with that many surgeons or fewer can pay by card without talking to Pulse first, unless Pulse staff have marked it a hospital.
 The payment state underneath it and the checkout itself are built, in Stripe test mode (see "Billing state" and "Self-serve checkout").
 Prices, founding terms, tax, refund and cancellation terms and the customer-facing wording about recurring charges are **not approved yet**; Evan and Van approve them before live payments, and nothing in the code should be read as having decided them.

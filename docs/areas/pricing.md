@@ -6,7 +6,11 @@ A section name in quotes ("Billing state", "Roles") is a heading in one of the f
 ## Pricing shape
 
 Pricing is a **ladder by number of categories, per surgeon seat**: one monthly price per seat for one category, another for two, and so on, whichever categories they are (defaults $59 / $89 / $109 / $125 / $139 for one to five).
-A clinic is charged the ladder price for the number of categories it takes, times its surgeon seats; a year is charged as a set number of months.
+**The seat price shape (decided by Evan and Van on 2026-11-23):** on a version that has an extra-seat price, the ladder price for the number of categories covers the first seat, and each seat after it adds the extra-seat price, one flat amount all the way to the self-serve limit ($20 by default, edited on `/pulse/pricing`).
+Example: 2 categories and 10 seats is $89 + 9 x $20 = $269 a month.
+A seat is a seat: no free owner or admin seat.
+A version saved before that date has no extra-seat price (`PricingConfig.extraSeatCents` absent or null), and charges the ladder price times the seats, exactly as it always did; a clinic's accepted plan on such a version keeps its totals to the cent.
+A year is charged as a set number of months, for the first seat and for each extra seat alike.
 Office staff are never charged.
 **Decided by Evan on 2026-09-11 (the record is at the top of `lib/pricing.test.ts`): the rounded ladder is the product, to the cent.**
 There are no per-category prices: a count-based price makes the identity of the categories irrelevant, and a price of a category's own would be a second pricing mode to decide on before it is built.
@@ -15,7 +19,11 @@ The numbers are placeholders to edit on `/pulse/pricing`; the model is settled.
 
 - **The engine is `lib/pricing.ts`**, pure and safe for the browser.
   `quote(config, input)` returns exact whole cents.
-  The one rounding is the per-seat amount for the interval, after the founding offer if there is one, and the total is that times the seats; Stripe will be given that per-seat amount as the unit price.
+  The one rounding is the per-seat amount for the interval, after the founding offer if there is one, and the total is that times the seats; Stripe is given that per-seat amount as the unit price.
+  On the seat price shape the extra-seat amount for the interval is rounded once the same way (`QuoteAmounts.extraSeatCents`, null on an old version), and the total is the first seat plus that for each seat after it.
+  **Until pricing part 2, Stripe charges only one price times a quantity.**
+  `chargeableAsOnePrice()` says whether a quote can be charged that way, and checkout (`lib/checkout.ts`) and every plan change, setup's "Add a seat?" included (`lib/plan-changes.ts`), refuse a quote it says no to with a plain sentence (`SEAT_PRICE_NOT_YET_PAYABLE`), so a seat price shape version with more than one seat is shown at its new sum on every screen but cannot be paid by card yet; one seat, and every old version, are charged as before.
+  The database refuses a plan whose total is not its per-seat amount times its seats as well (`lib/db/billing.ts`), so nothing can be charged a different amount than shown.
   The monthly equivalent of a yearly price is for display only and is never charged.
   A yearly plan costs exactly `yearlyMonths` monthly payments (the rung times the months; no founding offer is ever applied to a clinic), so "N months free" is always a whole number: `freeMonthsOnYearly()` works it out from the monthly and yearly totals of the same plan and says nothing unless it is a whole number of months above zero (nothing at `yearlyMonths` 12).
   The sign-up plan step shows it beside Yearly, and in "Your plan" when Yearly is chosen (Evan, 2026-11-19, "promote yearly as two months free"); Billing's own picker keeps its existing line, "A year for the price of N months."
@@ -34,8 +42,10 @@ The numbers are placeholders to edit on `/pulse/pricing`; the model is settled.
   **A count past the end of the ladder** (more categories than the six prices, which only happens with the full-library threshold turned off) is charged the top price (decided that day).
   Without a library, the engine is exactly what it was: the six starting categories.
   Stripe descriptions still use the starting names (see "A category's name").
-- **Solo, Clinic and Enterprise** come from the seat limits on the config (defaults 1 and 10) and the practice type the quote is asked with.
+- **Solo, Clinic and Enterprise** come from the seat limits on the config (defaults 1 and 20; 20 since 2026-11-23, when it was 10) and the practice type the quote is asked with.
+  The limits are part of each saved version, not of the settings row: a version saved earlier keeps its own limit (10) until a new version is saved and made active.
   A hospital is always Enterprise, with no self-serve amount; it is never guessed from a name, and it is never asked: only Pulse staff mark one.
+  On the `/pulse/pricing` calculator, choosing Hospital greys out the seat count.
 - **The founding offer is 0 by default, and checkout never applies one.**
   A number modelled on the calculator is not an offer to a customer.
   A real one needs a written rule for who qualifies and for how long.

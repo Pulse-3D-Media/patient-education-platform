@@ -7,10 +7,11 @@ import { listSellableCategories } from "./db/category-config";
 import { prisma } from "./db/client";
 import { setClinicManagedByPulse, setClinicPracticeType, setClinicStatusByStaff } from "./db/clinics";
 import { createPricingVersion, getActivePricing, type CurrentPricing } from "./db/pricing";
+import { OLD_SHAPE_PRICING } from "./pricing.fixtures";
 import { reserveSeat } from "./db/seats";
 import type { ChangeRequest, ChangeSeen } from "./plan-change";
 import { cancelWaitingChange, confirmAddSeat, confirmPlanChange, findInvoiceToPay, openBillingPortal, reviewAddSeat, reviewPlanChange, type ConfirmResult, type PlanChangeDeps } from "./plan-changes";
-import { DEFAULT_PRICING_CONFIG, quote, type PricingConfig } from "./pricing";
+import { DEFAULT_PRICING_CONFIG, SEAT_PRICE_NOT_YET_PAYABLE, quote, type PricingConfig } from "./pricing";
 import { clinicIsOpen } from "./clinic-status";
 import { fakePlanStripe, type FakePlanStripe } from "./testing/fake-stripe-plans";
 
@@ -50,7 +51,7 @@ const PERIOD_START = new Date("2026-10-01T12:00:00.000Z");
 const PERIOD_END = new Date("2026-10-31T12:00:00.000Z");
 
 /** Version B costs more than A: $64 for one category instead of $59. */
-const CONFIG_B: PricingConfig = { ...DEFAULT_PRICING_CONFIG, perSeatByCountCents: [6400, 9400, 11400, 13000, 14400, 14400] };
+const CONFIG_B: PricingConfig = { ...OLD_SHAPE_PRICING, perSeatByCountCents: [6400, 9400, 11400, 13000, 14400, 14400] };
 
 const createdClinicIds: string[] = [];
 const createdVersionIds: string[] = [];
@@ -70,7 +71,7 @@ type Fixture = { clinicId: string; customerId: string; subscriptionId: string; p
 /** A clinic with a paid subscription on version A's prices, as a confirmed first checkout leaves it. */
 async function makePayingClinic(label: string, plan: { categories: Category[]; seats: number; interval?: "MONTH" | "YEAR" }, fake: FakePlanStripe = fakePlanStripe(tag)): Promise<Fixture> {
   const interval = plan.interval ?? "MONTH";
-  const quoted = quote(DEFAULT_PRICING_CONFIG, { seats: plan.seats, categories: plan.categories, interval: interval === "YEAR" ? "year" : "month", founding: false, practiceType: "clinic", sellable: ALL });
+  const quoted = quote(OLD_SHAPE_PRICING, { seats: plan.seats, categories: plan.categories, interval: interval === "YEAR" ? "year" : "month", founding: false, practiceType: "clinic", sellable: ALL });
   if (!quoted.ok || !quoted.quote.amounts) throw new Error("The fixture plan cannot be quoted.");
   const { perSeatCents, totalCents } = quoted.quote.amounts;
   const entitled = quoted.quote.entitledCategories;
@@ -118,13 +119,13 @@ const sorted = (categories: Category[]) => [...categories].sort();
 
 beforeAll(async () => {
   const staff = { userId: "user_vitest", name: "Vitest" };
-  versionA = (await createPricingVersion(DEFAULT_PRICING_CONFIG, "Vitest plan change fixtures A. Never active.", staff)).id;
+  versionA = (await createPricingVersion(OLD_SHAPE_PRICING, "Vitest plan change fixtures A. Never active.", staff)).id;
   versionB = (await createPricingVersion(CONFIG_B, "Vitest plan change fixtures B. Never active.", staff)).id;
   createdVersionIds.push(versionA, versionB);
 });
 
 beforeEach(() => {
-  activeIs(versionA, DEFAULT_PRICING_CONFIG);
+  activeIs(versionA, OLD_SHAPE_PRICING);
   vi.mocked(listSellableCategories).mockResolvedValue(ALL);
 });
 
@@ -169,6 +170,16 @@ describe("an upgrade starts now, once it is paid for", () => {
     expect(log).toHaveLength(1);
     expect(log[0]).toContain("The plan change took effect.");
     expect(log[0]).toContain("The plan is now 1 category, 4 seats.");
+  });
+
+  it("the seat price shape: moving to a current version priced that way with more than one seat is refused, and nothing changes", async () => {
+    const f = await makePayingClinic("seat price move", { categories: ["KNEE"], seats: 2 });
+    activeIs(versionB, DEFAULT_PRICING_CONFIG);
+    // $59 + 2 x $20 = $99 a month for three seats: shown on the page, but not something Stripe's one price times a quantity can charge yet.
+    const review = await reviewPlanChange({ clinicId: f.clinicId, request: ask(["KNEE"], 3, "MONTH", 9900, { move: true, version: versionB }), deps: depsFor(f.fake) });
+    expect(review).toEqual({ kind: "refused", message: SEAT_PRICE_NOT_YET_PAYABLE });
+    expect(await plansOf(f.clinicId)).toHaveLength(1);
+    expect(f.fake.onStripe(f.subscriptionId)).toMatchObject({ quantity: 2, planId: f.planId });
   });
 
   it("one more category: the library opens it as soon as the payment is confirmed, and not before", async () => {

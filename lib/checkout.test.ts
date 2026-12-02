@@ -10,7 +10,8 @@ import { prisma } from "./db/client";
 import { setClinicManagedByPulse, setClinicStatusByStaff } from "./db/clinics";
 import { listSellableCategories } from "./db/category-config";
 import { createPricingVersion, getActivePricing, type CurrentPricing } from "./db/pricing";
-import { DEFAULT_PRICING_CONFIG, type PricingConfig } from "./pricing";
+import { OLD_SHAPE_PRICING } from "./pricing.fixtures";
+import { DEFAULT_PRICING_CONFIG, SEAT_PRICE_NOT_YET_PAYABLE, type PricingConfig } from "./pricing";
 import { checkoutIdempotencyKey, checkoutSessionParams, type CheckoutGateway, type CheckoutSessionArgs, type CheckoutSessionInfo } from "./stripe";
 
 /**
@@ -46,7 +47,7 @@ let versionA = "";
 let versionB = "";
 
 /** Version B costs more than A: $64 for one category instead of $59. */
-const CONFIG_B: PricingConfig = { ...DEFAULT_PRICING_CONFIG, perSeatByCountCents: [6400, 9400, 11400, 13000, 14400, 14400] };
+const CONFIG_B: PricingConfig = { ...OLD_SHAPE_PRICING, perSeatByCountCents: [6400, 9400, 11400, 13000, 14400, 14400] };
 
 function activeIs(versionId: string, config: PricingConfig) {
   const pricing: CurrentPricing = {
@@ -171,13 +172,13 @@ const clinicOf = (clinicId: string) => prisma.clinic.findUniqueOrThrow({ where: 
 
 beforeAll(async () => {
   const staff = { userId: "user_vitest", name: "Vitest" };
-  versionA = (await createPricingVersion(DEFAULT_PRICING_CONFIG, "Vitest checkout fixtures A. Never active.", staff)).id;
+  versionA = (await createPricingVersion(OLD_SHAPE_PRICING, "Vitest checkout fixtures A. Never active.", staff)).id;
   versionB = (await createPricingVersion(CONFIG_B, "Vitest checkout fixtures B. Never active.", staff)).id;
   createdVersionIds.push(versionA, versionB);
 });
 
 beforeEach(() => {
-  activeIs(versionA, DEFAULT_PRICING_CONFIG);
+  activeIs(versionA, OLD_SHAPE_PRICING);
   vi.mocked(listSellableCategories).mockResolvedValue(ALL);
 });
 
@@ -244,7 +245,7 @@ describe("startCheckout: the amounts", () => {
   it("no founding discount is ever applied, even when the active version carries one: nobody has approved who gets it", async () => {
     const fake = fakeStripe();
     const clinicId = await makeClinic("founding");
-    activeIs(versionA, { ...DEFAULT_PRICING_CONFIG, foundingDiscountBp: 3000 });
+    activeIs(versionA, { ...OLD_SHAPE_PRICING, foundingDiscountBp: 3000 });
 
     const result = await startCheckout({ clinicId, selection: pick(["KNEE"], 1, "MONTH", 5900), actor, origin: ORIGIN, deps: depsFor(fake) });
 
@@ -284,6 +285,20 @@ describe("startCheckout: who may, and what is refused", () => {
     expect(await plansOf(clinicId)).toHaveLength(0);
     return result;
   }
+
+  it("the seat price shape: more than one seat is refused before Stripe is called (part 2 builds the two-line charge), one seat checks out as before", async () => {
+    // $59 for the first seat and $20 for each of the other two is $99, which Stripe's one price times a quantity cannot charge.
+    activeIs(versionA, DEFAULT_PRICING_CONFIG);
+    expect(await refused(await makeClinic("seat price, three seats"), pick(["KNEE"], 3, "MONTH", 9900))).toEqual({ kind: "refused", message: SEAT_PRICE_NOT_YET_PAYABLE });
+
+    const fake = fakeStripe();
+    const clinicId = await makeClinic("seat price, one seat");
+    const result = await startCheckout({ clinicId, selection: knee(), actor, origin: ORIGIN, deps: depsFor(fake) });
+    expect(result.kind).toBe("redirect");
+    expect(checkoutSessionParams(fake.sessions[0].args).line_items).toEqual([
+      { quantity: 1, price_data: { currency: "usd", product: "p3d_patient_education_library", unit_amount: 5900, recurring: { interval: "month", interval_count: 1 } } },
+    ]);
+  });
 
   it("a hospital is refused, whatever seats it asks for", async () => {
     expect(await refused(await makeClinic("hospital", { practiceType: "HOSPITAL" }))).toMatchObject({ kind: "refused", message: expect.stringContaining("Hospitals") });
@@ -334,7 +349,7 @@ describe("startCheckout: who may, and what is refused", () => {
   });
 
   it("the built-in default prices are an estimate and are refused: checkout needs a saved, active version", async () => {
-    vi.mocked(getActivePricing).mockResolvedValue({ source: { kind: "estimate" }, config: DEFAULT_PRICING_CONFIG });
+    vi.mocked(getActivePricing).mockResolvedValue({ source: { kind: "estimate" }, config: OLD_SHAPE_PRICING });
     expect(await refused(await makeClinic("estimate"))).toMatchObject({ kind: "refused", message: expect.stringContaining("not open yet") });
   });
 

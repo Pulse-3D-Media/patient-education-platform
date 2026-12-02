@@ -1,6 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
-import { DEFAULT_PRICING_CONFIG, quote, type QuoteAmounts } from "@/lib/pricing";
+import { DEFAULT_PRICING_CONFIG, quote, type PricingConfig, type QuoteAmounts } from "@/lib/pricing";
+import { OLD_SHAPE_PRICING } from "@/lib/pricing.fixtures";
 import type { CategoryOption } from "./checkout-view";
 import { CategoryChoices, RunningTotal } from "./PlanFields";
 
@@ -16,9 +17,12 @@ import { CategoryChoices, RunningTotal } from "./PlanFields";
  * the database, is in checkout-pages.test.tsx.
  */
 
-/** Two categories at the default prices, three seats, monthly: $89 a seat, $267 in all. */
-function amounts(): QuoteAmounts {
-  const result = quote(DEFAULT_PRICING_CONFIG, {
+/** The default ladder saved the old way (no extra-seat price): every seat at the ladder price. */
+const OLD_SHAPE = OLD_SHAPE_PRICING;
+
+/** Two categories, three seats, monthly. Old shape: $89 a seat, $267 in all. Seat price shape: $89 + 2 x $20 = $129. */
+function amounts(config: PricingConfig = OLD_SHAPE): QuoteAmounts {
+  const result = quote(config, {
     seats: 3,
     categories: ["KNEE", "HIP"],
     interval: "month",
@@ -34,6 +38,12 @@ const bar = (props: Partial<Parameters<typeof RunningTotal>[0]> = {}) =>
   renderToStaticMarkup(<RunningTotal heading="Total" amounts={amounts()} tooManySeats={false} clinicMax={10} {...props} />);
 
 describe("RunningTotal", () => {
+  it("on the seat price shape, gives the first seat and each extra seat apart, and the total they make", () => {
+    const html = bar({ amounts: amounts(DEFAULT_PRICING_CONFIG) });
+    expect(html).toContain("$129.00");
+    expect(html).toContain("$89.00 for the first seat and $20.00 for each extra seat, per month, for 3 seats.");
+  });
+
   it("is pinned to the bottom of the screen, says Total, the total and the price per seat, and never estimate", () => {
     const html = bar();
     expect(html).toMatch(/data-running-total=""[^>]*class="sticky bottom-0/);

@@ -8,7 +8,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 import { prisma } from "@/lib/db/client";
 import { getCategoryAvailability } from "@/lib/db/category-config";
 import { createPricingVersion, getActivePricing } from "@/lib/db/pricing";
-import { DEFAULT_PRICING_CONFIG } from "@/lib/pricing";
+import { OLD_SHAPE_PRICING } from "@/lib/pricing.fixtures";
 import { checkoutIsOpen, readBillingRecord } from "@/lib/stripe";
 import BillingPage from "./page";
 import ReturnPage from "./return/page";
@@ -156,7 +156,7 @@ function showsAnAmount(html: string) {
 }
 
 beforeAll(async () => {
-  versionId = (await createPricingVersion(DEFAULT_PRICING_CONFIG, "Vitest checkout page fixtures. Never active.", { userId: "user_vitest", name: "Vitest" })).id;
+  versionId = (await createPricingVersion(OLD_SHAPE_PRICING, "Vitest checkout page fixtures. Never active.", { userId: "user_vitest", name: "Vitest" })).id;
 });
 
 beforeEach(() => {
@@ -170,7 +170,7 @@ beforeEach(() => {
   });
   vi.mocked(getActivePricing).mockResolvedValue({
     source: { kind: "version", pinned: false, version: { id: versionId, version: 7, note: "", createdAt: new Date(), createdBy: "", createdByName: "", active: true } },
-    config: { ...DEFAULT_PRICING_CONFIG, foundingDiscountBp: 2500 },
+    config: { ...OLD_SHAPE_PRICING, foundingDiscountBp: 2500 },
   });
   vi.mocked(getCategoryAvailability).mockResolvedValue({ SPINE: "sellable", COMPLEX_SPINE: "coming-soon", KNEE: "sellable", SHOULDER: "sellable", HIP: "sellable", FOOT_ANKLE: "not-for-sale" });
 });
@@ -281,7 +281,7 @@ describe("/admin/billing: who is offered the plan picker", () => {
     expect(shut).toContain(">Schedule a call with Pulse 3D</a>");
 
     vi.mocked(checkoutIsOpen).mockReturnValue(true);
-    vi.mocked(getActivePricing).mockResolvedValue({ source: { kind: "estimate" }, config: DEFAULT_PRICING_CONFIG });
+    vi.mocked(getActivePricing).mockResolvedValue({ source: { kind: "estimate" }, config: OLD_SHAPE_PRICING });
     const noPrices = await renderBilling();
     expect(noPrices).toContain("not open yet");
     expect(noPrices).toContain(">Schedule a call with Pulse 3D</a>");
@@ -591,7 +591,7 @@ describe("/admin/billing: a clinic that is paying, whose billing any office admi
 
     vi.mocked(getActivePricing).mockResolvedValue({
       source: { kind: "version", pinned: false, version: { id: "cmversionnewer00000000001", version: 8, note: "", createdAt: new Date(), createdBy: "", createdByName: "", active: true } },
-      config: { ...DEFAULT_PRICING_CONFIG, perSeatByCountCents: [6400, 9400, 11400, 13000, 14400, 14400] },
+      config: { ...OLD_SHAPE_PRICING, perSeatByCountCents: [6400, 9400, 11400, 13000, 14400, 14400] },
     });
     const html = await renderBilling({ change: "1" });
     expect(html).toContain("Move to current pricing");

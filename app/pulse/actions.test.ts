@@ -1132,6 +1132,22 @@ describe("savePricingVersionAction and activatePricingVersionAction", () => {
     expect(await prisma.pricingVersion.count()).toBe(before);
   });
 
+  it("refuses an extra-seat price that is negative or not a finite whole number of cents, and saves a good one as stored", async () => {
+    signInAs("user_staff", { pulseStaff: true });
+    const before = await prisma.pricingVersion.count();
+    for (const extraSeatCents of [-100, Number.POSITIVE_INFINITY, Number.NaN, 19.5]) {
+      const bad = await savePricingVersionAction({ config: { ...DEFAULT_PRICING_CONFIG, extraSeatCents }, note: "Bad extra seat" });
+      expect("fieldErrors" in bad ? bad.fieldErrors?.map((e) => e.field) : []).toEqual(["extraSeatCents"]);
+    }
+    expect(await prisma.pricingVersion.count()).toBe(before);
+
+    const saved = await savePricingVersionAction({ config: { ...DEFAULT_PRICING_CONFIG, extraSeatCents: 2500 }, note: "Extra seat to $25" });
+    expect(saved).toMatchObject({ ok: expect.any(String) });
+    const row = await prisma.pricingVersion.findFirstOrThrow({ where: { note: "Extra seat to $25" }, orderBy: { version: "desc" } });
+    createdVersionIds.push(row.id);
+    expect((row.config as { extraSeatCents?: number }).extraSeatCents).toBe(2500);
+  });
+
   it("saves a version under the staff member's id and name, then makes it active on request", async () => {
     signInAs("user_staff", { pulseStaff: true });
 

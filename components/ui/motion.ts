@@ -20,6 +20,8 @@ import { usePathname } from "next/navigation";
 export const PAGE_FADE_MS = 180;
 /** How long a panel takes to fade in when it opens, in milliseconds. */
 export const PANEL_FADE_MS = 150;
+/** Where a page's fade starts: 30% visible, never invisible. */
+export const PAGE_FADE_FROM = 0.3;
 
 /** True when the device asks for less motion, or cannot animate at all. */
 function stayStill(element: HTMLElement): boolean {
@@ -28,21 +30,29 @@ function stayStill(element: HTMLElement): boolean {
 }
 
 /**
- * Fade an element in from mostly visible (30%) to fully visible.
- * It never starts from invisible, so the content can be read from the first frame.
+ * Fade an element in, from the opacity `from` to fully visible.
+ * A page starts at 30% (PAGE_FADE_FROM), so it can be read from the first frame;
+ * a panel that has just opened starts from nothing (0), with the keyboard already inside it.
  * The fade leaves nothing behind on the element when it ends.
  */
-export function fadeIn(element: HTMLElement | null, ms: number, from = 0.3): void {
+export function fadeIn(element: HTMLElement | null, ms: number, from: number): void {
   if (!element || stayStill(element)) return;
   element.animate([{ opacity: from }, { opacity: 1 }], { duration: ms, easing: "ease-out" });
 }
 
 /**
- * Whether this browser tab has already shown one staff page.
+ * The path of the last staff page this browser tab showed, or null before the first.
  * The very first page of a visit (a full load) is drawn at once, with no fade, so the first frame is never touched;
- * only the moves after it fade. Kept outside the component because the admin pages draw a new shell for each page.
+ * only a move to a different path fades. Kept outside the component because the admin pages draw a new shell for each page.
+ * Comparing paths, not just "shown one yet", also means a shell drawn twice on the same address never fades:
+ * React's strict mode runs the effect twice in `next dev`, and an error page's Try again redraws the frame in place.
  */
-let shownOnePage = false;
+let lastPath: string | null = null;
+
+/** For tests only: forget the last page, as a fresh browser tab would. */
+export function forgetLastPageForTests(): void {
+  lastPath = null;
+}
 
 /**
  * Fade the page area in each time the address changes inside the app.
@@ -53,7 +63,7 @@ export function usePageFade(page: RefObject<HTMLElement | null>): void {
   const pathname = usePathname();
   // A layout effect runs before the browser paints, so the fade starts on the same frame as the new page.
   useLayoutEffect(() => {
-    if (shownOnePage) fadeIn(page.current, PAGE_FADE_MS);
-    shownOnePage = true;
+    if (lastPath !== null && lastPath !== pathname) fadeIn(page.current, PAGE_FADE_MS, PAGE_FADE_FROM);
+    lastPath = pathname;
   }, [page, pathname]);
 }

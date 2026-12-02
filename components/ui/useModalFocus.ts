@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, type RefObject } from "react";
+import { fadeIn, PANEL_FADE_MS } from "./motion";
 
 /** Keep an expanded player usable with a keyboard, zoom and mobile browser bars.
  * Inert siblings also keep a screen reader out of the page behind the dialog.
@@ -45,6 +46,8 @@ export function useModalFocus(ref: RefObject<HTMLElement | null>, open: boolean)
       if (event.target instanceof Node && !panel.contains(event.target)) focusFirst();
     };
     focusFirst();
+    // The panel fades in briefly as it opens; the keyboard is already inside it (components/ui/motion.ts). Closing is instant.
+    fadeIn(panel, PANEL_FADE_MS, 0);
     document.addEventListener("focusin", keepInside);
     return () => {
       document.removeEventListener("focusin", keepInside);

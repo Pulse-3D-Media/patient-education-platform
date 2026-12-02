@@ -159,3 +159,28 @@ Until 2026-11-18 a save of Dark wrote nothing (dark was the default then), so a 
 Neither styling nor mocked tests prove usable narration captions, real-device playback or the two-second first-frame target.
 See docs/branding-verification.md for actual checks and remaining sign-in, physical-device and caption acceptance.
 No claim of readiness is made until those checks are recorded.
+
+## Motion
+
+Agreed by Evan on 2026-11-20 as the last design pass, built on 2026-12-02.
+The approved mock-ups show no page transitions, so the staff screens use a restrained default; the landing page's own motion (`components/landing/WaysMotion.tsx`) was built with the landing page and is unchanged.
+
+What moves:
+
+- **The page area after a move inside the app.**
+  `usePageFade()` in `components/ui/motion.ts` is called by `AppShell` (the library and the admin pages), `ConsoleShell` (`/pulse`) and `StepTypingWatch` (the four setup steps, where it fades the step's `<main>`).
+  When the address's path changes, the page area fades from 30% to full over 180 ms; the rail and top bar are outside it and stay still.
+  A change of the part after "?" alone (a filter, a page of a list, the tour) does not fade.
+- **The library's Send and Show QR panels** fade in from nothing over 150 ms as they open (`useModalFocus()`); the keyboard is already inside the panel when the fade starts, and closing is instant.
+- **The side rail** opening over the page, as before: its width over 150 ms, never moving the page.
+
+The rules it keeps:
+
+- **The first page of a visit is never faded.** A full load draws at once; only the moves after it fade, so the library's first frame is untouched.
+- **Nothing waits for it.** The new page is in place, readable and clickable on the first frame of the fade, its data was already fetched, and a fade never starts, pauses or covers a video. Play works during the fade.
+- **Nothing fades out**, so focus is never left on something going away, and what a screen reader announces is unchanged.
+- **Opacity only, never a slide.** A moving box would carry the page's fixed panels with it for a moment.
+- **"Reduce motion" turns it all off** (`prefers-reduced-motion: reduce`), and a browser without `element.animate` changes at once.
+- **It adds nothing to the patient's phone.** It is the browser's Web Animations API called from staff-only client code: no stylesheet, no class names, no package, and `app/watch`, `app/q` and the calm error pages download exactly the same files as before (checked by comparing the built files on 2026-12-02).
+- **Why not React's `<ViewTransition>`.** It works in this Next.js (16.4) without a flag, but its look is set in a stylesheet that every page, the patient's included, would download, and while a view transition plays the browser shows a picture of the page that taps cannot reach, so it would hold up a surgeon's next tap.
+- **`/onboarding/payment` is not touched**: it must always be reached by a full page load, and no motion wraps or intercepts that move.

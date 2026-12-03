@@ -5,11 +5,11 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import type { Category } from "@/lib/categories";
 import { PULSE_CONTACT_URL } from "@/lib/brand";
-import { freeMonthsOnYearly, freeMonthsWords, type PricingConfig } from "@/lib/pricing";
+import { freeMonthsOnYearly, freeMonthsWords, priceBreakdown, type PricingConfig } from "@/lib/pricing";
 import { planHref } from "@/lib/sign-up-steps";
 // A type only, so nothing of that server file reaches the browser.
 import type { CategoryOption } from "@/app/admin/billing/checkout-view";
-import { categoryNames, quotePlan } from "./plan-quote";
+import { categoryLabels, categoryNames, quotePlan } from "./plan-quote";
 import { PlanSummary } from "./PlanSummary";
 
 /**
@@ -163,7 +163,10 @@ export function SignUpPlanForm({
       </div>
 
       <div className="flex flex-col gap-8">
-        <PlanSummary names={categoryNames(options, plan.categories)} seats={seats} interval={every} totalCents={totalCents} freeMonths={freeMonths} amounts={current?.amounts ?? null} />
+        <PlanSummary names={categoryNames(options, plan.categories)} seats={seats} interval={every} totalCents={totalCents} freeMonths={freeMonths} breakdown={
+            current?.amounts ? priceBreakdown(current.amounts, every, { fullLibrary: current.fullLibrary, names: categoryLabels(options, current.selectedCategories) }) : null
+          }
+        />
       </div>
 
       <div className="flex flex-col-reverse gap-3 sm:flex-row sm:justify-end lg:col-span-2">

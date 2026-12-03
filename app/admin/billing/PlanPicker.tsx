@@ -107,7 +107,7 @@ export function PlanPicker({
 
       <IntervalChoices config={config} chosen={every} onChoose={setEvery} monthlyCents={monthly?.amounts?.totalCents ?? null} yearlyCents={yearly?.amounts?.totalCents ?? null} />
 
-      <RunningTotal heading="Total" amounts={amounts} tooManySeats={tooManySeats} clinicMax={clinicMax} />
+      <RunningTotal heading="Total" amounts={amounts} what={current ? { fullLibrary: current.fullLibrary, names: current.selectedCategories.map((category) => names[category] ?? category) } : null} tooManySeats={tooManySeats} clinicMax={clinicMax} />
 
       {/* The box that said what the plan includes and how it is charged came off (Evan, 2026-11-30); Stripe's page shows the charge before anything is paid.
           Past the self-serve limit there is still a way forward. */}

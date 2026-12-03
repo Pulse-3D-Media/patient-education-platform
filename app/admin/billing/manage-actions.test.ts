@@ -220,7 +220,7 @@ describe("billing changes belong to the clinic's office admins", () => {
 });
 
 describe("setup's Add a seat? words, on a stored seat price shape plan", () => {
-  it("says the price the way every screen does: the first seat and each extra seat apart", async () => {
+  it("says the price the way every screen does: the categories with the first seat, then the extra seats", async () => {
     const { orgId } = await makeClinic();
     signInAs(orgId, "admin");
     vi.mocked(reviewAddSeat).mockResolvedValue({
@@ -230,7 +230,7 @@ describe("setup's Add a seat? words, on a stored seat price shape plan", () => {
       renewal: null,
     } as never);
     const state = await reviewAddSeatAction();
-    expect(state?.review).toMatchObject({ seatsNow: 3, seatsAfter: 4, totalCents: 14900, priceWords: "$89.00 for the first seat and $20.00 for each extra seat, per month, for 4 seats" });
+    expect(state?.review).toMatchObject({ seatsNow: 3, seatsAfter: 4, totalCents: 14900, priceLines: ["Knee, Hip, first seat: $89.00 a month", "3 extra seats at $20.00 each: $60.00 a month"] });
   });
 });
 

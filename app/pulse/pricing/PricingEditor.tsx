@@ -15,6 +15,7 @@ import {
   formatCents,
   parseDollarsToCents,
   parsePercentToBp,
+  priceBreakdown,
   quote,
   validatePricingConfig,
   type FieldError,
@@ -822,6 +823,13 @@ function QuoteView({ quote: q, names }: { names: Partial<Record<Category, string
           <p className="text-sm text-[#bfbfbf]">
             Includes: {q.entitledCategories.map((category) => names[category] ?? category).join(", ")}.
           </p>
+          {/* The breakdown in the exact words a clinic sees on sign-up and Billing (priceBreakdown in lib/pricing.ts). */}
+          <div data-clinic-sees="" className="text-sm text-[#bfbfbf]">
+            <p className="text-[#667085]">What a clinic sees:</p>
+            {priceBreakdown(q.amounts, q.amounts.interval, { fullLibrary: q.fullLibrary, names: q.selectedCategories.map((category) => names[category] ?? category) }).map((line) => (
+              <p key={line}>{line}</p>
+            ))}
+          </div>
         </>
       ) : null}
 

@@ -584,16 +584,46 @@ export function chargeTotalCents(charge: PlanCharge): number {
   return chargeLines(charge).reduce((sum, line) => sum + line.unitCents * line.quantity, 0);
 }
 
+/** What the first seat buys, for the breakdown: the full library, or the categories by name (already in library order). */
+export type BreakdownWhat = { fullLibrary: boolean; names: string[] };
+
 /**
- * How a plan's price is put into words wherever a price may be shown (never the library), so every screen says it the
- * same way: "$89.00 for the first seat and $20.00 for each extra seat, per month, for 3 seats" on the seat price shape,
- * "$59.00 per seat per month, times 3 seats" on the old one.
+ * A plan's price broken into lines, wherever a price may be shown (never the library), so every screen says it the
+ * same way. The amounts are the server's own; this only puts them into words.
+ *
+ *   Seat price shape: "Knee, Hip, first seat: $89.00 a month", then, from two seats up,
+ *   "2 extra seats at $20.00 each: $40.00 a month". The extra-seat price is whatever the pricing version says.
+ *   Old shape (no extra-seat price): one line, "Knee: $59.00 per seat a month, times 3 seats".
+ *
+ * Two or more categories are named with the one ladder price for that many; there is no price per category.
+ * The total is not a line here: each screen shows it in its own place.
  */
-export function seatPriceWords(charge: { perSeatCents: number; extraSeatCents?: number | null; seats: number }, interval: Interval | "MONTH" | "YEAR"): string {
-  const per = interval === "year" || interval === "YEAR" ? "year" : "month";
-  const seats = `${charge.seats} ${charge.seats === 1 ? "seat" : "seats"}`;
-  if (charge.extraSeatCents === null || charge.extraSeatCents === undefined) return `${formatCents(charge.perSeatCents)} per seat per ${per}, times ${seats}`;
-  return `${formatCents(charge.perSeatCents)} for the first seat and ${formatCents(charge.extraSeatCents)} for each extra seat, per ${per}, for ${seats}`;
+export function priceBreakdown(
+  charge: { perSeatCents: number; extraSeatCents?: number | null; seats: number },
+  interval: Interval | "MONTH" | "YEAR",
+  what: BreakdownWhat,
+): string[] {
+  const per = interval === "year" || interval === "YEAR" ? "a year" : "a month";
+  const named = what.fullLibrary ? "Full library (every category)" : what.names.join(", ");
+  if (charge.extraSeatCents === null || charge.extraSeatCents === undefined) {
+    const seats = `${charge.seats} ${charge.seats === 1 ? "seat" : "seats"}`;
+    return [`${named ? `${named}: ` : ""}${formatCents(charge.perSeatCents)} per seat ${per}, times ${seats}`];
+  }
+  const lines = [`${named ? `${named}, first seat` : "First seat"}: ${formatCents(charge.perSeatCents)} ${per}`];
+  const extra = charge.seats - 1;
+  if (extra > 0) {
+    lines.push(`${extra} extra ${extra === 1 ? "seat" : "seats"} at ${formatCents(charge.extraSeatCents)} each: ${formatCents(charge.extraSeatCents * extra)} ${per}`);
+  }
+  return lines;
+}
+
+/** The same lines run together as one sentence, for places with room for a single line of text. */
+export function priceBreakdownWords(
+  charge: { perSeatCents: number; extraSeatCents?: number | null; seats: number },
+  interval: Interval | "MONTH" | "YEAR",
+  what: BreakdownWhat,
+): string {
+  return priceBreakdown(charge, interval, what).join(". ");
 }
 
 /** 5900 as "$59.00"; 138900 as "$1,389.00". */

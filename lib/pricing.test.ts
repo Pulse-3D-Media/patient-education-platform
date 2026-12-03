@@ -5,7 +5,8 @@ import {
   bandFor,
   chargeLines,
   chargeTotalCents,
-  seatPriceWords,
+  priceBreakdown,
+  priceBreakdownWords,
   bpToPercentText,
   centsToDollarsText,
   formatBp,
@@ -653,9 +654,45 @@ describe("the seat price shape (decided 2026-11-23)", () => {
     expect(amounts.savingsCents).toBe(5900 - 5163 + 2 * (2000 - 1750));
   });
 
-  it("puts the price into words the same way everywhere", () => {
-    expect(seatPriceWords({ perSeatCents: 8900, extraSeatCents: 2000, seats: 3 }, "month")).toBe("$89.00 for the first seat and $20.00 for each extra seat, per month, for 3 seats");
-    expect(seatPriceWords({ perSeatCents: 89000, extraSeatCents: 20000, seats: 1 }, "YEAR")).toBe("$890.00 for the first seat and $200.00 for each extra seat, per year, for 1 seat");
-    expect(seatPriceWords({ perSeatCents: 5900, extraSeatCents: null, seats: 3 }, "MONTH")).toBe("$59.00 per seat per month, times 3 seats");
+  describe("priceBreakdown", () => {
+    const knee = { fullLibrary: false, names: ["Knee"] };
+    it("one seat, one category, monthly: the first seat line only", () => {
+      expect(priceBreakdown({ perSeatCents: 5900, extraSeatCents: 2000, seats: 1 }, "month", knee)).toEqual(["Knee, first seat: $59.00 a month"]);
+    });
+    it("several seats: the extra seats line with the count, the price each and the line total", () => {
+      expect(priceBreakdown({ perSeatCents: 5900, extraSeatCents: 2000, seats: 3 }, "MONTH", knee)).toEqual([
+        "Knee, first seat: $59.00 a month",
+        "2 extra seats at $20.00 each: $40.00 a month",
+      ]);
+      expect(priceBreakdown({ perSeatCents: 5900, extraSeatCents: 2000, seats: 2 }, "month", knee)[1]).toBe("1 extra seat at $20.00 each: $20.00 a month");
+    });
+    it("several categories are named with the one ladder price", () => {
+      expect(priceBreakdown({ perSeatCents: 8900, extraSeatCents: 2000, seats: 1 }, "month", { fullLibrary: false, names: ["Knee", "Hip"] })).toEqual([
+        "Knee, Hip, first seat: $89.00 a month",
+      ]);
+    });
+    it("the full library is called that", () => {
+      expect(priceBreakdown({ perSeatCents: 12900, extraSeatCents: 2000, seats: 2 }, "month", { fullLibrary: true, names: ["Knee", "Hip"] })[0]).toBe(
+        "Full library (every category), first seat: $129.00 a month",
+      );
+    });
+    it("yearly shows the yearly amounts", () => {
+      expect(priceBreakdown({ perSeatCents: 59000, extraSeatCents: 20000, seats: 3 }, "YEAR", knee)).toEqual([
+        "Knee, first seat: $590.00 a year",
+        "2 extra seats at $200.00 each: $400.00 a year",
+      ]);
+    });
+    it("follows whatever extra-seat price the version sets", () => {
+      expect(priceBreakdown({ perSeatCents: 5900, extraSeatCents: 3500, seats: 4 }, "month", knee)[1]).toBe("3 extra seats at $35.00 each: $105.00 a month");
+    });
+    it("a version without an extra-seat price keeps price per seat times seats", () => {
+      expect(priceBreakdown({ perSeatCents: 5900, extraSeatCents: null, seats: 3 }, "MONTH", knee)).toEqual(["Knee: $59.00 per seat a month, times 3 seats"]);
+      expect(priceBreakdown({ perSeatCents: 5900, seats: 1 }, "year", knee)).toEqual(["Knee: $59.00 per seat a year, times 1 seat"]);
+    });
+    it("runs the lines together as one sentence", () => {
+      expect(priceBreakdownWords({ perSeatCents: 5900, extraSeatCents: 2000, seats: 3 }, "month", knee)).toBe(
+        "Knee, first seat: $59.00 a month. 2 extra seats at $20.00 each: $40.00 a month",
+      );
+    });
   });
 });

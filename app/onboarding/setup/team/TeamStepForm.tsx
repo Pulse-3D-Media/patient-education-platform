@@ -259,7 +259,13 @@ function AddSeatDialog({ onClose, onAdded }: { onClose: () => void; onAdded: () 
             <dd className="text-right text-ink">
               {formatCents(review.totalCents)} {per}
               {review.wasCents !== null && <span className="text-ink-soft"> (was {formatCents(review.wasCents)})</span>}
-              <span className="block text-sm text-ink-soft">{review.priceWords}</span>
+              <span className="block text-sm text-ink-soft">
+                {review.priceLines.map((line) => (
+                  <span key={line} className="block">
+                    {line}
+                  </span>
+                ))}
+              </span>
             </dd>
           </div>
           <div className="flex justify-between gap-4">

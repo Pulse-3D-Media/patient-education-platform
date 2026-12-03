@@ -308,7 +308,7 @@ describe("/admin/billing: a clinic that already has a subscription", () => {
 
     expect(html).toContain("Your plan");
     expect(html).toContain("$267.00");
-    expect(html).toContain("$89.00 per seat per month, times 3 seats");
+    expect(html).toContain("Knee, Hip: $89.00 per seat a month, times 3 seats. In US dollars.");
     expect(html).toContain("Knee, Hip");
     expect(html).toContain("Accepted by Jane Smith");
     expect(html).toContain("Next payment");
@@ -324,12 +324,12 @@ describe("/admin/billing: a clinic that already has a subscription", () => {
     expect(html).not.toContain("Review change");
   });
 
-  it("a seat price shape plan: the card says the first seat and each extra seat apart, and the total they make", async () => {
+  it("a seat price shape plan: the card names the categories with the first seat, then the extra seats, and the total they make", async () => {
     signInAs(await makeClinic({ status: "ACTIVE", categories: ["KNEE", "HIP"], surgeonSeats: 3, billing: { status: "ACTIVE", plan: "current", seatPrice: true } }), "admin");
     const html = await renderBilling();
-    expect(html).toContain("$89.00 for the first seat and $20.00 for each extra seat, per month, for 3 seats, in US dollars.");
+    expect(html).toContain("Knee, Hip, first seat: $89.00 a month. 2 extra seats at $20.00 each: $40.00 a month. In US dollars.");
     expect(html).toContain("$129.00");
-    expect(html).not.toContain("per seat per month");
+    expect(html).not.toContain("per seat a month");
   });
 
   it("past due: the same plan, and that the payment did not go through", async () => {
@@ -702,7 +702,7 @@ describe("/admin/billing: the running total, kept in view and headed Total", () 
     expect(bar).toContain("Total");
     // Two categories at $89 a seat, three seats.
     expect(bar).toContain("$267.00");
-    expect(bar).toContain("$89.00 per seat per month, times 3 seats.");
+    expect(bar).toContain("Knee, Hip: $89.00 per seat a month, times 3 seats.");
     expect(bar).not.toContain("until you pay on Stripe’s page");
     // The words Evan took off on 2026-11-30, and the box under the total.
     expect(html).not.toContain("Pick what you need, check the total");
@@ -723,7 +723,7 @@ describe("/admin/billing: the running total, kept in view and headed Total", () 
     expect(bar).not.toContain("Estimate");
     expect(bar).toContain("New total");
     expect(bar).toContain("$327.00");
-    expect(bar).toContain("$109.00 per seat per month, times 3 seats.");
+    expect(bar).toContain("Knee, Shoulder, Hip: $109.00 per seat a month, times 3 seats.");
     expect(bar).not.toContain("until you review the change");
     expect(bar).toContain("Your plan now: $267.00 per month.");
   });

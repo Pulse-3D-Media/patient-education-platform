@@ -8,7 +8,7 @@ import { PRIMARY_BUTTON, SECONDARY_BUTTON } from "@/components/ui/styles";
 import { PULSE_CONTACT_URL } from "@/lib/brand";
 import { engineInterval } from "@/lib/checkout-rules";
 import { classifyPlanChange, planLibraryGap, RENEWAL_REASON_WORDS } from "@/lib/plan-change";
-import { formatCents, quote, seatPriceWords, type Quote } from "@/lib/pricing";
+import { formatCents, priceBreakdownWords, quote, type Quote } from "@/lib/pricing";
 import { stripeInvoicePage } from "@/lib/stripe-pages";
 import { confirmPlanChangeAction, reviewPlanChangeAction, type ChangeReview } from "./actions";
 import type { ChangeOffer } from "./checkout-view";
@@ -184,6 +184,7 @@ export function PlanChanger({ offer, suggested = null }: { offer: Changer; sugge
       <RunningTotal
         heading="New total"
         amounts={amounts}
+        what={chosen ? { fullLibrary: chosen.fullLibrary, names: chosen.selectedCategories.map((category) => names[category] ?? category) } : null}
         tooManySeats={tooManySeats}
         clinicMax={clinicMax}
         before={`Your plan now: ${formatCents(current.totalCents)} per ${per}.`}
@@ -228,8 +229,8 @@ export function PlanChanger({ offer, suggested = null }: { offer: Changer; sugge
         <section aria-label="Review this change" className="rounded-xl border border-brand bg-brand/10 p-5">
           <h3 className="text-base font-semibold text-ink">Check this, then confirm</h3>
           <p className="mt-2 text-[15px] text-ink-soft">
-            {/* The price in the words every screen uses (seatPriceWords), then the total it makes. */}
-            {review.summary.fullLibrary ? "The full library (every category)" : labels(review.summary.included).join(", ")}: {seatPriceWords(review.summary, review.summary.interval)}.{" "}
+            {/* What each amount is for, in the words every screen uses (priceBreakdown), then the total it makes. */}
+            {priceBreakdownWords(review.summary, review.summary.interval, { fullLibrary: review.summary.fullLibrary, names: labels(review.summary.included) })}.{" "}
             That is {formatCents(review.summary.totalCents)} per {review.summary.interval === "YEAR" ? "year" : "month"}.
           </p>
           {review.now ? (

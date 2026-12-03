@@ -4,7 +4,7 @@ import type { BillingInterval } from "@prisma/client";
 import type { Category } from "@/lib/categories";
 import { INPUT, LABEL } from "@/components/ui/styles";
 import { availabilityLabel } from "@/lib/categories";
-import { formatCents, seatPriceWords, type PricingConfig, type QuoteAmounts } from "@/lib/pricing";
+import { formatCents, priceBreakdownWords, type BreakdownWhat, type PricingConfig, type QuoteAmounts } from "@/lib/pricing";
 import type { CategoryOption } from "./checkout-view";
 
 /**
@@ -180,6 +180,7 @@ function IntervalChoice({
 export function RunningTotal({
   heading,
   amounts,
+  what = null,
   tooManySeats,
   clinicMax,
   before = null,
@@ -187,6 +188,8 @@ export function RunningTotal({
   /** "Total", or "New total" for a change. */
   heading: string;
   amounts: QuoteAmounts | null;
+  /** What the first seat buys (the full library, or the categories by name), for the breakdown. Left out, the lines name no categories. */
+  what?: BreakdownWhat | null;
   tooManySeats: boolean;
   clinicMax: number;
   /** For a change, what the plan comes to now, so the two can be compared. */
@@ -217,8 +220,8 @@ export function RunningTotal({
             </p>
           </div>
           <p className="mt-1 text-sm text-ink-soft">
-            {/* The same words as every other screen with a price (seatPriceWords): the first seat and each extra seat apart on the seat price shape. */}
-            {`${seatPriceWords(amounts, amounts.interval)}. In US dollars.`}
+            {/* The same words as every other screen with a price (priceBreakdown): what the first seat buys, then the extra seats. */}
+            {`${priceBreakdownWords(amounts, amounts.interval, what ?? { fullLibrary: false, names: [] })}. In US dollars.`}
             {before && ` ${before}`}
           </p>
         </>

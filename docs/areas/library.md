@@ -91,6 +91,20 @@ Show QR on screen gets no message buttons: it is for a patient scanning in the r
 Setup's test link gets none either: it is for the admin to try, not for a patient.
 Not built, on purpose (Evan, 2026-11-20): a front-desk list of links made in the exam room, texting from the app itself, and any MyChart integration.
 
+## Ask the office to send it (Evan, asked for 2026-11-30, built 2026-12-02)
+
+Under a ready link the Send panel has one more button, **Ask the office to send it**, for when the office, not the surgeon, has the patient's number or email in its own systems.
+Only someone holding a seat sees the Send panel, and `askOfficeAction()` checks the seat again on the server, the same way as Send.
+The tap makes no link and sends nothing about the patient: it records one open request (`OfficeSendRequest`: the clinic, the video, the seat holder and the name patients see on their links, and the time), and the panel says "Your office has been asked to send this."
+There is no box to type into, ever (rule 2); the office knows which patient from its own schedule.
+The link the panel already made is left as it is, as every unsent link is, and stops on its own.
+The button is drawn only after Send has answered, so it adds nothing to the library's first load or the path to Play.
+A second tap by the same person for the same video within ten seconds is the same request (`OFFICE_REQUEST_REPEAT_MS`); later, it is a new one, since a surgeon can see two patients for the same procedure in one morning.
+A clinic can have at most fifty open requests (`OFFICE_REQUEST_OPEN_CAP`); past that the surgeon is told to ask the office in person or send the link themselves.
+The office is emailed, at most ten emails per clinic per UTC day, as the paused-link emails are; the email goes after the answer (next/server's `after`), so the surgeon never waits on it, and a failed email loses nothing because the overview lists the request.
+What the office does with it is in `docs/areas/admin-area.md`.
+The numbers are in `lib/office-request-rules.ts`.
+
 ## The quick tour
 
 **The tour** (the approved design, screens 07-tour-1 to 3; `lib/tour.ts` for the rules, `components/tour/` for the code) is two stops for everyone and a third for office admins.

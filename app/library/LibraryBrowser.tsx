@@ -187,6 +187,7 @@ export function LibraryBrowser({
       {sending?.panel === "send" && (
         <SendPanel
           key={sending.video.id}
+          videoId={sending.video.id}
           title={sending.video.title}
           placeholder={sending.video.isPlaceholder}
           result={sending.result}

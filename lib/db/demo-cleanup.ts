@@ -146,6 +146,7 @@ export async function deleteClinicForCleanup(
 
     const where = { clinicId };
     const rows: Record<string, number> = {};
+    rows.OfficeSendRequest = (await tx.officeSendRequest.deleteMany({ where })).count;
     rows.Share = (await tx.share.deleteMany({ where })).count;
     rows.QrCode = (await tx.qrCode.deleteMany({ where })).count;
     rows.ClinicBilling = (await tx.clinicBilling.deleteMany({ where })).count;

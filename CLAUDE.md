@@ -132,8 +132,8 @@ The order is:
 
 **The full procedure, with every command and the reasons, is in `docs/areas/database-and-migrations.md`.
 Read it before writing a migration.**
-The schema has fourteen models and nine enums today (`prisma/schema.prisma` is the source of truth; there is no copy of it in the rules any more).
-If a task seems to need a fifteenth model, stop and ask.
+The schema has fifteen models and nine enums today (`prisma/schema.prisma` is the source of truth; there is no copy of it in the rules any more).
+If a task seems to need a sixteenth model, stop and ask.
 
 A migration that turns out wrong is fixed forward with another migration that only adds.
 An applied migration is never edited, never deleted from the folder, and never rolled back by hand.

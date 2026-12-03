@@ -143,7 +143,7 @@ function Picks({
 }
 
 /** The link the form just made. */
-type MadeLink = { code: string; senderName: string | null; title: string; isPlaceholder: boolean };
+export type MadeLink = { code: string; senderName: string | null; title: string; isPlaceholder: boolean };
 
 export function NewLinkForm({ procedures, senders, blocked, baseUrl, clinicName }: Choices & { baseUrl: string; clinicName: string }) {
   const [procedure, setProcedure] = useState("");
@@ -199,7 +199,7 @@ export function NewLinkForm({ procedures, senders, blocked, baseUrl, clinicName 
 }
 
 /** The new link: its QR code, its address, and what can be done with it. Making another link replaces it here; this one keeps working. */
-function LinkReady({ link, baseUrl, clinicName }: { link: MadeLink; baseUrl: string; clinicName: string }) {
+export function LinkReady({ link, baseUrl, clinicName }: { link: MadeLink; baseUrl: string; clinicName: string }) {
   const address = watchLink(baseUrl, link.code);
 
   return (

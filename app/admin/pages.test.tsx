@@ -11,6 +11,7 @@ import BrandingPage from "./branding/page";
 import LinksPage from "./links/page";
 import AdminOverviewPage from "./page";
 import PeoplePage from "./people/page";
+import { PAYMENT_FAILED_NOTICE } from "@/components/ui/PaymentFailedNotice";
 import PrintPage from "./print/[code]/page";
 import PrintedCodePage from "./qr-codes/[id]/page";
 import ReactivatePage from "./reactivate/[id]/page";
@@ -630,8 +631,9 @@ describe("a clinic whose payment failed", () => {
   it("stays open inside its grace period: the overview works, and Billing says the payment failed and until when", async () => {
     signInAs(orgGrace, "admin", "Vitest pages clinic (grace)");
     const overview = await render(AdminOverviewPage, "/admin");
-    expect(overview).not.toContain("did not go through");
+    // The overview works (not the closed page), with the one line pointing to Billing (audit finding C7).
     expect(overview).not.toContain("Go to billing");
+    expect(overview).toContain(PAYMENT_FAILED_NOTICE);
 
     const billing = await render(BillingPage, "/admin/billing");
     expect(billing).toContain("Payment failed");
@@ -650,6 +652,42 @@ describe("a clinic whose payment failed", () => {
     expect(billing).toContain("Past due");
     expect(billing).not.toContain("still open for now");
     expect(billing).toContain("Your plan");
+  });
+});
+
+describe("the failed-payment notice (audit finding C7, 2026-12-03)", () => {
+  it("is on every admin page but Billing for an admin of a clinic whose payment failed, linking to Billing, with no amount or date", async () => {
+    for (const [page, path] of [
+      [AdminOverviewPage, "/admin"],
+      [LinksPage, "/admin/links"],
+      [PeoplePage, "/admin/people"],
+      [BrandingPage, "/admin/branding"],
+    ] as const) {
+      signInAs(orgGrace, "admin", "Vitest pages clinic (grace)");
+      const html = await render(page, path);
+      expect(html).toContain(PAYMENT_FAILED_NOTICE);
+      const line = html.slice(html.indexOf(PAYMENT_FAILED_NOTICE) - 400, html.indexOf(PAYMENT_FAILED_NOTICE) + 400);
+      expect(line).toContain('href="/admin/billing"');
+      expect(line).not.toMatch(/\$\d|Mountain Time|20\d\d/);
+    }
+    signInAs(orgGrace, "admin", "Vitest pages clinic (grace)");
+    const billing = await render(BillingPage, "/admin/billing");
+    expect(billing).not.toContain(PAYMENT_FAILED_NOTICE);
+  });
+
+  it("is still shown, beside the closed page, once the grace period is over", async () => {
+    signInAs(orgGraceOver, "admin", "Vitest pages clinic (grace over)");
+    expect(await render(LinksPage, "/admin/links")).toContain(PAYMENT_FAILED_NOTICE);
+  });
+
+  it("is never shown to a member of that clinic, nor to an admin of a clinic whose payments are fine", async () => {
+    signInAs(orgGrace, "member", "Vitest pages clinic (grace)");
+    expect(await render(AdminOverviewPage, "/admin")).not.toContain(PAYMENT_FAILED_NOTICE);
+    for (const org of [orgActive, orgPending, orgManaged]) {
+      signInAs(org, "admin", "Vitest pages clinic");
+      expect(await render(AdminOverviewPage, "/admin")).not.toContain(PAYMENT_FAILED_NOTICE);
+      expect(await render(LinksPage, "/admin/links")).not.toContain(PAYMENT_FAILED_NOTICE);
+    }
   });
 });
 

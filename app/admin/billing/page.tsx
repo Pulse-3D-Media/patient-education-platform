@@ -128,7 +128,7 @@ export default async function BillingPage(props: BillingPageProps = {}) {
   const plainlyOpen = open && clinic.status === "ACTIVE";
 
   return (
-    <AdminFrame clinic={clinic} title="Billing" bare>
+    <AdminFrame clinic={clinic} title="Billing" bare paymentNotice={false}>
       <div className="px-4 py-6 md:px-9 md:py-8">
         <DetailHeader
           as="h1"

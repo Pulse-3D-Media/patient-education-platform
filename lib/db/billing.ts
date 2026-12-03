@@ -22,6 +22,7 @@ import { getCategoryList } from "./category-config";
 import { prisma } from "./client";
 import { countSeatsInUseIn, seatOwnerIfDue } from "./seats";
 import { readSettingsIn } from "./settings";
+import { inGrace } from "../clinic-status";
 
 /**
  * Every billing query. Three tables:
@@ -703,6 +704,30 @@ export type ReconcileResult = {
    * staff once it has committed (lib/billing-gone-alert.ts).
    */
   goneClosure?: GoneClosure;
+  /**
+   * Set only by the look at Stripe that FIRST recorded a failed renewal for a
+   * clinic whose status is now PAST_DUE (audit finding C7, 2026-12-03). The
+   * record moving into PAST_DUE is itself the note that this failure has been
+   * told: it is decided in the same transaction, under the billing sync lock,
+   * so however many times Stripe repeats or reorders its notifications, only
+   * one look sees the move, and the next ones find the record already past
+   * due. A clinic Pulse manages, or one staff hold by hand, never reaches the
+   * status PAST_DUE, so it never gets one. The caller emails the clinic's
+   * admins after the commit (lib/payment-failed-email.ts).
+   */
+  paymentFailure?: PaymentFailure;
+};
+
+/** Which clinic's renewal payment just failed, for the email to its admins. No amount, no card, no Stripe ids. */
+export type PaymentFailure = {
+  clinicId: string;
+  clinicName: string;
+  /** The clinic's Clerk organization, whose admins are emailed; null means nobody can be. */
+  clerkOrgId: string | null;
+  /** True while the grace period runs (the library and links still work); false when there is no grace, and the clinic is closed. */
+  inGrace: boolean;
+  /** When the failure was first recorded (ClinicBilling.paymentFailedAt), for the email's idempotency key. */
+  at: Date;
 };
 
 /** Which clinic a vanished subscription just ended, for the email to Pulse staff. Names and the new status only. */
@@ -900,7 +925,23 @@ async function reconcileOnce(args: {
       return { kind: "ignored", outcome, logged: 0 };
     }
 
-    return applyDecision(tx, { clinicId, clinic, current, decision, now, finish, strangePlan, needsLook: null });
+    const applied = await applyDecision(tx, { clinicId, clinic, current, decision, now, finish, strangePlan, needsLook: null });
+    // A renewal payment has just failed for the first time (the record moved
+    // into PAST_DUE in this transaction). When the clinic's own status is now
+    // PAST_DUE too, its admins get one email, sent by the caller after commit.
+    if (current.status === "PAST_DUE" || decision.next.status !== "PAST_DUE") return applied;
+    const after = await tx.clinic.findUniqueOrThrow({ where: { id: clinicId }, select: { name: true, status: true, clerkOrgId: true, graceEndsAt: true } });
+    if (after.status !== "PAST_DUE") return applied;
+    return {
+      ...applied,
+      paymentFailure: {
+        clinicId,
+        clinicName: after.name,
+        clerkOrgId: after.clerkOrgId,
+        inGrace: inGrace(after.graceEndsAt, now),
+        at: decision.next.paymentFailedAt ?? now,
+      },
+    };
   }, SYNC_TX_OPTIONS);
 }
 

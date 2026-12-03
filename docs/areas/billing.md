@@ -86,6 +86,16 @@ The state table, first rule that fits wins:
   It is cleared by a confirmed recovery.
   At the deadline itself the clinic is closed; no job has to run, because `clinicIsOpen()` compares the stored deadline with the server's clock on every request.
   A setting or a deadline that cannot be read means **no** grace, never unlimited.
+- **The clinic is told outside Billing when a renewal fails (audit finding C7, 2026-12-03).**
+  Its admins see one amber line at the top of every other admin page while the status is PAST_DUE (see "`app/admin`, the back-office surface" in `docs/areas/admin-area.md`).
+  And they get one email (`lib/payment-failed-email.ts`): the look at Stripe whose transaction first moves the record into PAST_DUE, for a clinic whose own status is then PAST_DUE, sets `paymentFailure` on its result (`reconcileSubscription()`), and `reconcileAndTellPulse()` hands the send to `after()` once it has committed.
+  The record's move into PAST_DUE is the note that it was told, so no column was added: it is decided under the sync lock and the row lock, so repeated, reordered or overlapping notifications send one email between them, and a later notification about an old failure asks Stripe, finds the subscription as it is now, and sends nothing.
+  A recovery and then another failed renewal is a new failure, and sends a new email.
+  A failure that comes while the record is already PAST_DUE (Stripe's retries of the same invoice, or a second unpaid invoice before the first is settled) sends nothing more.
+  It goes to every office admin of the clinic, the owner included, read from Clerk (`listPeople()`), each with their own copy; a clinic with no owner still has its admins told, and one with no admins tells nobody.
+  It says the payment did not go through, that the library and shared links keep working for now (only while the grace deadline is ahead; with no grace it says they are off until the payment goes through), that links patients already have keep working, and gives the Billing page's address; no amount, no card digits, no Stripe ids.
+  Nothing is sent for a failed first payment (INCOMPLETE, never open), for a clinic Pulse manages, or for one staff hold by hand.
+  A failed send never fails the notification or the change: one log line, words and the reason or `errorKind()` only, and that failure is then not emailed again (the notice still shows it). Resend gets an idempotency key from the clinic and the failure's time.
 - **A failure is retried, never lost.**
   When the work throws, everything rolls back, the notification is marked FAILED with the kind of error only, and the route answers 500 so Stripe sends it again.
   Staff can also press Try again on `/pulse/billing`.

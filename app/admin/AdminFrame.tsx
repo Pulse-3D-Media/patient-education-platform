@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { AdminPills } from "@/components/ui/AdminPills";
 import { ClinicShell } from "@/components/ui/ClinicShell";
+import { PaymentFailedNotice, paymentFailedNoticeShown } from "@/components/ui/PaymentFailedNotice";
 import type { CurrentClinic } from "@/lib/clinic";
 
 /**
@@ -35,6 +36,7 @@ export function AdminFrame({
   intro,
   wide = false,
   bare = false,
+  paymentNotice = true,
   children,
 }: {
   clinic: CurrentClinic;
@@ -46,17 +48,30 @@ export function AdminFrame({
   wide?: boolean;
   /** True for a page that lays itself out (see above). */
   bare?: boolean;
+  /**
+   * Under the pills, while the clinic's card payment has failed (status
+   * PAST_DUE), one amber line points to Billing (PaymentFailedNotice, audit
+   * finding C7, 2026-12-03). It reads only the status already on `clinic`.
+   * False on Billing, which leads with the problem itself.
+   */
+  paymentNotice?: boolean;
   children: ReactNode;
 }) {
+  const pageNav = (
+    <>
+      <AdminPills />
+      {paymentNotice && paymentFailedNoticeShown(clinic) && <PaymentFailedNotice />}
+    </>
+  );
   if (bare) {
     return (
-      <ClinicShell clinic={clinic} showAdmin={clinic.isAdmin} pageNav={<AdminPills />}>
+      <ClinicShell clinic={clinic} showAdmin={clinic.isAdmin} pageNav={pageNav}>
         <main>{children}</main>
       </ClinicShell>
     );
   }
   return (
-    <ClinicShell clinic={clinic} showAdmin={clinic.isAdmin} pageNav={<AdminPills />}>
+    <ClinicShell clinic={clinic} showAdmin={clinic.isAdmin} pageNav={pageNav}>
       <main className="px-4 py-6 sm:px-8 sm:py-8">
         <div className={`mx-auto ${wide ? "max-w-6xl" : "max-w-4xl"}`}>
           <header>

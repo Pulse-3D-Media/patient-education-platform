@@ -76,6 +76,15 @@ vi.mock("./links/LinkForms", async (importOriginal) => {
 
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 
+// The check on return draws nothing; this records where it was mounted, and whether it asks Stripe.
+const returnChecks: { withStripe: boolean }[] = [];
+vi.mock("@/components/ui/PastDueReturnCheck", () => ({
+  PastDueReturnCheck: ({ check }: { check?: unknown }) => {
+    returnChecks.push({ withStripe: typeof check === "function" });
+    return null;
+  },
+}));
+
 let currentPath = "/admin";
 
 /** Someone else in the signed-in person's organization: a doctor to send links from, or an owner without a seat. */
@@ -656,6 +665,10 @@ describe("a clinic whose payment failed", () => {
 });
 
 describe("the failed-payment notice (audit finding C7, 2026-12-03)", () => {
+  beforeEach(() => {
+    returnChecks.length = 0;
+  });
+
   it("is on every admin page but Billing for an admin of a clinic whose payment failed, linking to Billing, with no amount or date", async () => {
     for (const [page, path] of [
       [AdminOverviewPage, "/admin"],
@@ -673,6 +686,8 @@ describe("the failed-payment notice (audit finding C7, 2026-12-03)", () => {
     signInAs(orgGrace, "admin", "Vitest pages clinic (grace)");
     const billing = await render(BillingPage, "/admin/billing");
     expect(billing).not.toContain(PAYMENT_FAILED_NOTICE);
+    // The check on return is mounted on Billing (with Check with Stripe) and on the other pages (a plain refresh).
+    expect(returnChecks.map((props) => props.withStripe)).toEqual([false, false, false, false, true]);
   });
 
   it("is still shown, beside the closed page, once the grace period is over", async () => {
@@ -687,7 +702,10 @@ describe("the failed-payment notice (audit finding C7, 2026-12-03)", () => {
       signInAs(org, "admin", "Vitest pages clinic");
       expect(await render(AdminOverviewPage, "/admin")).not.toContain(PAYMENT_FAILED_NOTICE);
       expect(await render(LinksPage, "/admin/links")).not.toContain(PAYMENT_FAILED_NOTICE);
+      await render(BillingPage, "/admin/billing");
     }
+    // A healthy clinic's pages, and a member's, carry no check on return at all.
+    expect(returnChecks).toEqual([]);
   });
 });
 

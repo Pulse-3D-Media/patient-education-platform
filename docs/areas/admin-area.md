@@ -26,6 +26,7 @@ It reads only the status the page already fetched, so it costs no read and never
 Only admins see it (the frame is drawn only after the admin check, and checks `isAdmin` again); members never do, and the library never draws it (the speed rule).
 A clinic Pulse manages, or one staff hold open or paused by hand, never has the status PAST_DUE, so never shows it.
 It shows beside the closed-clinic page once the grace period is over, and goes away by itself when the payment goes through and the status moves on; there is no dismiss button.
+With it, the page reads itself again when the admin comes back to it (`PastDueReturnCheck`; see the failed-payment lines under "Grace" in `docs/areas/billing.md`), so the line goes without a refresh.
 Overview, Shared links and People are laid out as a list with the chosen item's detail beside it (`SplitView` in `app/admin/SplitView.tsx`): on a phone, the list alone, and a tapped item's detail alone with a way back.
 Every item's detail is drawn on the server and handed to it, so choosing one asks the server nothing; the chosen item is kept in the address (`?item=`, `?person=`), which is also how other pages link to one (`/admin/people?person=invitation-<id>`, `/admin/links?code=<id>`).
 Clinic branding and Billing are one column each, with the same header (`DetailParts.tsx`).

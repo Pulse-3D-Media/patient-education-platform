@@ -24,6 +24,8 @@ vi.mock("./payment-failed-email", () => ({
 
 const { reconcileAndTellPulse } = await import("./billing-gone-alert");
 const { handleStripeEvent } = await import("./billing-events");
+const { checkPayment } = await import("./checkout");
+const { stripeGateway } = await import("./stripe");
 
 const tag = randomBytes(5).toString("hex");
 let serial = 0;
@@ -133,6 +135,21 @@ describe("one email per failed renewal", () => {
     await c.look("past_due", false);
     expect(sent).toHaveLength(0);
     expect((await prisma.clinicBilling.findUniqueOrThrow({ where: { clinicId: c.clinicId }, select: { status: true } })).status).toBe("PAST_DUE");
+  });
+});
+
+describe("the look an admin's return to a past-due page starts (Check with Stripe)", () => {
+  it("sends no second email while the clinic is still past due", async () => {
+    const c = await makeClinic();
+    await c.look("past_due", false);
+    expect(sent).toHaveLength(1);
+    // The return check on Billing runs checkPayment, as Check with Stripe does. Stripe stand-ins only.
+    const gateway = { ...stripeGateway, listSubscriptions: async () => [{ id: c.subscriptionId, planId: null, status: "past_due" }] };
+    for (let i = 0; i < 3; i += 1) {
+      const result = await checkPayment({ clinicId: c.clinicId, gateway, fetchSubscription: async () => c.snap("past_due", false) });
+      expect(result.status).toBe("PAST_DUE");
+    }
+    expect(sent).toHaveLength(1);
   });
 });
 

@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { AdminPills } from "@/components/ui/AdminPills";
 import { ClinicShell } from "@/components/ui/ClinicShell";
+import { PastDueReturnCheck } from "@/components/ui/PastDueReturnCheck";
 import { PaymentFailedNotice, paymentFailedNoticeShown } from "@/components/ui/PaymentFailedNotice";
 import type { CurrentClinic } from "@/lib/clinic";
 
@@ -60,7 +61,13 @@ export function AdminFrame({
   const pageNav = (
     <>
       <AdminPills />
-      {paymentNotice && paymentFailedNoticeShown(clinic) && <PaymentFailedNotice />}
+      {paymentNotice && paymentFailedNoticeShown(clinic) && (
+        <>
+          <PaymentFailedNotice />
+          {/* Reads the page again when the person comes back, so the line goes once the payment has gone through. */}
+          <PastDueReturnCheck />
+        </>
+      )}
     </>
   );
   if (bare) {

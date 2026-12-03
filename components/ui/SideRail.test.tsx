@@ -1,6 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import { AppShell } from "./AppShell";
+import { SideRail } from "./SideRail";
 
 /**
  * The side rail as the server first draws it (closed, the narrow strip),
@@ -78,7 +79,7 @@ describe("the side rail at rest", () => {
     expect(html).toContain('class="min-w-0 flex-1 md:pl-16"><span data-page-row="true"></span><main>');
   });
 
-  it("gives an admin exactly one Admin link, to the overview, with no admin pages listed under it", () => {
+  it("gives an admin exactly one Admin link on the closed strip, to the overview (the admin pages are listed only when it opens)", () => {
     path = "/admin/people";
     const html = draw({ showAdmin: true });
     expect(html.match(/href="\/admin[^"]*"/g)).toEqual(['href="/admin"']);
@@ -91,5 +92,61 @@ describe("the side rail at rest", () => {
     path = "/admin";
     expect(draw({ showAdmin: true })).toMatch(/aria-current="page"[^>]*href="\/admin"/);
     path = "/library";
+  });
+});
+
+/** The rail drawn open (as if the three lines had been pressed), straight from SideRail. */
+function drawOpen(pathname: string, showAdmin: boolean) {
+  return renderToStaticMarkup(
+    <SideRail
+      rail={{ mode: "pinned", send: () => {} }}
+      pathname={pathname}
+      logo={null}
+      categories={categories}
+      showAdmin={showAdmin}
+      setup={null}
+      poweredBy={false}
+      phoneMenuButton={{ current: null }}
+    />,
+  );
+}
+
+/** The links in a piece of HTML, in order: their address, whether they are the current page, and their words. */
+function links(html: string) {
+  return [...html.matchAll(/<a ([^>]*)>([\s\S]*?)<\/a>/g)].map(([, attrs, inner]) => ({
+    href: /href="([^"]*)"/.exec(attrs)?.[1] ?? "",
+    current: attrs.includes('aria-current="page"'),
+    text: inner.replace(/<[^>]*>/g, "").trim(),
+  }));
+}
+const adminLinks = (html: string) => links(html).map((link) => link.href).filter((href) => href.startsWith("/admin"));
+const linkText = (html: string, href: string) => links(html).find((link) => link.href === href)?.text;
+const currentLink = (html: string) => links(html).find((link) => link.current)?.href;
+
+describe("the side rail open", () => {
+  it("lists the admin pages under Admin, in the pills' order and names, with Admin itself the link to the overview and no Overview line", () => {
+    const html = drawOpen("/library", true);
+    expect(adminLinks(html)).toEqual(["/admin", "/admin/links", "/admin/people", "/admin/branding", "/admin/billing"]);
+    expect(linkText(html, "/admin")).toBe("Admin");
+    for (const label of ["Shared links", "People", "Clinic branding", "Billing"]) expect(html).toContain(`>${label}</span>`);
+    expect(html).not.toContain("Overview");
+    expect(html).not.toContain("/admin/reports");
+  });
+
+  it("lists no admin pages, and no Admin, for a member", () => {
+    const html = drawOpen("/library", false);
+    expect(html).not.toContain('href="/admin');
+    expect(html).not.toMatch(/>Admin</);
+  });
+
+  it("marks the current admin page in the list, and Admin only on the overview", () => {
+    const people = drawOpen("/admin/people", true);
+    expect(people.match(/aria-current="page"/g)).toHaveLength(1);
+    expect(currentLink(people)).toBe("/admin/people");
+    const overview = drawOpen("/admin", true);
+    expect(overview.match(/aria-current="page"/g)).toHaveLength(1);
+    expect(currentLink(overview)).toBe("/admin");
+    // The QR and print pages belong to Shared links, as in the pills.
+    expect(currentLink(drawOpen("/admin/qr/x", true))).toBe("/admin/links");
   });
 });

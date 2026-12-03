@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState, type MouseEvent, type PointerEvent, type ReactNode, type RefObject, type FocusEvent } from "react";
+import { ADMIN_SECTIONS, activeAdminSection, type AdminSection } from "@/lib/admin-nav";
 import { type Category } from "@/lib/categories";
 import { LOGO_HEIGHT, LOGO_URL, LOGO_WIDTH } from "@/lib/brand";
 import { tourIsRunning } from "@/lib/tour";
@@ -21,7 +22,7 @@ import {
 import type { SetupReminder } from "@/lib/setup";
 import { TourNotice } from "@/components/tour/TourNotice";
 import { AccountButton } from "./AccountButton";
-import { AdminIcon, BooksIcon, ClockIcon, HomeIcon, MenuIcon } from "./icons";
+import { AdminIcon, BooksIcon, CardIcon, ClockIcon, HomeIcon, LinkIcon, MenuIcon, PaletteIcon, PeopleIcon } from "./icons";
 
 /**
  * THE SIDE RAIL (Evan, 2026-11-20): one rail, the same on the library and on
@@ -36,9 +37,11 @@ import { AdminIcon, BooksIcon, ClockIcon, HomeIcon, MenuIcon } from "./icons";
  *
  * OPEN, it is the full menu, laid OVER the page, so nothing underneath moves:
  * the three lines and the clinic's logo; Home; Library with the clinic's
- * categories under it; one Admin link to the admin overview, for office
- * admins (the admin pages are pills at the top of every admin page,
- * AdminPills, since Evan's decision of 2026-12-03); the setup card; "Take the tour"; the
+ * categories under it; for office admins, Admin, which is the link to the
+ * admin overview, with the other admin pages listed under it (Shared links,
+ * People, Clinic branding, Billing: Evan, 2026-12-03, "I just want overview
+ * on the side rail to be called admin"; the pills at the top of every admin
+ * page, AdminPills, stay as well); the setup card; "Take the tour"; the
  * person's picture and name; and "Powered by Pulse 3D" at the foot.
  *
  * HOW IT OPENS AND CLOSES is in lib/rail.ts (nextRailMode): with a mouse it
@@ -64,6 +67,17 @@ import { AdminIcon, BooksIcon, ClockIcon, HomeIcon, MenuIcon } from "./icons";
  * stands in for the categories while the rail is closed. The admin stop
  * points at the Admin icon on the closed rail.
  */
+
+/** The admin pages listed under Admin in the open rail: every section but the overview, which is the Admin link itself. */
+const RAIL_ADMIN_PAGES = ADMIN_SECTIONS.filter((section) => section.href !== "/admin");
+
+/** A small picture beside each admin page in the open rail. */
+const ADMIN_ICONS: Record<Exclude<AdminSection["href"], "/admin">, ReactNode> = {
+  "/admin/links": <LinkIcon className="h-5 w-5" />,
+  "/admin/people": <PeopleIcon className="h-5 w-5" />,
+  "/admin/branding": <PaletteIcon className="h-5 w-5" />,
+  "/admin/billing": <CardIcon className="h-5 w-5" />,
+};
 
 /** A category as the navigation lists it: its current name and address, from the server (getCategoryList()). */
 export type NavCategory = { value: Category; label: string; slug: string };
@@ -260,6 +274,8 @@ export function SideRail({
   const onHome = pathname === "/library";
   const inLibrary = pathname.startsWith("/library/");
   const onAdmin = pathname === "/admin" || pathname.startsWith("/admin/");
+  /** Which admin page this address belongs to ("/admin" for the overview and the page reached from it), or null. */
+  const currentAdmin = activeAdminSection(pathname);
 
   return (
     <>
@@ -345,18 +361,30 @@ export function SideRail({
                 )}
               </div>
 
-              {/* ADMIN, for office admins: one link, to the admin overview, whose pills lead to the other admin pages (Evan, 2026-12-03). The tour's admin stop points at it on the closed rail. */}
+              {/* ADMIN, for office admins: Admin is the link to the overview, and in the open rail the other admin pages are listed under it (Evan, 2026-12-03). The tour's admin stop points at the Admin icon on the closed rail. */}
               {showAdmin && (
                 <div className={open ? "mt-3 border-t border-line pt-3" : ""}>
                   <Item
                     href="/admin"
                     open={open}
-                    active={onAdmin}
-                    current={pathname === "/admin"}
+                    // On the strip the icon is marked on every admin page; in the open rail only on the overview, since the other pages are marked in the list.
+                    active={open ? currentAdmin === "/admin" : onAdmin}
+                    current={currentAdmin === "/admin"}
                     icon={<AdminIcon className="h-6 w-6" />}
                     label="Admin"
                     tour={{ name: "admin-link", label: "Admin" }}
                   />
+                  {open && (
+                    <ul className="mt-0.5 flex flex-col gap-0.5">
+                      {RAIL_ADMIN_PAGES.map((section) => (
+                        <li key={section.href}>
+                          <SubLink href={section.href} active={section.href === currentAdmin} icon={ADMIN_ICONS[section.href as keyof typeof ADMIN_ICONS]}>
+                            {section.label}
+                          </SubLink>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
                 </div>
               )}
             </div>
@@ -451,7 +479,7 @@ function Item({
   );
 }
 
-/** A line under a heading in the open menu: a category. */
+/** A line under a heading in the open menu: a category, or an admin page. */
 function SubLink({ href, active, icon, children }: { href: string; active: boolean; icon: ReactNode; children: ReactNode }) {
   return (
     <Link

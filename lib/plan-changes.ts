@@ -30,7 +30,7 @@ import {
   type ChangeSeen,
   type RenewalReason,
 } from "./plan-change";
-import { formatCents, quote, type PricingConfig } from "./pricing";
+import { SEAT_PRICE_NOT_YET_PAYABLE, chargeableAsOnePrice, formatCents, quote, type PricingConfig } from "./pricing";
 import { STRIPE_INVOICE_PREFIX, STRIPE_PORTAL_PREFIX, type FetchSubscription, type PlanGateway, type SubscriptionState } from "./stripe";
 
 /**
@@ -193,6 +193,10 @@ async function prepare(clinicId: string, request: ChangeRequest, deps: PlanChang
   if (result.quote.band === "enterprise" || !amounts) {
     return refused(`More than ${config.seats.clinicMax} surgeon seats is set up by Pulse 3D by agreement, so there is no card payment for it here. ${PULSE_CONTACT_WORDS}`);
   }
+
+  // Stripe charges one price times a quantity of seats. A seat price shape version with more than one seat needs two
+  // lines (pricing part 2, not built yet), so the change is refused rather than charged a different amount than shown.
+  if (!chargeableAsOnePrice(amounts)) return refused(SEAT_PRICE_NOT_YET_PAYABLE);
 
   // Is that the total the admin was looking at?
   if (checkSeen && (selection.seenVersionId !== version.id || selection.seenTotalCents !== amounts.totalCents)) {

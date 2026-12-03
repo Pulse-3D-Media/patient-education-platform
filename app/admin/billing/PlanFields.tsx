@@ -217,7 +217,10 @@ export function RunningTotal({
             </p>
           </div>
           <p className="mt-1 text-sm text-ink-soft">
-            {formatCents(amounts.perSeatCents)} per surgeon seat per {amounts.interval}, times {amounts.seats} {amounts.seats === 1 ? "seat" : "seats"}. In US dollars.
+            {/* A version with the seat price shape (extraSeatCents set) prices the first seat and each extra seat apart. */}
+            {amounts.extraSeatCents === null || amounts.extraSeatCents === undefined
+              ? `${formatCents(amounts.perSeatCents)} per surgeon seat per ${amounts.interval}, times ${amounts.seats} ${amounts.seats === 1 ? "seat" : "seats"}. In US dollars.`
+              : `${formatCents(amounts.perSeatCents)} for the first seat and ${formatCents(amounts.extraSeatCents)} for each extra seat, per ${amounts.interval}, for ${amounts.seats} ${amounts.seats === 1 ? "seat" : "seats"}. In US dollars.`}
             {before && ` ${before}`}
           </p>
         </>

@@ -138,6 +138,7 @@ The flow is `startCheckout()` in `lib/checkout.ts` (server only); its pure rules
   If a different attempt became the waiting one while this request ran (two tabs, different picks), this request closes its own page and says so.
   Stripe answers a repeated key with its **first** answer, so for a reused attempt the page's current state is asked for: already paid sends the admin to the return page, closed starts a fresh attempt.
 - **What Stripe is asked to charge** is `checkoutSessionParams()`, pure and tested: one line, the engine's per-seat amount for the interval as the unit price and the seats as the quantity.
+  A quote that cannot be charged that way (a seat price shape version with more than one seat, see "Pricing shape") is refused before Stripe is called, at checkout and on every plan change.
   **A yearly plan is a yearly price of the whole year's amount**, never the monthly amount with "year" on it.
   One fixed product (`PRODUCT_ID`); Stripe generates a Price object for each page, which is fine: our versioned engine is the pricing authority, not Stripe's price list.
   The only payment method type asked for is `card`, with a fixed quantity, no promotion codes, no trial and no tax.

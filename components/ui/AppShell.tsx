@@ -8,6 +8,7 @@ import { LOGO_HEIGHT, LOGO_URL, LOGO_WIDTH } from "@/lib/brand";
 import { SEARCH_MAX_LENGTH, SEARCH_PATH } from "@/lib/library-rows";
 import type { SetupReminder } from "@/lib/setup";
 import { ClinicLogo } from "./ClinicLogo";
+import { usePageFade } from "./motion";
 import { AccountButton } from "./AccountButton";
 import { SideRail, useRail, type NavCategory } from "./SideRail";
 import { TourHost } from "@/components/tour/TourHost";
@@ -117,6 +118,9 @@ export function AppShell({
   /** The phone's search box, open across the top bar. */
   const [searching, setSearching] = useState(false);
   const phoneMenuButton = useRef<HTMLButtonElement>(null);
+  // The page area fades in briefly after a move inside the app; the rail and top bar stay still (components/ui/motion.ts).
+  const page = useRef<HTMLDivElement>(null);
+  usePageFade(page);
 
   useEffect(() => {
     if (!searching) return;
@@ -221,7 +225,7 @@ export function AppShell({
       />
 
       {/* The page, with room kept for the rail from a tablet up. */}
-      <div className="min-w-0 flex-1 md:pl-16">{children}</div>
+      <div ref={page} className="min-w-0 flex-1 md:pl-16">{children}</div>
 
       {/* The quick tour: draws nothing, and loads none of its code, unless the address asks for it (components/tour). */}
       <TourHost isAdmin={showAdmin} />

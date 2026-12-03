@@ -107,7 +107,7 @@ function nothingWasAsked() {
   for (const flow of [reviewPlanChange, confirmPlanChange, cancelWaitingChange, openBillingPortal, findInvoiceToPay]) expect(flow).not.toHaveBeenCalled();
 }
 
-const SUMMARY = { included: ["KNEE", "HIP"], seats: 3, interval: "MONTH", perSeatCents: 8900, totalCents: 26700, fullLibrary: false, versionId: "cmversion0000000000000001", version: 4 } as const;
+const SUMMARY = { included: ["KNEE", "HIP"], seats: 3, interval: "MONTH", perSeatCents: 8900, extraSeatCents: null, totalCents: 26700, fullLibrary: false, versionId: "cmversion0000000000000001", version: 4 } as const;
 
 beforeEach(() => {
   vi.resetAllMocks();

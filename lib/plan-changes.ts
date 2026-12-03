@@ -30,7 +30,7 @@ import {
   type ChangeSeen,
   type RenewalReason,
 } from "./plan-change";
-import { SEAT_PRICE_NOT_YET_PAYABLE, chargeableAsOnePrice, formatCents, quote, type PricingConfig } from "./pricing";
+import { formatCents, quote, type PlanCharge, type PricingConfig } from "./pricing";
 import { STRIPE_INVOICE_PREFIX, STRIPE_PORTAL_PREFIX, type FetchSubscription, type PlanGateway, type SubscriptionState } from "./stripe";
 
 /**
@@ -85,6 +85,8 @@ export type ChangeSummary = {
   seats: number;
   interval: "MONTH" | "YEAR";
   perSeatCents: number;
+  /** The seat price shape's extra-seat amount, or null on the old shape. */
+  extraSeatCents: number | null;
   totalCents: number;
   fullLibrary: boolean;
   /** The pricing version it is quoted from: its id (sent back on Confirm) and its number (shown). */
@@ -194,10 +196,6 @@ async function prepare(clinicId: string, request: ChangeRequest, deps: PlanChang
     return refused(`More than ${config.seats.clinicMax} surgeon seats is set up by Pulse 3D by agreement, so there is no card payment for it here. ${PULSE_CONTACT_WORDS}`);
   }
 
-  // Stripe charges one price times a quantity of seats. A seat price shape version with more than one seat needs two
-  // lines (pricing part 2, not built yet), so the change is refused rather than charged a different amount than shown.
-  if (!chargeableAsOnePrice(amounts)) return refused(SEAT_PRICE_NOT_YET_PAYABLE);
-
   // Is that the total the admin was looking at?
   if (checkSeen && (selection.seenVersionId !== version.id || selection.seenTotalCents !== amounts.totalCents)) {
     return {
@@ -214,6 +212,9 @@ async function prepare(clinicId: string, request: ChangeRequest, deps: PlanChang
     surgeonSeats: selection.seats,
     interval: selection.interval,
     perSeatCents: amounts.perSeatCents,
+    // The seat price shape's extra-seat amount, or null on the old shape. A move between shapes (to or from a version
+    // with an extra-seat price) is always a move to other prices, so it waits for the renewal (classifyPlanChange).
+    extraSeatCents: amounts.extraSeatCents,
     totalCents: amounts.totalCents,
   };
   const change = classifyPlanChange(current, input);
@@ -230,6 +231,7 @@ async function prepare(clinicId: string, request: ChangeRequest, deps: PlanChang
       seats: input.surgeonSeats,
       interval: input.interval,
       perSeatCents: input.perSeatCents,
+      extraSeatCents: input.extraSeatCents,
       totalCents: input.totalCents,
       fullLibrary: result.quote.fullLibrary,
       versionId: version.id,
@@ -251,6 +253,13 @@ function stateProblem(state: SubscriptionState | null, basePlanId: string, custo
   if (state.planId !== basePlanId) return PLAN_MOVED_MESSAGE;
   return null;
 }
+
+/** The amounts Stripe is asked to charge for a plan, as lines (chargeLines in lib/pricing.ts). */
+const chargeOf = (plan: { perSeatCents: number; extraSeatCents?: number | null; surgeonSeats?: number; seats?: number }): PlanCharge => ({
+  perSeatCents: plan.perSeatCents,
+  extraSeatCents: plan.extraSeatCents ?? null,
+  seats: (plan.surgeonSeats ?? plan.seats) as number,
+});
 
 const whole = (date: Date) => new Date(Math.floor(date.getTime() / 1000) * 1000);
 
@@ -277,7 +286,7 @@ export async function reviewPlanChange(args: { clinicId: string; request: Change
     return { kind: "refused", message: "A change is already scheduled for your next renewal. Cancel that one first, then make this one." };
   }
   const at = whole(deps.now ?? new Date());
-  const preview = await deps.gateway.previewUpgrade({ state, perSeatCents: summary.perSeatCents, interval: summary.interval, seats: summary.seats, at });
+  const preview = await deps.gateway.previewUpgrade({ state, charge: chargeOf(summary), interval: summary.interval, at });
   return { kind: "review", summary, now: { dueNowCents: preview.dueNowCents, at, renewsAt: state.periodEnd }, renewal: null };
 }
 
@@ -333,7 +342,7 @@ export async function confirmPlanChange(args: {
     const problem = stateProblem(first, basePlanId, customerId);
     if (problem || !first) return { kind: "refused", message: problem ?? NOT_FOUND };
     if (!seen.at || seen.dueNowCents === null || !reviewMomentIsUsable(seen.at, now, first.periodStart)) return { kind: "stale", message: REVIEW_AGAIN };
-    const preview = await gateway.previewUpgrade({ state: first, perSeatCents: input.perSeatCents, interval: input.interval, seats: input.surgeonSeats, at: seen.at });
+    const preview = await gateway.previewUpgrade({ state: first, charge: chargeOf(input), interval: input.interval, at: seen.at });
     if (preview.dueNowCents !== seen.dueNowCents) return { kind: "stale", message: REVIEW_AGAIN };
   }
 
@@ -346,8 +355,11 @@ export async function confirmPlanChange(args: {
     throw error;
   }
 
-  // Made before the lock is taken: it changes nothing by existing, and asking twice gives the same price.
-  const priceId = await gateway.ensurePrice({ planId, perSeatCents: input.perSeatCents, interval: input.interval });
+  // Made before the lock is taken: they change nothing by existing, and asking twice gives the same prices. A plan with
+  // extra seats gets two (the plan line's and the extra-seat line's); if Stripe fails between them, nothing has changed
+  // and a retry is handed the same two by their idempotency keys.
+  const charge = chargeOf(input);
+  const prices = await gateway.ensurePrice({ planId, charge, interval: input.interval });
 
   type Step = { kind: "refused"; message: string } | { kind: "already" } | { kind: "upgraded"; applied: boolean } | { kind: "scheduled"; at: Date };
   // ensureHeld() before each Stripe write: a change that has overrun its lock stops (withPlanChangeLock).
@@ -369,7 +381,7 @@ export async function confirmPlanChange(args: {
     if (change.timing === "now") {
       if (state.schedule?.next) return { kind: "refused", message: "A change is already scheduled for your next renewal. Cancel that one first, then make this one." };
       ensureHeld();
-      const done = await gateway.applyUpgrade({ state, planId, priceId, seats: input.surgeonSeats, at: seen.at as Date });
+      const done = await gateway.applyUpgrade({ state, planId, prices, charge, at: seen.at as Date });
       return { kind: "upgraded", applied: done.applied };
     }
 
@@ -377,7 +389,7 @@ export async function confirmPlanChange(args: {
     const waiting = state.schedule?.next?.planId ? await getPlanShape(clinicId, state.schedule.next.planId) : null;
     if (waiting && samePlanShape(waiting, input)) return { kind: "already" };
     ensureHeld();
-    const done = await gateway.scheduleChange({ state, planId, priceId, seats: input.surgeonSeats, interval: input.interval });
+    const done = await gateway.scheduleChange({ state, planId, prices, charge, interval: input.interval });
     return { kind: "scheduled", at: done.at };
   });
 

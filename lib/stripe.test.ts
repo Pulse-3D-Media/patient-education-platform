@@ -21,6 +21,7 @@ import {
   isTestSecretKey,
   snapshotFromSubscription,
   stateFromSubscription,
+  subscriptionItemsFor,
   verifyWebhook,
 } from "./stripe";
 
@@ -152,6 +153,36 @@ describe("eventRefs: the only two facts taken from a notification", () => {
   });
 });
 
+describe("subscriptionItemsFor: the exact lines a plan change sends", () => {
+  const plan = { kind: "plan" as const, quantity: 1, price: "price_p2" };
+  const extra = { kind: "extra" as const, quantity: 3, price: "price_e2" };
+
+  it("adds the extra-seat line when the subscription has none (one seat to four, or an old-shape plan moving to the seat price shape)", () => {
+    expect(subscriptionItemsFor({ itemId: "si_p", extraItem: null }, [plan, extra])).toEqual([
+      { id: "si_p", price: "price_p2", quantity: 1 },
+      { price: "price_e2", quantity: 3 },
+    ]);
+  });
+
+  it("changes the extra-seat line in place when there is one", () => {
+    expect(subscriptionItemsFor({ itemId: "si_p", extraItem: { id: "si_e", quantity: 1 } }, [plan, extra])).toEqual([
+      { id: "si_p", price: "price_p2", quantity: 1 },
+      { id: "si_e", price: "price_e2", quantity: 3 },
+    ]);
+  });
+
+  it("deletes the extra-seat line when the new plan has none (down to one seat, or back to a version without an extra-seat price)", () => {
+    expect(subscriptionItemsFor({ itemId: "si_p", extraItem: { id: "si_e", quantity: 2 } }, [{ kind: "plan", quantity: 3, price: "price_old" }])).toEqual([
+      { id: "si_p", price: "price_old", quantity: 3 },
+      { id: "si_e", deleted: true },
+    ]);
+  });
+
+  it("leaves an old-shape plan as the one line it always was", () => {
+    expect(subscriptionItemsFor({ itemId: "si_p", extraItem: null }, [{ kind: "plan", quantity: 4, price: "price_x" }])).toEqual([{ id: "si_p", price: "price_x", quantity: 4 }]);
+  });
+});
+
 describe("snapshotFromSubscription", () => {
   function subscription(overrides: Record<string, unknown> = {}) {
     return {
@@ -203,6 +234,25 @@ describe("snapshotFromSubscription", () => {
       }),
     );
     expect(changed).toMatchObject({ planId: "plan_1", itemPlanId: "plan_2", pendingPlanId: "plan_3", scheduledPlanId: "plan_4", scheduledAt: new Date(renewal * 1000) });
+  });
+
+  it("reads a two-line subscription back (the seat price shape): the plan from either line, and the earliest period end", () => {
+    const renewal = 1_793_491_200;
+    const two = snapshotFromSubscription(
+      subscription({
+        items: {
+          data: [
+            { id: "si_e", current_period_end: renewal, price: { id: "price_e", product: "p3d_patient_education_extra_seats", metadata: { billingPlanId: "plan_2" } } },
+            { id: "si_p", current_period_end: renewal, price: { id: "price_p", product: "p3d_patient_education_library", metadata: { billingPlanId: "plan_2" } } },
+          ],
+        },
+        pending_update: { subscription_items: [{ id: "si_new", price: { id: "price_e3", metadata: { billingPlanId: "plan_3" } } }] },
+      }),
+    );
+    expect(two).toMatchObject({ planId: "plan_1", itemPlanId: "plan_2", pendingPlanId: "plan_3", currentPeriodEnd: new Date(renewal * 1000), latestInvoicePaid: true });
+    // A first checkout's two lines carry no mark: the plan is the one on the subscription itself.
+    const first = snapshotFromSubscription(subscription({ items: { data: [{ current_period_end: renewal, price: { metadata: {} } }, { current_period_end: renewal, price: { metadata: {} } }] } }));
+    expect(first).toMatchObject({ planId: "plan_1", itemPlanId: null });
   });
 
   it("a schedule with nothing left to change, one that is over, or one that was not expanded schedules nothing", () => {
@@ -341,6 +391,17 @@ describe("checkoutSessionParams: exactly what Stripe is asked to charge", () => 
     ]);
   });
 
+  it("the seat price shape: the plan line once at the first-seat amount and the extra-seat line, its own product, for the other seats", () => {
+    const month = { interval: "month", interval_count: 1 };
+    expect(checkoutSessionParams({ ...args, extraSeatCents: 2000 }).line_items).toEqual([
+      { quantity: 1, price_data: { currency: "usd", product: "p3d_patient_education_library", unit_amount: 8900, recurring: month } },
+      { quantity: 3, price_data: { currency: "usd", product: "p3d_patient_education_extra_seats", unit_amount: 2000, recurring: month } },
+    ]);
+    // One seat: one line. Null: the old shape, one line times the seats.
+    expect(checkoutSessionParams({ ...args, seats: 1, extraSeatCents: 2000 }).line_items).toHaveLength(1);
+    expect(checkoutSessionParams({ ...args, extraSeatCents: null }).line_items).toEqual(checkoutSessionParams(args).line_items);
+  });
+
   it("yearly: a yearly price of the whole year's amount, once a year", () => {
     const params = checkoutSessionParams({ ...args, interval: "YEAR", perSeatCents: 89000 });
     expect(params.line_items?.[0].price_data).toMatchObject({ unit_amount: 89000, recurring: { interval: "year", interval_count: 1 } });
@@ -396,6 +457,7 @@ describe("stateFromSubscription: what a plan change reads", () => {
       status: "active",
       itemId: "si_1",
       quantity: 3,
+      extraItem: null,
       planId: "plan_1",
       periodStart: new Date((renewal - 2_592_000) * 1000),
       periodEnd: new Date(renewal * 1000),
@@ -442,6 +504,19 @@ describe("stateFromSubscription: what a plan change reads", () => {
     expect(stateFromSubscription(subscription({ schedule: "sub_sched_9" }))?.schedule).toEqual({ id: "sub_sched_9", next: null });
 
     expect(stateFromSubscription(subscription({ cancel_at_period_end: true }))?.cancelAt).toEqual(new Date(renewal * 1000));
+  });
+
+  it("reads a two-line subscription (the seat price shape): the plan line and the extra-seat line, told apart by product, in either order", () => {
+    const lines = [
+      { id: "si_extra", quantity: 4, current_period_start: renewal - 2_592_000, current_period_end: renewal, price: { id: "price_e", product: "p3d_patient_education_extra_seats", metadata: {} } },
+      { id: "si_plan", quantity: 1, current_period_start: renewal - 2_592_000, current_period_end: renewal, price: { id: "price_p", product: { id: "p3d_patient_education_library" }, metadata: {} } },
+    ];
+    expect(stateFromSubscription(subscription({ items: { data: lines } }))).toMatchObject({ itemId: "si_plan", quantity: 1, extraItem: { id: "si_extra", quantity: 4 }, planId: "plan_1" });
+    // After a change, both prices carry the plan's mark; either line names it.
+    const marked = lines.map((line, index) => ({ ...line, price: { ...line.price, metadata: index === 0 ? { billingPlanId: "plan_2" } : {} } }));
+    expect(stateFromSubscription(subscription({ items: { data: marked } }))?.planId).toBe("plan_2");
+    // An extra-seat line alone is not a plan.
+    expect(stateFromSubscription(subscription({ items: { data: [lines[0]] } }))).toBeNull();
   });
 
   it("gives null, never a guess, for a subscription with no customer or no line", () => {

@@ -43,9 +43,10 @@ import { CATEGORY_DEFAULTS } from "./categories";
  *
  * THE ONE ROUNDING: the billable amount for one seat for the interval
  * (month or year) is rounded to the cent exactly once, after the founding
- * offer if there is one, and the total is that times the number of seats.
- * Stripe will be given the same per-seat amount as the unit price and the
- * seats as the quantity, so what the calculator shows and what the card is
+ * offer if there is one, and so is the extra-seat amount on the seat price
+ * shape. The total is built from those whole amounts only, and Stripe is
+ * given the very same amounts as unit prices with the seats as quantities
+ * (chargeLines below), so what the calculator shows and what the card is
  * charged cannot differ. The "monthly equivalent" of a yearly price is for
  * display only and is never charged.
  */
@@ -553,18 +554,47 @@ export function quote(config: PricingConfig, input: QuoteInput): QuoteResult {
 // numbers out, and back, with no floating point in between.
 // ---------------------------------------------------------------------------
 
+/** What a plan is charged per interval, as the server stored it: the first-seat price, the extra-seat price (null on the old shape) and the seats. */
+export type PlanCharge = { perSeatCents: number; extraSeatCents: number | null; seats: number };
+
 /**
- * Can Stripe charge these amounts as it does today, one price times a quantity of seats?
- * True on every old-shape quote and on a one-seat quote of the seat price shape; false when extra seats are priced
- * differently from the first, which needs the two-line charge that is not built yet (pricing part 2). Checkout and
- * plan changes refuse a quote this says no to, so the amount shown always equals the amount charged.
+ * One line of the Stripe subscription. "plan" is the plan itself (on the old shape, every seat; on the seat price shape,
+ * the first seat), "extra" is the seats after the first on the seat price shape.
  */
-export function chargeableAsOnePrice(amounts: Pick<QuoteAmounts, "perSeatCents" | "seats" | "totalCents">): boolean {
-  return amounts.totalCents === amounts.perSeatCents * amounts.seats;
+export type ChargeLine = { kind: "plan" | "extra"; unitCents: number; quantity: number };
+
+/**
+ * The lines Stripe is asked to charge for a plan, so that Stripe's own multiplication gives exactly the engine's total.
+ *
+ *   Old shape (no extra-seat price): one line, the per-seat amount times the seats, as it has always been.
+ *   Seat price shape: the plan line, the first-seat amount once, and, from two seats up, an extra-seat line, the
+ *   extra-seat amount times the seats after the first. One seat has no second line.
+ *
+ * An extra-seat price of 0 still gets its line, at $0.00, so Stripe's invoice says how many seats there are.
+ */
+export function chargeLines(charge: PlanCharge): ChargeLine[] {
+  if (charge.extraSeatCents === null) return [{ kind: "plan", unitCents: charge.perSeatCents, quantity: charge.seats }];
+  const lines: ChargeLine[] = [{ kind: "plan", unitCents: charge.perSeatCents, quantity: 1 }];
+  if (charge.seats > 1) lines.push({ kind: "extra", unitCents: charge.extraSeatCents, quantity: charge.seats - 1 });
+  return lines;
 }
 
-/** The plain sentence a clinic sees when chargeableAsOnePrice() says no. */
-export const SEAT_PRICE_NOT_YET_PAYABLE = "A plan with more than one seat cannot be paid by card here yet. Choose one seat for now, or ask Pulse 3D to set it up.";
+/** What those lines come to: the plan's total for the interval. */
+export function chargeTotalCents(charge: PlanCharge): number {
+  return chargeLines(charge).reduce((sum, line) => sum + line.unitCents * line.quantity, 0);
+}
+
+/**
+ * How a plan's price is put into words wherever a price may be shown (never the library), so every screen says it the
+ * same way: "$89.00 for the first seat and $20.00 for each extra seat, per month, for 3 seats" on the seat price shape,
+ * "$59.00 per surgeon seat per month, times 3 seats" on the old one.
+ */
+export function seatPriceWords(charge: { perSeatCents: number; extraSeatCents?: number | null; seats: number }, interval: Interval | "MONTH" | "YEAR"): string {
+  const per = interval === "year" || interval === "YEAR" ? "year" : "month";
+  const seats = `${charge.seats} ${charge.seats === 1 ? "seat" : "seats"}`;
+  if (charge.extraSeatCents === null || charge.extraSeatCents === undefined) return `${formatCents(charge.perSeatCents)} per surgeon seat per ${per}, times ${seats}`;
+  return `${formatCents(charge.perSeatCents)} for the first seat and ${formatCents(charge.extraSeatCents)} for each extra seat, per ${per}, for ${seats}`;
+}
 
 /** 5900 as "$59.00"; 138900 as "$1,389.00". */
 export function formatCents(cents: number): string {

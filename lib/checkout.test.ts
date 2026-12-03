@@ -11,7 +11,7 @@ import { setClinicManagedByPulse, setClinicStatusByStaff } from "./db/clinics";
 import { listSellableCategories } from "./db/category-config";
 import { createPricingVersion, getActivePricing, type CurrentPricing } from "./db/pricing";
 import { OLD_SHAPE_PRICING } from "./pricing.fixtures";
-import { DEFAULT_PRICING_CONFIG, SEAT_PRICE_NOT_YET_PAYABLE, type PricingConfig } from "./pricing";
+import { DEFAULT_PRICING_CONFIG, type PricingConfig } from "./pricing";
 import { checkoutIdempotencyKey, checkoutSessionParams, type CheckoutGateway, type CheckoutSessionArgs, type CheckoutSessionInfo } from "./stripe";
 
 /**
@@ -274,6 +274,105 @@ describe("startCheckout: the amounts", () => {
   });
 });
 
+describe("startCheckout: the seat price shape is charged as two lines (pricing part 2)", () => {
+  const PLAN = "p3d_patient_education_library";
+  const EXTRA = "p3d_patient_education_extra_seats";
+  const line = (product: string, unit: number, quantity: number, interval: "month" | "year" = "month") => ({
+    quantity,
+    price_data: { currency: "usd", product, unit_amount: unit, recurring: { interval, interval_count: 1 } },
+  });
+
+  async function buy(label: string, config: PricingConfig, selection: PlanSelection, flow?: "billing" | "signup" | "signup-card") {
+    activeIs(versionA, config);
+    const fake = fakeStripe();
+    const clinicId = await makeClinic(label);
+    const result = await startCheckout({ clinicId, selection, actor, origin: ORIGIN, flow, deps: depsFor(fake) });
+    return { fake, clinicId, result, plans: await plansOf(clinicId) };
+  }
+
+  it("three seats: the plan line once at the rung price and the extra-seat line for the other two, adding up to the total shown", async () => {
+    // $59 for the first seat and $20 for each of the other two is $99.
+    const { fake, result, plans } = await buy("seat price, three seats", DEFAULT_PRICING_CONFIG, pick(["KNEE"], 3, "MONTH", 9900));
+    expect(result.kind).toBe("redirect");
+    expect(checkoutSessionParams(fake.sessions[0].args).line_items).toEqual([line(PLAN, 5900, 1), line(EXTRA, 2000, 2)]);
+    expect(plans).toHaveLength(1);
+    expect(plans[0]).toMatchObject({ surgeonSeats: 3, perSeatCents: 5900, extraSeatCents: 2000, totalCents: 9900 });
+  });
+
+  it("one seat: one line, no extra-seat line", async () => {
+    const { fake, plans } = await buy("seat price, one seat", DEFAULT_PRICING_CONFIG, pick(["KNEE"], 1, "MONTH", 5900));
+    expect(checkoutSessionParams(fake.sessions[0].args).line_items).toEqual([line(PLAN, 5900, 1)]);
+    expect(plans[0]).toMatchObject({ surgeonSeats: 1, perSeatCents: 5900, extraSeatCents: 2000, totalCents: 5900 });
+  });
+
+  it("twenty seats checks out; twenty-one is refused as self-serve before anything is made", async () => {
+    // Two categories: $89 plus 19 times $20 is $469.
+    const { fake, plans } = await buy("seat price, twenty", DEFAULT_PRICING_CONFIG, pick(["KNEE", "HIP"], 20, "MONTH", 46900));
+    expect(checkoutSessionParams(fake.sessions[0].args).line_items).toEqual([line(PLAN, 8900, 1), line(EXTRA, 2000, 19)]);
+    expect(plans[0]).toMatchObject({ totalCents: 46900 });
+
+    const over = await buy("seat price, twenty-one", DEFAULT_PRICING_CONFIG, pick(["KNEE", "HIP"], 21, "MONTH", 48900));
+    expect(over.result).toMatchObject({ kind: "refused", message: expect.stringContaining("More than 20 surgeon seats") });
+    expect(over.fake.calls).toEqual({ createCustomer: 0, createSession: 0, expireSession: 0 });
+    expect(over.plans).toHaveLength(0);
+  });
+
+  it("yearly: both lines are yearly prices of ten months each", async () => {
+    // $590 for the first seat's year and $200 for each other seat's year: $590 + 4 x $200 = $1,390.
+    const { fake, plans } = await buy("seat price, yearly", DEFAULT_PRICING_CONFIG, pick(["KNEE"], 5, "YEAR", 139000));
+    expect(checkoutSessionParams(fake.sessions[0].args).line_items).toEqual([line(PLAN, 59000, 1, "year"), line(EXTRA, 20000, 4, "year")]);
+    expect(plans[0]).toMatchObject({ interval: "YEAR", perSeatCents: 59000, extraSeatCents: 20000, totalCents: 139000 });
+  });
+
+  it("the card form inside sign-up gets the same two lines", async () => {
+    const { fake, result } = await buy("seat price, card form", DEFAULT_PRICING_CONFIG, pick(["KNEE"], 2, "MONTH", 7900), "signup-card");
+    expect(result.kind).toBe("embedded");
+    const params = checkoutSessionParams(fake.sessions[0].args);
+    expect(params.ui_mode).toBe("embedded_page");
+    expect(params.line_items).toEqual([line(PLAN, 5900, 1), line(EXTRA, 2000, 1)]);
+  });
+
+  it("an old version is unchanged to the cent: one line, the per-seat price times the seats, and no extra-seat amount stored", async () => {
+    const { fake, plans } = await buy("old shape, three seats", OLD_SHAPE_PRICING, pick(["KNEE"], 3, "MONTH", 17700));
+    expect(checkoutSessionParams(fake.sessions[0].args).line_items).toEqual([line(PLAN, 5900, 3)]);
+    expect(plans[0]).toMatchObject({ perSeatCents: 5900, extraSeatCents: null, totalCents: 17700 });
+  });
+
+  it("a stored config with extraSeatCents null prices the old way", async () => {
+    const { fake, plans } = await buy("null extra, two seats", { ...OLD_SHAPE_PRICING, extraSeatCents: null }, pick(["KNEE"], 2, "MONTH", 11800));
+    expect(checkoutSessionParams(fake.sessions[0].args).line_items).toEqual([line(PLAN, 5900, 2)]);
+    expect(plans[0]).toMatchObject({ extraSeatCents: null, totalCents: 11800 });
+  });
+
+  it("an extra-seat price of 0: the extra seats are on the invoice at $0.00, and the total is the first seat alone", async () => {
+    const { fake, plans } = await buy("zero extra", { ...DEFAULT_PRICING_CONFIG, extraSeatCents: 0 }, pick(["KNEE"], 4, "MONTH", 5900));
+    expect(checkoutSessionParams(fake.sessions[0].args).line_items).toEqual([line(PLAN, 5900, 1), line(EXTRA, 0, 3)]);
+    expect(plans[0]).toMatchObject({ extraSeatCents: 0, totalCents: 5900 });
+  });
+
+  it("a total the admin did not see is answered with the server's own, and nothing is made", async () => {
+    // The browser believed three seats were three times $59.
+    const { fake, result, plans } = await buy("seat price, stale", DEFAULT_PRICING_CONFIG, pick(["KNEE"], 3, "MONTH", 17700));
+    expect(result).toEqual({ kind: "changed", message: expect.stringContaining("$99.00 per month") });
+    expect(fake.calls.createSession).toBe(0);
+    expect(plans).toHaveLength(0);
+  });
+
+  it("a repeated press finds the same attempt and the same page; a different seat count is a different attempt with its own page key", async () => {
+    activeIs(versionA, DEFAULT_PRICING_CONFIG);
+    const fake = fakeStripe();
+    const clinicId = await makeClinic("seat price, repeat");
+    const first = await startCheckout({ clinicId, selection: pick(["KNEE"], 3, "MONTH", 9900), actor, origin: ORIGIN, deps: depsFor(fake) });
+    const again = await startCheckout({ clinicId, selection: pick(["KNEE"], 3, "MONTH", 9900), actor, origin: ORIGIN, deps: depsFor(fake) });
+    expect(again).toEqual(first);
+    expect(await plansOf(clinicId)).toHaveLength(1);
+    await startCheckout({ clinicId, selection: pick(["KNEE"], 2, "MONTH", 7900), actor, origin: ORIGIN, deps: depsFor(fake) });
+    const plans = await plansOf(clinicId);
+    expect(plans).toHaveLength(2);
+    expect(new Set(plans.map((plan) => checkoutIdempotencyKey(plan.id))).size).toBe(2);
+  });
+});
+
 describe("startCheckout: who may, and what is refused", () => {
   const knee = () => pick(["KNEE"], 1, "MONTH", 5900);
 
@@ -285,20 +384,6 @@ describe("startCheckout: who may, and what is refused", () => {
     expect(await plansOf(clinicId)).toHaveLength(0);
     return result;
   }
-
-  it("the seat price shape: more than one seat is refused before Stripe is called (part 2 builds the two-line charge), one seat checks out as before", async () => {
-    // $59 for the first seat and $20 for each of the other two is $99, which Stripe's one price times a quantity cannot charge.
-    activeIs(versionA, DEFAULT_PRICING_CONFIG);
-    expect(await refused(await makeClinic("seat price, three seats"), pick(["KNEE"], 3, "MONTH", 9900))).toEqual({ kind: "refused", message: SEAT_PRICE_NOT_YET_PAYABLE });
-
-    const fake = fakeStripe();
-    const clinicId = await makeClinic("seat price, one seat");
-    const result = await startCheckout({ clinicId, selection: knee(), actor, origin: ORIGIN, deps: depsFor(fake) });
-    expect(result.kind).toBe("redirect");
-    expect(checkoutSessionParams(fake.sessions[0].args).line_items).toEqual([
-      { quantity: 1, price_data: { currency: "usd", product: "p3d_patient_education_library", unit_amount: 5900, recurring: { interval: "month", interval_count: 1 } } },
-    ]);
-  });
 
   it("a hospital is refused, whatever seats it asks for", async () => {
     expect(await refused(await makeClinic("hospital", { practiceType: "HOSPITAL" }))).toMatchObject({ kind: "refused", message: expect.stringContaining("Hospitals") });

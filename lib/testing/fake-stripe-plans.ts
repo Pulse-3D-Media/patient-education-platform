@@ -1,5 +1,6 @@
 import type { SubscriptionSnapshot } from "../billing-state";
-import type { PlanGateway, SubscriptionState } from "../stripe";
+import { chargeLines, type PlanCharge } from "../pricing";
+import type { PlanGateway, PlanPrices, SubscriptionState } from "../stripe";
 
 /**
  * An in-memory stand-in for the parts of Stripe a plan change uses, for the
@@ -8,7 +9,11 @@ import type { PlanGateway, SubscriptionState } from "../stripe";
  * It behaves the way the real Stripe was SEEN to behave in test mode
  * (October 2026, on a Stripe test clock) where these rules depend on it:
  *
- *   - A price is made once per accepted plan and carries that plan's id.
+ *   - A price is made once per accepted plan and line, and carries that plan's id.
+ *   - A seat price shape plan with more than one seat has two lines on one
+ *     subscription: the plan (quantity 1) and the extra seats. Every line moves
+ *     in one request, so both move or neither does (seen in test mode,
+ *     December 2026).
  *   - An upgrade is charged at once. If the card works, the subscription
  *     moves to the new price. If the card is declined, or the bank wants the
  *     admin to approve the charge, the subscription DOES NOT MOVE: Stripe
@@ -28,7 +33,9 @@ import type { PlanGateway, SubscriptionState } from "../stripe";
 type Interval = "MONTH" | "YEAR";
 type Card = "good" | "declined" | "needs-approval";
 
-type FakePrice = { id: string; planId: string | null; unitAmount: number; interval: Interval };
+type Kind = "plan" | "extra";
+type FakePrice = { id: string; planId: string | null; unitAmount: number; interval: Interval; kind: Kind };
+type FakeLine = { priceId: string; quantity: number };
 type FakeInvoice = { id: string; status: "paid" | "open" | "void"; dueCents: number };
 type FakeSubscription = {
   id: string;
@@ -39,12 +46,14 @@ type FakeSubscription = {
   itemId: string;
   priceId: string;
   quantity: number;
+  /** The extra-seat line, when the plan has one. */
+  extra: { itemId: string; priceId: string; quantity: number } | null;
   periodStart: Date;
   periodEnd: Date;
   cancelAt: Date | null;
   latestInvoice: FakeInvoice;
-  pending: { priceId: string; quantity: number; invoiceId: string } | null;
-  schedule: { id: string; next: { priceId: string; quantity: number; planId: string; interval: Interval } | null } | null;
+  pending: { priceId: string; quantity: number; extra: FakeLine | null; invoiceId: string } | null;
+  schedule: { id: string; next: { priceId: string; quantity: number; extra: FakeLine | null; planId: string; interval: Interval } | null } | null;
 };
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -57,7 +66,9 @@ export function fakePlanStripe(tag: string) {
   const next = (prefix: string) => `${prefix}_vitest${tag}${(serial += 1)}`;
 
   const prices = new Map<string, FakePrice>();
-  const priceByPlan = new Map<string, string>();
+  const priceByPlan = new Map<string, PlanPrices>();
+  /** Every request a plan change sent, with its lines, so the tests read exactly what Stripe was asked. */
+  const sent: { call: "previewUpgrade" | "applyUpgrade" | "scheduleChange"; lines: { kind: Kind; unitAmount: number; quantity: number }[] }[] = [];
   const subscriptions = new Map<string, FakeSubscription>();
   const cards = new Map<string, Card>();
   const upgradeAnswers = new Map<string, { applied: boolean }>();
@@ -85,12 +96,29 @@ export function fakePlanStripe(tag: string) {
     return priceOf(s.priceId).planId ?? s.metadataPlanId;
   }
 
-  /** What a move to this price and quantity would cost today: the unused part of the old plan is credited, the rest of the period is charged at the new one. */
-  function proration(s: FakeSubscription, unitAmount: number, quantity: number, at: Date): number {
+  /** What a subscription's lines come to for one period. */
+  function periodAmount(s: { priceId: string; quantity: number; extra: FakeLine | null }): number {
+    return priceOf(s.priceId).unitAmount * s.quantity + (s.extra ? priceOf(s.extra.priceId).unitAmount * s.extra.quantity : 0);
+  }
+
+  /** What a move to these lines would cost today: the unused part of the old plan is credited, the rest of the period is charged at the new one. */
+  function proration(s: FakeSubscription, newAmount: number, at: Date): number {
     const whole = s.periodEnd.getTime() - s.periodStart.getTime();
     const left = Math.max(0, Math.min(whole, s.periodEnd.getTime() - at.getTime()));
-    const old = priceOf(s.priceId).unitAmount * s.quantity;
-    return Math.round((unitAmount * quantity * left) / whole) - Math.round((old * left) / whole);
+    return Math.round((newAmount * left) / whole) - Math.round((periodAmount(s) * left) / whole);
+  }
+
+  /** The lines a plan is charged as, priced. */
+  const linesOf = (charge: PlanCharge) => chargeLines(charge).map((line) => ({ kind: line.kind, unitAmount: line.unitCents, quantity: line.quantity }));
+  const amountOf = (charge: PlanCharge) => linesOf(charge).reduce((sum, line) => sum + line.unitAmount * line.quantity, 0);
+
+  /** The subscription's new lines from a plan's prices. */
+  function newLines(prices: PlanPrices, charge: PlanCharge) {
+    const lines = chargeLines(charge);
+    const plan = lines[0];
+    const extra = lines.find((line) => line.kind === "extra");
+    if (extra && !prices.extraPriceId) throw new Error("A plan with extra seats needs its extra-seat price.");
+    return { priceId: prices.planPriceId, quantity: plan.quantity, extra: extra ? { priceId: prices.extraPriceId as string, quantity: extra.quantity } : null };
   }
 
   function stateOf(s: FakeSubscription): SubscriptionState {
@@ -100,6 +128,7 @@ export function fakePlanStripe(tag: string) {
       status: s.status,
       itemId: s.itemId,
       quantity: s.quantity,
+      extraItem: s.extra ? { id: s.extra.itemId, quantity: s.extra.quantity } : null,
       planId: planOn(s),
       periodStart: s.periodStart,
       periodEnd: s.periodEnd,
@@ -117,24 +146,31 @@ export function fakePlanStripe(tag: string) {
       return found ? stateOf(found) : null;
     },
 
-    async ensurePrice({ planId, perSeatCents, interval }) {
+    async ensurePrice({ planId, charge, interval }) {
       calls.ensurePrice += 1;
       outage("ensurePrice");
       const before = priceByPlan.get(planId);
-      if (before) return before;
-      const id = next("price");
-      prices.set(id, { id, planId, unitAmount: perSeatCents, interval });
-      priceByPlan.set(planId, id);
-      return id;
+      if (before) return { ...before };
+      const make = (kind: Kind, unitAmount: number) => {
+        const id = next("price");
+        prices.set(id, { id, planId, unitAmount, interval, kind });
+        return id;
+      };
+      const lines = chargeLines(charge);
+      const extra = lines.find((line) => line.kind === "extra");
+      const made = { planPriceId: make("plan", lines[0].unitCents), extraPriceId: extra ? make("extra", extra.unitCents) : null };
+      priceByPlan.set(planId, made);
+      return { ...made };
     },
 
-    async previewUpgrade({ state, perSeatCents, seats, at }) {
+    async previewUpgrade({ state, charge, at }) {
       calls.previewUpgrade += 1;
       outage("previewUpgrade");
-      return { dueNowCents: proration(sub(state.subscriptionId), perSeatCents, seats, at) };
+      sent.push({ call: "previewUpgrade", lines: linesOf(charge) });
+      return { dueNowCents: proration(sub(state.subscriptionId), amountOf(charge), at) };
     },
 
-    async applyUpgrade({ state, planId, priceId, seats, at }) {
+    async applyUpgrade({ state, planId, prices: planPrices, charge, at }) {
       calls.applyUpgrade += 1;
       outage("applyUpgrade");
       const before = upgradeAnswers.get(planId);
@@ -145,19 +181,22 @@ export function fakePlanStripe(tag: string) {
         await run();
       }
       const s = sub(state.subscriptionId);
-      if (s.itemId !== state.itemId) throw new Error("No subscription item with this ID on the subscription.");
-      const dueCents = proration(s, priceOf(priceId).unitAmount, seats, at);
+      if (s.itemId !== state.itemId || (s.extra?.itemId ?? null) !== (state.extraItem?.id ?? null)) throw new Error("No subscription item with this ID on the subscription.");
+      sent.push({ call: "applyUpgrade", lines: linesOf(charge) });
+      const lines = newLines(planPrices, charge);
+      const dueCents = proration(s, amountOf(charge), at);
       const card = cards.get(s.customerId) ?? "good";
       const invoiceId = next("in");
       let answer: { applied: boolean };
       if (card === "good" || dueCents <= 0) {
-        s.priceId = priceId;
-        s.quantity = seats;
+        s.priceId = lines.priceId;
+        s.quantity = lines.quantity;
+        s.extra = lines.extra ? { itemId: s.extra?.itemId ?? next("si"), ...lines.extra } : null;
         s.pending = null;
         s.latestInvoice = { id: invoiceId, status: "paid", dueCents };
         answer = { applied: true };
       } else {
-        s.pending = { priceId, quantity: seats, invoiceId };
+        s.pending = { ...lines, invoiceId };
         s.latestInvoice = { id: invoiceId, status: "open", dueCents };
         answer = { applied: false };
       }
@@ -165,16 +204,17 @@ export function fakePlanStripe(tag: string) {
       return { ...answer };
     },
 
-    async scheduleChange({ state, planId, priceId, seats, interval }) {
+    async scheduleChange({ state, planId, prices: planPrices, charge, interval }) {
       calls.scheduleChange += 1;
       outage("scheduleChange");
+      sent.push({ call: "scheduleChange", lines: linesOf(charge) });
       if (beforeChange) {
         const run = beforeChange;
         beforeChange = null;
         await run();
       }
       const s = sub(state.subscriptionId);
-      s.schedule = { id: s.schedule?.id ?? next("sub_sched"), next: { priceId, quantity: seats, planId, interval } };
+      s.schedule = { id: s.schedule?.id ?? next("sub_sched"), next: { ...newLines(planPrices, charge), planId, interval } };
       return { at: s.periodEnd };
     },
 
@@ -225,15 +265,24 @@ export function fakePlanStripe(tag: string) {
     gateway,
     fetchSubscription,
     calls,
+    sent,
     failNext,
     portalVisits,
     subscriptions,
     newCustomerId: () => next("cus"),
 
     /** A subscription as a first checkout leaves it: paid, on a price with no plan mark, the plan id on the subscription itself. */
-    start(args: { customerId: string; planId: string; perSeatCents: number; seats: number; interval: Interval; periodStart: Date }) {
+    start(args: { customerId: string; planId: string; perSeatCents: number; extraSeatCents?: number | null; seats: number; interval: Interval; periodStart: Date }) {
+      const lines = chargeLines({ perSeatCents: args.perSeatCents, extraSeatCents: args.extraSeatCents ?? null, seats: args.seats });
       const priceId = next("price");
-      prices.set(priceId, { id: priceId, planId: null, unitAmount: args.perSeatCents, interval: args.interval });
+      prices.set(priceId, { id: priceId, planId: null, unitAmount: args.perSeatCents, interval: args.interval, kind: "plan" });
+      const extraLine = lines.find((line) => line.kind === "extra");
+      let extra: FakeSubscription["extra"] = null;
+      if (extraLine) {
+        const extraPriceId = next("price");
+        prices.set(extraPriceId, { id: extraPriceId, planId: null, unitAmount: extraLine.unitCents, interval: args.interval, kind: "extra" });
+        extra = { itemId: next("si"), priceId: extraPriceId, quantity: extraLine.quantity };
+      }
       const id = next("sub");
       subscriptions.set(id, {
         id,
@@ -242,11 +291,12 @@ export function fakePlanStripe(tag: string) {
         metadataPlanId: args.planId,
         itemId: next("si"),
         priceId,
-        quantity: args.seats,
+        quantity: lines[0].quantity,
+        extra,
         periodStart: args.periodStart,
         periodEnd: new Date(args.periodStart.getTime() + periodLength(args.interval)),
         cancelAt: null,
-        latestInvoice: { id: next("in"), status: "paid", dueCents: args.perSeatCents * args.seats },
+        latestInvoice: { id: next("in"), status: "paid", dueCents: lines.reduce((sum, line) => sum + line.unitCents * line.quantity, 0) },
         pending: null,
         schedule: null,
       });
@@ -270,6 +320,7 @@ export function fakePlanStripe(tag: string) {
       if (s.pending) {
         s.priceId = s.pending.priceId;
         s.quantity = s.pending.quantity;
+        s.extra = s.pending.extra ? { itemId: s.extra?.itemId ?? next("si"), ...s.pending.extra } : null;
         s.pending = null;
       }
       if (s.status === "past_due") s.status = "active";
@@ -290,13 +341,14 @@ export function fakePlanStripe(tag: string) {
         s.priceId = s.schedule.next.priceId;
         s.quantity = s.schedule.next.quantity;
         s.itemId = next("si"); // Stripe gives the line a new id when a schedule's phase changes it.
+        s.extra = s.schedule.next.extra ? { itemId: next("si"), ...s.schedule.next.extra } : null;
         s.schedule = { id: s.schedule.id, next: null }; // Spent, but still attached.
       }
       const price = priceOf(s.priceId);
       s.periodStart = s.periodEnd;
       s.periodEnd = new Date(s.periodStart.getTime() + periodLength(price.interval));
       const paid = (cards.get(s.customerId) ?? "good") === "good";
-      s.latestInvoice = { id: next("in"), status: paid ? "paid" : "open", dueCents: price.unitAmount * s.quantity };
+      s.latestInvoice = { id: next("in"), status: paid ? "paid" : "open", dueCents: periodAmount(s) };
       s.status = paid ? "active" : "past_due";
     },
 
@@ -311,7 +363,22 @@ export function fakePlanStripe(tag: string) {
     onStripe(subscriptionId: string) {
       const s = sub(subscriptionId);
       const price = priceOf(s.priceId);
-      return { unitAmount: price.unitAmount, interval: price.interval, quantity: s.quantity, planId: planOn(s), pending: Boolean(s.pending), scheduled: s.schedule?.next ?? null, hasSchedule: Boolean(s.schedule) };
+      const extra = s.extra ? { unitAmount: priceOf(s.extra.priceId).unitAmount, quantity: s.extra.quantity } : null;
+      return {
+        unitAmount: price.unitAmount,
+        interval: price.interval,
+        quantity: s.quantity,
+        /** The extra-seat line, or null when the subscription has one line. */
+        extra,
+        /** Every line, as Stripe would list them: the plan line first. */
+        lines: [{ kind: "plan" as Kind, unitAmount: price.unitAmount, quantity: s.quantity }, ...(extra ? [{ kind: "extra" as Kind, ...extra }] : [])],
+        /** What one period comes to. */
+        periodCents: periodAmount(s),
+        planId: planOn(s),
+        pending: Boolean(s.pending),
+        scheduled: s.schedule?.next ?? null,
+        hasSchedule: Boolean(s.schedule),
+      };
     },
   };
 }

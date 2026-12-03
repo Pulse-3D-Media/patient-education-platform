@@ -3,7 +3,9 @@ import {
   CATEGORY_VALUES,
   DEFAULT_PRICING_CONFIG,
   bandFor,
-  chargeableAsOnePrice,
+  chargeLines,
+  chargeTotalCents,
+  seatPriceWords,
   bpToPercentText,
   centsToDollarsText,
   formatBp,
@@ -579,7 +581,7 @@ describe("the seat price shape (decided 2026-11-23)", () => {
   it("charges one seat the ladder price alone", () => {
     const { amounts } = amountsFor(NEW, { seats: 1, categories: firstCategories(2) });
     expect(amounts.totalCents).toBe(8900);
-    expect(chargeableAsOnePrice(amounts)).toBe(true);
+    expect(chargeLines({ ...amounts, extraSeatCents: amounts.extraSeatCents })).toEqual([{ kind: "plan", unitCents: 8900, quantity: 1 }]);
   });
 
   it("prices 20 seats self-serve and makes 21 a conversation with Pulse", () => {
@@ -616,8 +618,44 @@ describe("the seat price shape (decided 2026-11-23)", () => {
     expect(validatePricingConfig({ ...NEW, extraSeatCents: null }).ok).toBe(true);
   });
 
-  it("says Stripe cannot charge a new-shape plan of more than one seat as one price", () => {
-    expect(chargeableAsOnePrice(amountsFor(NEW, { seats: 2, categories: firstCategories(1) }).amounts)).toBe(false);
-    expect(chargeableAsOnePrice(amountsFor(OLD, { seats: 2, categories: firstCategories(1) }).amounts)).toBe(true);
+  it("is charged as the lines Stripe is given, which add up to the engine's total to the cent", () => {
+    for (const seats of [1, 2, 3, 10, 20]) {
+      for (const interval of ["month", "year"] as const) {
+        const { amounts } = amountsFor(NEW, { seats, categories: firstCategories(2), interval });
+        const charge = { perSeatCents: amounts.perSeatCents, extraSeatCents: amounts.extraSeatCents, seats };
+        expect(chargeTotalCents(charge)).toBe(amounts.totalCents);
+        const old = amountsFor({ ...OLD, seats: { soloMax: 1, clinicMax: 20 } }, { seats, categories: firstCategories(2), interval }).amounts;
+        expect(chargeTotalCents({ perSeatCents: old.perSeatCents, extraSeatCents: old.extraSeatCents, seats })).toBe(old.totalCents);
+      }
+    }
+    expect(chargeLines({ perSeatCents: 8900, extraSeatCents: 2000, seats: 10 })).toEqual([
+      { kind: "plan", unitCents: 8900, quantity: 1 },
+      { kind: "extra", unitCents: 2000, quantity: 9 },
+    ]);
+    expect(chargeLines({ perSeatCents: 8900, extraSeatCents: null, seats: 10 })).toEqual([{ kind: "plan", unitCents: 8900, quantity: 10 }]);
+    // An extra-seat price of 0 still lists the seats, at $0.00.
+    expect(chargeLines({ perSeatCents: 8900, extraSeatCents: 0, seats: 3 })).toEqual([
+      { kind: "plan", unitCents: 8900, quantity: 1 },
+      { kind: "extra", unitCents: 0, quantity: 2 },
+    ]);
+  });
+
+  it("the founding offer on the seat price shape takes the same share off both parts, each rounded once", () => {
+    const founding: PricingConfig = { ...NEW, foundingDiscountBp: 1250 };
+    const q = quote(founding, input({ seats: 3, categories: firstCategories(1), founding: true }));
+    if (!q.ok || !q.quote.amounts) throw new Error("no quote");
+    const amounts = q.quote.amounts;
+    // 12.5% off $59 is $51.625, rounded half up once to $51.63; 12.5% off $20 is $17.50.
+    expect(amounts.perSeatCents).toBe(5163);
+    expect(amounts.extraSeatCents).toBe(1750);
+    expect(amounts.totalCents).toBe(5163 + 2 * 1750);
+    expect(chargeTotalCents({ perSeatCents: amounts.perSeatCents, extraSeatCents: amounts.extraSeatCents, seats: 3 })).toBe(amounts.totalCents);
+    expect(amounts.savingsCents).toBe(5900 - 5163 + 2 * (2000 - 1750));
+  });
+
+  it("puts the price into words the same way everywhere", () => {
+    expect(seatPriceWords({ perSeatCents: 8900, extraSeatCents: 2000, seats: 3 }, "month")).toBe("$89.00 for the first seat and $20.00 for each extra seat, per month, for 3 seats");
+    expect(seatPriceWords({ perSeatCents: 89000, extraSeatCents: 20000, seats: 1 }, "YEAR")).toBe("$890.00 for the first seat and $200.00 for each extra seat, per year, for 1 seat");
+    expect(seatPriceWords({ perSeatCents: 5900, extraSeatCents: null, seats: 3 }, "MONTH")).toBe("$59.00 per surgeon seat per month, times 3 seats");
   });
 });

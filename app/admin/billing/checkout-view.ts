@@ -30,6 +30,8 @@ export type PlanFacts = {
   seats: number;
   interval: BillingInterval;
   perSeatCents: number;
+  /** The seat price shape's extra-seat amount, or null on the old shape. */
+  extraSeatCents: number | null;
   totalCents: number;
   acceptedAt: Date;
   acceptedByName: string;
@@ -110,6 +112,7 @@ function planFacts(row: PlanRow): PlanFacts {
     seats: row.surgeonSeats,
     interval: row.interval,
     perSeatCents: row.perSeatCents,
+    extraSeatCents: row.extraSeatCents,
     totalCents: row.totalCents,
     acceptedAt: row.createdAt,
     acceptedByName: row.acceptedByName,

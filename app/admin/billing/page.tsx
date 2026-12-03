@@ -12,7 +12,7 @@ import { getCategoryList } from "@/lib/db/category-config";
 import { requireClinicPage } from "@/lib/clinic";
 import { clinicIsOpen, type ClinicOpenFacts } from "@/lib/clinic-status";
 import { planLibraryGap } from "@/lib/plan-change";
-import { formatCents } from "@/lib/pricing";
+import { formatCents, seatPriceWords } from "@/lib/pricing";
 import { BILLING_HISTORY_LIMIT, type BillingHistoryEntry } from "@/lib/stripe";
 import { AdminFrame } from "../AdminFrame";
 import { DetailHeader, Facts } from "../DetailParts";
@@ -505,7 +505,7 @@ function PlanSection({
     });
     note = (
       <>
-        {formatCents(plan.perSeatCents)} per surgeon seat per {per}, times {plan.seats} {plan.seats === 1 ? "seat" : "seats"}, in US dollars. Accepted by {plan.acceptedByName} on{" "}
+        {seatPriceWords(plan, per)}, in US dollars. Accepted by {plan.acceptedByName} on{" "}
         {plan.acceptedAt.toLocaleDateString("en-US", DATE_WORDS)} at the prices on offer then (price list {plan.version}).
       </>
     );

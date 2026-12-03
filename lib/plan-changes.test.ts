@@ -11,7 +11,7 @@ import { OLD_SHAPE_PRICING } from "./pricing.fixtures";
 import { reserveSeat } from "./db/seats";
 import type { ChangeRequest, ChangeSeen } from "./plan-change";
 import { cancelWaitingChange, confirmAddSeat, confirmPlanChange, findInvoiceToPay, openBillingPortal, reviewAddSeat, reviewPlanChange, type ConfirmResult, type PlanChangeDeps } from "./plan-changes";
-import { DEFAULT_PRICING_CONFIG, SEAT_PRICE_NOT_YET_PAYABLE, quote, type PricingConfig } from "./pricing";
+import { DEFAULT_PRICING_CONFIG, quote, type PricingConfig } from "./pricing";
 import { clinicIsOpen } from "./clinic-status";
 import { fakePlanStripe, type FakePlanStripe } from "./testing/fake-stripe-plans";
 
@@ -57,6 +57,8 @@ const createdClinicIds: string[] = [];
 const createdVersionIds: string[] = [];
 let versionA = "";
 let versionB = "";
+/** Version C has the seat price shape: the rung price for the first seat, $20 for each seat after it. */
+let versionC = "";
 
 function activeIs(versionId: string, config: PricingConfig) {
   const pricing: CurrentPricing = {
@@ -69,24 +71,31 @@ function activeIs(versionId: string, config: PricingConfig) {
 type Fixture = { clinicId: string; customerId: string; subscriptionId: string; planId: string; fake: FakePlanStripe };
 
 /** A clinic with a paid subscription on version A's prices, as a confirmed first checkout leaves it. */
-async function makePayingClinic(label: string, plan: { categories: Category[]; seats: number; interval?: "MONTH" | "YEAR" }, fake: FakePlanStripe = fakePlanStripe(tag)): Promise<Fixture> {
+async function makePayingClinic(
+  label: string,
+  plan: { categories: Category[]; seats: number; interval?: "MONTH" | "YEAR"; seatPrice?: boolean },
+  fake: FakePlanStripe = fakePlanStripe(tag),
+): Promise<Fixture> {
   const interval = plan.interval ?? "MONTH";
-  const quoted = quote(OLD_SHAPE_PRICING, { seats: plan.seats, categories: plan.categories, interval: interval === "YEAR" ? "year" : "month", founding: false, practiceType: "clinic", sellable: ALL });
+  // `seatPrice`: on version C's prices (the seat price shape, two lines in Stripe) instead of version A's.
+  const config = plan.seatPrice ? DEFAULT_PRICING_CONFIG : OLD_SHAPE_PRICING;
+  const versionId = plan.seatPrice ? versionC : versionA;
+  const quoted = quote(config, { seats: plan.seats, categories: plan.categories, interval: interval === "YEAR" ? "year" : "month", founding: false, practiceType: "clinic", sellable: ALL });
   if (!quoted.ok || !quoted.quote.amounts) throw new Error("The fixture plan cannot be quoted.");
-  const { perSeatCents, totalCents } = quoted.quote.amounts;
+  const { perSeatCents, extraSeatCents, totalCents } = quoted.quote.amounts;
   const entitled = quoted.quote.entitledCategories;
 
   const clinic = await prisma.clinic.create({
-    data: { name: `Vitest plan change ${label} ${tag}`, practiceType: "CLINIC", status: "ACTIVE", categories: entitled, surgeonSeats: plan.seats, pricingVersionId: versionA },
+    data: { name: `Vitest plan change ${label} ${tag}`, practiceType: "CLINIC", status: "ACTIVE", categories: entitled, surgeonSeats: plan.seats, pricingVersionId: versionId },
     select: { id: true },
   });
   createdClinicIds.push(clinic.id);
   const row = await prisma.billingPlan.create({
-    data: { clinicId: clinic.id, pricingVersionId: versionA, categories: plan.categories, entitledCategories: entitled, surgeonSeats: plan.seats, interval, perSeatCents, totalCents, acceptedById: owner.id, acceptedByName: owner.name },
+    data: { clinicId: clinic.id, pricingVersionId: versionId, categories: plan.categories, entitledCategories: entitled, surgeonSeats: plan.seats, interval, perSeatCents, extraSeatCents, totalCents, acceptedById: owner.id, acceptedByName: owner.name },
     select: { id: true },
   });
   const customerId = fake.newCustomerId();
-  const subscriptionId = fake.start({ customerId, planId: row.id, perSeatCents, seats: plan.seats, interval, periodStart: PERIOD_START });
+  const subscriptionId = fake.start({ customerId, planId: row.id, perSeatCents, extraSeatCents, seats: plan.seats, interval, periodStart: PERIOD_START });
   await prisma.clinicBilling.create({
     data: { clinicId: clinic.id, stripeCustomerId: customerId, stripeSubscriptionId: subscriptionId, status: "ACTIVE", currentPlanId: row.id, currentPeriodEnd: fake.subscriptions.get(subscriptionId)?.periodEnd },
   });
@@ -121,7 +130,8 @@ beforeAll(async () => {
   const staff = { userId: "user_vitest", name: "Vitest" };
   versionA = (await createPricingVersion(OLD_SHAPE_PRICING, "Vitest plan change fixtures A. Never active.", staff)).id;
   versionB = (await createPricingVersion(CONFIG_B, "Vitest plan change fixtures B. Never active.", staff)).id;
-  createdVersionIds.push(versionA, versionB);
+  versionC = (await createPricingVersion(DEFAULT_PRICING_CONFIG, "Vitest plan change fixtures C, the seat price shape. Never active.", staff)).id;
+  createdVersionIds.push(versionA, versionB, versionC);
 });
 
 beforeEach(() => {
@@ -170,16 +180,6 @@ describe("an upgrade starts now, once it is paid for", () => {
     expect(log).toHaveLength(1);
     expect(log[0]).toContain("The plan change took effect.");
     expect(log[0]).toContain("The plan is now 1 category, 4 seats.");
-  });
-
-  it("the seat price shape: moving to a current version priced that way with more than one seat is refused, and nothing changes", async () => {
-    const f = await makePayingClinic("seat price move", { categories: ["KNEE"], seats: 2 });
-    activeIs(versionB, DEFAULT_PRICING_CONFIG);
-    // $59 + 2 x $20 = $99 a month for three seats: shown on the page, but not something Stripe's one price times a quantity can charge yet.
-    const review = await reviewPlanChange({ clinicId: f.clinicId, request: ask(["KNEE"], 3, "MONTH", 9900, { move: true, version: versionB }), deps: depsFor(f.fake) });
-    expect(review).toEqual({ kind: "refused", message: SEAT_PRICE_NOT_YET_PAYABLE });
-    expect(await plansOf(f.clinicId)).toHaveLength(1);
-    expect(f.fake.onStripe(f.subscriptionId)).toMatchObject({ quantity: 2, planId: f.planId });
   });
 
   it("one more category: the library opens it as soon as the payment is confirmed, and not before", async () => {
@@ -712,7 +712,7 @@ describe("when Stripe or the server fails partway", () => {
     // By hand in "Stripe": this clinic's subscription is moved to a price made for the OTHER clinic's plan.
     const sub = fake.subscriptions.get(f.subscriptionId);
     if (!sub) throw new Error("fixture");
-    sub.priceId = await fake.gateway.ensurePrice({ planId: other.planId, perSeatCents: 8900, interval: "MONTH" });
+    sub.priceId = (await fake.gateway.ensurePrice({ planId: other.planId, charge: { perSeatCents: 8900, extraSeatCents: null, seats: 5 }, interval: "MONTH" })).planPriceId;
     sub.quantity = 5;
 
     const result = await notify(f);
@@ -817,6 +817,167 @@ describe("Stripe's billing page, and recovering from a failed payment", () => {
 
     expect(await billingOf(f.clinicId)).toMatchObject({ status: "CANCELED", scheduledPlanId: null, scheduledChangeAt: null });
     expect((await logOf(f.clinicId)).at(-1)).toContain("The plan change that was scheduled will not happen.");
+  });
+});
+
+describe("the seat price shape: two lines in Stripe (pricing part 2)", () => {
+  const plan = (unitAmount: number, quantity: number) => ({ kind: "plan", unitAmount, quantity });
+  const extra = (unitAmount: number, quantity: number) => ({ kind: "extra", unitAmount, quantity });
+  /** What the fake charges today for a move from `from` to `to` cents a period, with two thirds of the period left. */
+  const dueFor = (from: number, to: number) => Math.round((to * 2) / 3) - Math.round((from * 2) / 3);
+
+  it("more seats now: the plan line stays at one, the extra-seat line takes the rest, and the review showed what Stripe charged", async () => {
+    // $59 + $20 = $79 for two seats; four seats are $59 + 3 x $20 = $119.
+    const f = await makePayingClinic("seat price up", { categories: ["KNEE"], seats: 2, seatPrice: true });
+    expect(f.fake.onStripe(f.subscriptionId).lines).toEqual([plan(5900, 1), extra(2000, 1)]);
+
+    const review = await reviewPlanChange({ clinicId: f.clinicId, request: ask(["KNEE"], 4, "MONTH", 11900, { version: versionC }), deps: depsFor(f.fake) });
+    expect(review).toMatchObject({ kind: "review", now: { dueNowCents: dueFor(7900, 11900) }, summary: { seats: 4, perSeatCents: 5900, extraSeatCents: 2000, totalCents: 11900 } });
+    expect(f.fake.sent.at(-1)).toEqual({ call: "previewUpgrade", lines: [plan(5900, 1), extra(2000, 3)] });
+
+    expect((await change(f, ask(["KNEE"], 4, "MONTH", 11900, { version: versionC }))).kind).toBe("changed");
+    expect(f.fake.sent.at(-1)).toEqual({ call: "applyUpgrade", lines: [plan(5900, 1), extra(2000, 3)] });
+    expect(f.fake.onStripe(f.subscriptionId)).toMatchObject({ lines: [plan(5900, 1), extra(2000, 3)], periodCents: 11900, pending: false });
+    const plans = await plansOf(f.clinicId);
+    expect(plans[1]).toMatchObject({ pricingVersionId: versionC, surgeonSeats: 4, perSeatCents: 5900, extraSeatCents: 2000, totalCents: 11900 });
+    expect(await clinicOf(f.clinicId)).toMatchObject({ surgeonSeats: 4 });
+    expect((await billingOf(f.clinicId)).currentPlanId).toBe(plans[1].id);
+  });
+
+  it("from one seat to two: the extra-seat line is added", async () => {
+    const f = await makePayingClinic("seat price one to two", { categories: ["KNEE"], seats: 1, seatPrice: true });
+    expect(f.fake.onStripe(f.subscriptionId).lines).toEqual([plan(5900, 1)]);
+    expect((await change(f, ask(["KNEE"], 2, "MONTH", 7900, { version: versionC }))).kind).toBe("changed");
+    expect(f.fake.onStripe(f.subscriptionId).lines).toEqual([plan(5900, 1), extra(2000, 1)]);
+  });
+
+  it("one more category now, with three seats: the plan line moves up a rung, the extra seats stay at $20", async () => {
+    const f = await makePayingClinic("seat price category", { categories: ["KNEE"], seats: 3, seatPrice: true });
+    expect((await change(f, ask(["KNEE", "HIP"], 3, "MONTH", 12900, { version: versionC }))).kind).toBe("changed");
+    expect(f.fake.onStripe(f.subscriptionId).lines).toEqual([plan(8900, 1), extra(2000, 2)]);
+  });
+
+  it("fewer seats waits for the renewal; down to one seat, the extra-seat line goes", async () => {
+    const f = await makePayingClinic("seat price down", { categories: ["KNEE"], seats: 3, seatPrice: true });
+    expect((await change(f, ask(["KNEE"], 1, "MONTH", 5900, { version: versionC }))).kind).toBe("scheduled");
+    expect(f.fake.sent.at(-1)).toEqual({ call: "scheduleChange", lines: [plan(5900, 1)] });
+    // Nothing changes until the renewal.
+    expect(f.fake.onStripe(f.subscriptionId).lines).toEqual([plan(5900, 1), extra(2000, 2)]);
+    f.fake.renew(f.subscriptionId);
+    expect(f.fake.onStripe(f.subscriptionId).lines).toEqual([plan(5900, 1)]);
+    await notify(f);
+    expect(await clinicOf(f.clinicId)).toMatchObject({ surgeonSeats: 1 });
+  });
+
+  it("monthly to yearly waits for the renewal, then both lines are yearly prices of ten months", async () => {
+    const f = await makePayingClinic("seat price yearly", { categories: ["KNEE"], seats: 3, seatPrice: true });
+    // $590 + 2 x $200 = $990 a year.
+    expect((await change(f, ask(["KNEE"], 3, "YEAR", 99000, { version: versionC }))).kind).toBe("scheduled");
+    expect(f.fake.sent.at(-1)).toEqual({ call: "scheduleChange", lines: [plan(59000, 1), extra(20000, 2)] });
+    f.fake.renew(f.subscriptionId);
+    expect(f.fake.onStripe(f.subscriptionId)).toMatchObject({ interval: "YEAR", lines: [plan(59000, 1), extra(20000, 2)], periodCents: 99000 });
+  });
+
+  it("an old-shape clinic moving to current prices with the seat price shape: at the renewal its one line becomes two", async () => {
+    const f = await makePayingClinic("shape move to new", { categories: ["KNEE"], seats: 3 });
+    expect(f.fake.onStripe(f.subscriptionId).lines).toEqual([plan(5900, 3)]);
+    activeIs(versionC, DEFAULT_PRICING_CONFIG);
+
+    const review = await reviewPlanChange({ clinicId: f.clinicId, request: ask(["KNEE"], 3, "MONTH", 9900, { move: true, version: versionC }), deps: depsFor(f.fake) });
+    expect(review).toMatchObject({ kind: "review", now: null, renewal: { why: "pricing" }, summary: { totalCents: 9900, perSeatCents: 5900, extraSeatCents: 2000 } });
+    expect((await change(f, ask(["KNEE"], 3, "MONTH", 9900, { move: true, version: versionC }))).kind).toBe("scheduled");
+    expect(f.fake.sent.at(-1)).toEqual({ call: "scheduleChange", lines: [plan(5900, 1), extra(2000, 2)] });
+    expect(f.fake.onStripe(f.subscriptionId).lines).toEqual([plan(5900, 3)]);
+
+    f.fake.renew(f.subscriptionId);
+    expect(f.fake.onStripe(f.subscriptionId)).toMatchObject({ lines: [plan(5900, 1), extra(2000, 2)], periodCents: 9900 });
+    await notify(f);
+    const current = await prisma.billingPlan.findUniqueOrThrow({ where: { id: (await billingOf(f.clinicId)).currentPlanId as string } });
+    expect(current).toMatchObject({ pricingVersionId: versionC, extraSeatCents: 2000, totalCents: 9900 });
+  });
+
+  it("the reverse: a seat price shape clinic moving to a version without the field ends with one line", async () => {
+    const f = await makePayingClinic("shape move to old", { categories: ["KNEE"], seats: 3, seatPrice: true });
+    activeIs(versionB, CONFIG_B);
+    // Version B: $64 a seat, three seats, $192.
+    expect((await change(f, ask(["KNEE"], 3, "MONTH", 19200, { move: true, version: versionB }))).kind).toBe("scheduled");
+    expect(f.fake.sent.at(-1)).toEqual({ call: "scheduleChange", lines: [plan(6400, 3)] });
+    f.fake.renew(f.subscriptionId);
+    expect(f.fake.onStripe(f.subscriptionId)).toMatchObject({ lines: [plan(6400, 3)], extra: null, periodCents: 19200 });
+    await notify(f);
+    const current = await prisma.billingPlan.findUniqueOrThrow({ where: { id: (await billingOf(f.clinicId)).currentPlanId as string } });
+    expect(current).toMatchObject({ pricingVersionId: versionB, extraSeatCents: null, totalCents: 19200 });
+  });
+
+  it("Stripe fails at the change itself after both prices were made: nothing moves anywhere, and pressing again finishes it with the same prices", async () => {
+    const f = await makePayingClinic("seat price failure", { categories: ["KNEE"], seats: 1 });
+    activeIs(versionC, DEFAULT_PRICING_CONFIG);
+    const request = ask(["KNEE"], 3, "MONTH", 9900, { move: true, version: versionC });
+    f.fake.failNext.scheduleChange = true;
+    await expect(change(f, request)).rejects.toThrow("Stripe is not answering");
+    // Stripe is the source of truth for what is charged: it is unchanged, and so is what the clinic has.
+    expect(f.fake.onStripe(f.subscriptionId)).toMatchObject({ lines: [plan(5900, 1)], hasSchedule: false });
+    expect(await billingOf(f.clinicId)).toMatchObject({ currentPlanId: f.planId, scheduledPlanId: null });
+    const pricesMade = f.fake.calls.ensurePrice;
+
+    expect((await change(f, request)).kind).toBe("scheduled");
+    expect(f.fake.calls.ensurePrice).toBe(pricesMade + 1);
+    expect(f.fake.sent.at(-1)).toEqual({ call: "scheduleChange", lines: [plan(5900, 1), extra(2000, 2)] });
+    expect((await billingOf(f.clinicId)).scheduledPlanId).not.toBeNull();
+  });
+
+  it("Stripe fails at the upgrade: the subscription keeps its lines, and the clinic keeps its plan", async () => {
+    const f = await makePayingClinic("seat price upgrade failure", { categories: ["KNEE"], seats: 2, seatPrice: true });
+    f.fake.failNext.applyUpgrade = true;
+    await expect(change(f, ask(["KNEE"], 3, "MONTH", 9900, { version: versionC }))).rejects.toThrow("Stripe is not answering");
+    expect(f.fake.onStripe(f.subscriptionId).lines).toEqual([plan(5900, 1), extra(2000, 1)]);
+    expect(await clinicOf(f.clinicId)).toMatchObject({ surgeonSeats: 2 });
+  });
+
+  it("a declined card on a two-line upgrade changes nothing until the invoice is paid, then both lines move together", async () => {
+    const f = await makePayingClinic("seat price declined", { categories: ["KNEE"], seats: 1, seatPrice: true });
+    f.fake.setCard(f.customerId, "declined");
+    expect((await change(f, ask(["KNEE"], 3, "MONTH", 9900, { version: versionC }))).kind).toBe("payment-needed");
+    expect(f.fake.onStripe(f.subscriptionId)).toMatchObject({ lines: [plan(5900, 1)], pending: true });
+    f.fake.payOpenInvoice(f.subscriptionId);
+    expect(f.fake.onStripe(f.subscriptionId).lines).toEqual([plan(5900, 1), extra(2000, 2)]);
+    await notify(f);
+    expect(await clinicOf(f.clinicId)).toMatchObject({ surgeonSeats: 3 });
+  });
+
+  it("forced overlap: two seat changes at once on a two-line plan, one reaches Stripe, and what the clinic has is what Stripe charges", async () => {
+    const f = await makePayingClinic("seat price overlap", { categories: ["KNEE"], seats: 1, seatPrice: true });
+    let second: Promise<ConfirmResult> | null = null;
+    f.fake.beforeNextChange(async () => {
+      second = confirmPlanChange({ clinicId: f.clinicId, request: ask(["KNEE"], 4, "MONTH", 11900, { version: versionC }), seen: { timing: "now", at: NOW, dueNowCents: dueFor(5900, 11900) }, actor: owner, deps: depsFor(f.fake) });
+      await Promise.race([second.then(() => undefined), new Promise((resolve) => setTimeout(resolve, 3000))]);
+    });
+    const first = await confirmPlanChange({ clinicId: f.clinicId, request: ask(["KNEE"], 3, "MONTH", 9900, { version: versionC }), seen: { timing: "now", at: NOW, dueNowCents: dueFor(5900, 9900) }, actor: owner, deps: depsFor(f.fake) });
+    const secondResult = await (second as unknown as Promise<ConfirmResult>);
+    expect(first.kind).toBe("changed");
+    expect(secondResult.kind).toBe("refused");
+    expect(f.fake.calls.applyUpgrade).toBe(1);
+    expect(f.fake.onStripe(f.subscriptionId).lines).toEqual([plan(5900, 1), extra(2000, 2)]);
+    expect(await clinicOf(f.clinicId)).toMatchObject({ surgeonSeats: 3 });
+  });
+
+  it("setup's Add a seat on a two-line plan: the true price for one more seat, and the extra-seat line goes up by one", async () => {
+    const f = await makePayingClinic("seat price add seat", { categories: ["KNEE"], seats: 2, seatPrice: true });
+    const review = await reviewAddSeat({ clinicId: f.clinicId, deps: depsFor(f.fake) });
+    if (review.kind !== "review" || !review.now) throw new Error(`no review: ${review.kind}`);
+    expect(review.summary).toMatchObject({ seats: 3, perSeatCents: 5900, extraSeatCents: 2000, totalCents: 9900, versionId: versionC });
+    expect(review.now.dueNowCents).toBe(dueFor(7900, 9900));
+    const seen = { timing: "now" as const, at: review.now.at, dueNowCents: review.now.dueNowCents, versionId: review.summary.versionId, totalCents: review.summary.totalCents };
+    expect((await confirmAddSeat({ clinicId: f.clinicId, seen, actor: owner, deps: depsFor(f.fake) })).kind).toBe("changed");
+    expect(f.fake.onStripe(f.subscriptionId).lines).toEqual([plan(5900, 1), extra(2000, 2)]);
+  });
+
+  it("an old-shape clinic's upgrade is unchanged: one line, the per-seat price times the seats", async () => {
+    const f = await makePayingClinic("old shape upgrade", { categories: ["KNEE"], seats: 2 });
+    expect((await change(f, ask(["KNEE"], 3, "MONTH", 17700))).kind).toBe("changed");
+    expect(f.fake.sent.at(-1)).toEqual({ call: "applyUpgrade", lines: [plan(5900, 3)] });
+    expect(f.fake.onStripe(f.subscriptionId)).toMatchObject({ lines: [plan(5900, 3)], extra: null });
+    expect((await plansOf(f.clinicId))[1]).toMatchObject({ extraSeatCents: null, totalCents: 17700 });
   });
 });
 

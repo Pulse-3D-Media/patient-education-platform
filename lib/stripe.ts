@@ -2,6 +2,7 @@ import "server-only";
 import Stripe from "stripe";
 import { databaseKind } from "../prisma/preflight";
 import type { SubscriptionSnapshot } from "./billing-state";
+import { chargeLines, type ChargeLine, type PlanCharge } from "./pricing";
 import { STRIPE_INVOICE_PREFIX, STRIPE_PORTAL_PREFIX } from "./stripe-pages";
 
 /**
@@ -192,6 +193,26 @@ function planIdIn(metadata: Record<string, string> | null | undefined): string |
   return typeof planId === "string" && planId ? planId : null;
 }
 
+/** The product id of a subscription line's price, whether Stripe gave the product as an id or expanded it. */
+function productOf(price: { product?: string | { id: string } | null } | null | undefined): string | null {
+  const product = price?.product;
+  if (!product) return null;
+  return typeof product === "string" ? product : product.id;
+}
+
+/**
+ * The plan id carried by a subscription's lines. A plan priced the seat price shape way has two lines (the plan, and the
+ * extra seats), and both prices made for a plan change carry the plan's id, so the first line with a mark is the answer.
+ * Prices a first checkout made carry none.
+ */
+function planIdOnLines(items: { price?: { metadata?: Record<string, string> | null } | null }[] | null | undefined): string | null {
+  for (const item of items ?? []) {
+    const planId = planIdIn(item.price?.metadata);
+    if (planId) return planId;
+  }
+  return null;
+}
+
 /**
  * The change a subscription's schedule will make at the next renewal: the
  * first phase that starts when the current one ends. Null when there is no
@@ -230,9 +251,7 @@ export function snapshotFromSubscription(subscription: Stripe.Subscription): Sub
 
   // Plan changes. A price made for a plan change carries that plan's id; the
   // price a first checkout made carries none, so itemPlanId is null until a
-  // subscription has been through a change.
-  const item = subscription.items?.data?.[0];
-  const pendingItem = subscription.pending_update?.subscription_items?.[0];
+  // subscription has been through a change. A two-line plan has the mark on both lines.
   const nextPhase = nextPhaseOf(subscription.schedule);
 
   return {
@@ -243,8 +262,8 @@ export function snapshotFromSubscription(subscription: Stripe.Subscription): Sub
     currentPeriodEnd,
     cancelAt,
     planId: planIdIn(subscription.metadata),
-    itemPlanId: planIdIn(item?.price?.metadata),
-    pendingPlanId: planIdIn(pendingItem?.price?.metadata),
+    itemPlanId: planIdOnLines(subscription.items?.data),
+    pendingPlanId: planIdOnLines(subscription.pending_update?.subscription_items),
     scheduledPlanId: nextPhase?.planId ?? null,
     scheduledAt: nextPhase?.planId ? nextPhase.at : null,
   };
@@ -333,6 +352,20 @@ export function checkoutIsOpen(env: Record<string, string | undefined> = process
 /** The one product every plan is sold as. Made once in Stripe, under this fixed id, the first time it is needed. */
 export const PRODUCT_ID = "p3d_patient_education_library";
 const PRODUCT_NAME = "Pulse 3D Patient Education Library";
+/**
+ * The product the extra-seat line of a seat price shape plan is sold as (pricing part 2). Its own product, so the line can
+ * be told apart from the plan line on any subscription, including one a first checkout made, whose prices carry no marks.
+ * Made once in Stripe, under this fixed id, the first time it is needed.
+ */
+export const EXTRA_SEAT_PRODUCT_ID = "p3d_patient_education_extra_seats";
+const EXTRA_SEAT_PRODUCT_NAME = "Pulse 3D extra seats";
+
+/** What one line of a subscription is for, from its product. */
+export function lineKindOf(price: { product?: string | { id: string } | null } | null | undefined): ChargeLine["kind"] {
+  return productOf(price) === EXTRA_SEAT_PRODUCT_ID ? "extra" : "plan";
+}
+
+const productFor = (kind: ChargeLine["kind"]) => (kind === "extra" ? EXTRA_SEAT_PRODUCT_ID : PRODUCT_ID);
 
 /** The key on a Stripe customer and on a checkout page that says which clinic it is for. Written by this server, never read from a browser. */
 export const CLINIC_METADATA_KEY = "clinicId";
@@ -364,8 +397,13 @@ export type CheckoutSessionArgs = {
   customerId: string;
   clinicId: string;
   planId: string;
-  /** What ONE seat costs for ONE interval, in cents: a month's price for MONTH, the whole year's price for YEAR. */
+  /**
+   * What ONE seat costs for ONE interval, in cents: a month's price for MONTH, the whole year's price for YEAR. On the seat
+   * price shape, what the FIRST seat costs.
+   */
   perSeatCents: number;
+  /** The seat price shape: what each seat after the first costs for the interval. Null or left out on the old shape. */
+  extraSeatCents?: number | null;
   seats: number;
   interval: "MONTH" | "YEAR";
   /** One line for the invoice: what the plan includes. */
@@ -421,9 +459,13 @@ export function checkoutIdempotencyKey(planId: string, flow: CheckoutFlow = "bil
  * The exact request a payment page is made with. Pure, so the tests read
  * the amounts straight off it.
  *
- *   - One line: the per-seat amount for the interval as the unit price, and
- *     the seats as the quantity. Stripe multiplies the two, which is the one
- *     multiplication the pricing engine does, so the totals agree to the cent.
+ *   - The lines are chargeLines() in lib/pricing.ts. On the old shape, one
+ *     line: the per-seat amount for the interval as the unit price, and the
+ *     seats as the quantity. On the seat price shape, the plan line (the
+ *     first-seat amount, quantity 1) and, from two seats up, the extra-seat
+ *     line (its own product, the extra-seat amount, the seats after the first).
+ *     Stripe multiplies and adds exactly as the pricing engine does, so the
+ *     totals agree to the cent.
  *   - A yearly plan is a YEARLY price of the whole year's amount. It is never
  *     the monthly amount with "year" written on it.
  *   - The quantity cannot be changed on Stripe's page, no promotion codes, no
@@ -458,17 +500,15 @@ export function checkoutSessionParams(args: CheckoutSessionArgs): Stripe.Checkou
     customer: args.customerId,
     client_reference_id: args.clinicId,
     payment_method_types: ["card"],
-    line_items: [
-      {
-        quantity: args.seats,
-        price_data: {
-          currency: "usd",
-          product: PRODUCT_ID,
-          unit_amount: args.perSeatCents,
-          recurring: { interval: args.interval === "YEAR" ? "year" : "month", interval_count: 1 },
-        },
+    line_items: chargeLines({ perSeatCents: args.perSeatCents, extraSeatCents: args.extraSeatCents ?? null, seats: args.seats }).map((line) => ({
+      quantity: line.quantity,
+      price_data: {
+        currency: "usd",
+        product: productFor(line.kind),
+        unit_amount: line.unitCents,
+        recurring: { interval: args.interval === "YEAR" ? "year" : "month", interval_count: 1 },
       },
-    ],
+    })),
     subscription_data: { metadata, description: args.description.slice(0, 480) },
     metadata,
     ...where,
@@ -495,20 +535,26 @@ function isStripeRequestError(error: unknown, code?: string): boolean {
 
 let productReady = false;
 
-/** Make sure the one product exists. Asked for by its fixed id, so two first checkouts at the same moment end with one product. */
-async function ensureProduct(): Promise<void> {
-  if (productReady) return;
+/** Make sure one product exists. Asked for by its fixed id, so two first checkouts at the same moment end with one product. */
+async function ensureOneProduct(id: string, name: string): Promise<void> {
   const stripe = getStripe();
   try {
-    await stripe.products.retrieve(PRODUCT_ID);
+    await stripe.products.retrieve(id);
   } catch (error) {
     if (!isStripeRequestError(error, "resource_missing")) throw error;
     try {
-      await stripe.products.create({ id: PRODUCT_ID, name: PRODUCT_NAME });
+      await stripe.products.create({ id, name });
     } catch (createError) {
       if (!isStripeRequestError(createError, "resource_already_exists")) throw createError;
     }
   }
+}
+
+/** Make sure both products exist: the plan, and the extra seats. */
+async function ensureProduct(): Promise<void> {
+  if (productReady) return;
+  await ensureOneProduct(PRODUCT_ID, PRODUCT_NAME);
+  await ensureOneProduct(EXTRA_SEAT_PRODUCT_ID, EXTRA_SEAT_PRODUCT_NAME);
   productReady = true;
 }
 
@@ -663,9 +709,11 @@ export type SubscriptionState = {
   customerId: string;
   /** Stripe's own word: active, past_due, canceled and so on. */
   status: string;
-  /** The one line on the subscription. Its id CHANGES when a scheduled change takes effect, so it is never kept. */
+  /** The plan line on the subscription. Its id CHANGES when a scheduled change takes effect, so it is never kept. */
   itemId: string;
   quantity: number;
+  /** The extra-seat line of a seat price shape plan with more than one seat, or null when there is none. Never kept either. */
+  extraItem: { id: string; quantity: number } | null;
   /**
    * The accepted plan the subscription is on: the plan its price was made
    * for, or, for a subscription that has never been changed, the plan
@@ -683,14 +731,39 @@ export type SubscriptionState = {
   openInvoice: OpenInvoice | null;
 };
 
+/** The Stripe prices made for one accepted plan: the plan line's, and the extra-seat line's when the plan has one. */
+export type PlanPrices = { planPriceId: string; extraPriceId: string | null };
+
+/**
+ * The lines a subscription is moved to, against the lines it has now (`state`): the plan line keeps its id and takes the
+ * new price and quantity; an extra-seat line the subscription has is changed in place, or deleted when the new plan has
+ * none; one it lacks is added. Pure, so the tests read the exact request. `price` is a price id, or the price written out
+ * (for a preview, which makes nothing).
+ */
+export function subscriptionItemsFor<P>(
+  state: Pick<SubscriptionState, "itemId" | "extraItem">,
+  lines: { kind: ChargeLine["kind"]; quantity: number; price: P }[],
+): ({ id?: string; quantity?: number; deleted?: true } & ({ price: P } | { deleted: true }))[] {
+  const plan = lines.find((line) => line.kind === "plan");
+  const extra = lines.find((line) => line.kind === "extra");
+  if (!plan) throw new Error("A plan always has a plan line.");
+  const items: ({ id?: string; quantity?: number; deleted?: true } & ({ price: P } | { deleted: true }))[] = [{ id: state.itemId, price: plan.price, quantity: plan.quantity }];
+  if (extra) items.push(state.extraItem ? { id: state.extraItem.id, price: extra.price, quantity: extra.quantity } : { price: extra.price, quantity: extra.quantity });
+  else if (state.extraItem) items.push({ id: state.extraItem.id, deleted: true });
+  return items;
+}
+
 /** Everything a plan change asks of Stripe. A plain object of functions, so the flow (lib/plan-changes.ts) takes it as a parameter and the tests hand in a stand-in. */
 export type PlanGateway = {
   /** The subscription as it stands now, or null when Stripe has none by that id. */
   getState(subscriptionId: string): Promise<SubscriptionState | null>;
-  /** The Stripe price for one accepted plan, made once: asking twice for the same plan gives the same price. */
-  ensurePrice(args: { planId: string; perSeatCents: number; interval: "MONTH" | "YEAR" }): Promise<string>;
-  /** What Stripe would charge today for moving to this price and these seats at this exact moment. Changes nothing. */
-  previewUpgrade(args: { state: SubscriptionState; perSeatCents: number; interval: "MONTH" | "YEAR"; seats: number; at: Date }): Promise<{ dueNowCents: number }>;
+  /**
+   * The Stripe prices for one accepted plan, made once: asking twice for the same plan gives the same prices. The
+   * extra-seat price is made only for a seat price shape plan with more than one seat.
+   */
+  ensurePrice(args: { planId: string; charge: PlanCharge; interval: "MONTH" | "YEAR" }): Promise<PlanPrices>;
+  /** What Stripe would charge today for moving to these lines at this exact moment. Changes nothing. */
+  previewUpgrade(args: { state: SubscriptionState; charge: PlanCharge; interval: "MONTH" | "YEAR"; at: Date }): Promise<{ dueNowCents: number }>;
   /**
    * Move the subscription to this plan's price and seats now, charging the
    * difference for the rest of the period. `applied` is false when the
@@ -698,9 +771,9 @@ export type PlanGateway = {
    * subscription stays exactly as it was, and the unpaid invoice can be paid
    * on Stripe's page (or voided, which drops the change).
    */
-  applyUpgrade(args: { state: SubscriptionState; planId: string; priceId: string; seats: number; at: Date }): Promise<{ applied: boolean }>;
+  applyUpgrade(args: { state: SubscriptionState; planId: string; prices: PlanPrices; charge: PlanCharge; at: Date }): Promise<{ applied: boolean }>;
   /** Set (or replace) the change made at the next renewal. Nothing is charged and nothing changes until then. Returns that date. */
-  scheduleChange(args: { state: SubscriptionState; planId: string; priceId: string; seats: number; interval: "MONTH" | "YEAR" }): Promise<{ at: Date }>;
+  scheduleChange(args: { state: SubscriptionState; planId: string; prices: PlanPrices; charge: PlanCharge; interval: "MONTH" | "YEAR" }): Promise<{ at: Date }>;
   /** Let a schedule go. The subscription carries on exactly as it is now, with no change waiting. */
   releaseSchedule(scheduleId: string): Promise<void>;
   /** Void an unpaid invoice. For an upgrade waiting on its payment, this is what drops the upgrade. */
@@ -710,12 +783,24 @@ export type PlanGateway = {
 };
 
 const unix = (date: Date) => Math.floor(date.getTime() / 1000);
+
+/** A plan's lines, each with the Stripe price made for it (ensurePrice). */
+function linesWithPrices(charge: PlanCharge, prices: PlanPrices): { kind: ChargeLine["kind"]; quantity: number; price: string }[] {
+  return chargeLines(charge).map((line) => {
+    const price = line.kind === "extra" ? prices.extraPriceId : prices.planPriceId;
+    if (!price) throw new Error("A plan with extra seats needs its extra-seat price.");
+    return { kind: line.kind, quantity: line.quantity, price };
+  });
+}
 const stripeInterval = (interval: "MONTH" | "YEAR") => (interval === "YEAR" ? "year" : "month");
 
 /** Reduce a subscription (with its latest invoice and its schedule expanded) to what a plan change reads. Pure. */
 export function stateFromSubscription(subscription: Stripe.Subscription): SubscriptionState | null {
   const customerId = idOf(subscription.customer);
-  const item = subscription.items?.data?.[0];
+  // The plan line, and the extra-seat line of a seat price shape plan (told apart by product, see EXTRA_SEAT_PRODUCT_ID).
+  const lines = subscription.items?.data ?? [];
+  const item = lines.find((line) => lineKindOf(line.price) === "plan");
+  const extra = lines.find((line) => lineKindOf(line.price) === "extra");
   if (!customerId || !item) return null;
 
   const invoice = typeof subscription.latest_invoice === "object" ? subscription.latest_invoice : null;
@@ -728,7 +813,6 @@ export function stateFromSubscription(subscription: Stripe.Subscription): Subscr
         }
       : null;
 
-  const pendingItem = subscription.pending_update?.subscription_items?.[0];
   const schedule = typeof subscription.schedule === "object" && subscription.schedule !== null ? subscription.schedule : null;
   const scheduleId = idOf(subscription.schedule);
 
@@ -738,11 +822,12 @@ export function stateFromSubscription(subscription: Stripe.Subscription): Subscr
     status: subscription.status,
     itemId: item.id,
     quantity: item.quantity ?? 1,
-    planId: planIdIn(item.price?.metadata) ?? planIdIn(subscription.metadata),
+    extraItem: extra ? { id: extra.id, quantity: extra.quantity ?? 0 } : null,
+    planId: planIdOnLines(lines) ?? planIdIn(subscription.metadata),
     periodStart: fromUnix(item.current_period_start),
     periodEnd: fromUnix(item.current_period_end),
     cancelAt: fromUnix(subscription.cancel_at) ?? (subscription.cancel_at_period_end ? fromUnix(item.current_period_end) : null),
-    pending: subscription.pending_update ? { planId: planIdIn(pendingItem?.price?.metadata) } : null,
+    pending: subscription.pending_update ? { planId: planIdOnLines(subscription.pending_update.subscription_items) } : null,
     schedule: scheduleId ? { id: scheduleId, next: nextPhaseOf(schedule) } : null,
     openInvoice,
   };
@@ -813,35 +898,46 @@ export const stripePlanGateway: PlanGateway = {
     }
   },
 
-  async ensurePrice({ planId, perSeatCents, interval }) {
+  async ensurePrice({ planId, charge, interval }) {
     await ensureProduct();
-    const price = await getStripe().prices.create(
-      {
-        currency: "usd",
-        product: PRODUCT_ID,
-        unit_amount: perSeatCents,
-        recurring: { interval: stripeInterval(interval), interval_count: 1 },
-        // The mark the billing rules read (lib/billing-state.ts): a subscription on this price is on this plan.
-        metadata: { [PLAN_METADATA_KEY]: planId },
-      },
-      { idempotencyKey: `p3d:price:${planId}` },
-    );
-    if (price.livemode) throw new StripeConfigError("Stripe made a live-mode price. This app only runs Stripe in test mode.");
-    return price.id;
+    // One price per line, each made once per accepted plan. The plan line keeps the key it has always had; the extra-seat
+    // line has a key of its own, so the two never collide, and a retry of either gets the first answer.
+    const make = async (line: ChargeLine) => {
+      const price = await getStripe().prices.create(
+        {
+          currency: "usd",
+          product: productFor(line.kind),
+          unit_amount: line.unitCents,
+          recurring: { interval: stripeInterval(interval), interval_count: 1 },
+          // The mark the billing rules read (lib/billing-state.ts): a subscription on this price is on this plan.
+          metadata: { [PLAN_METADATA_KEY]: planId },
+        },
+        { idempotencyKey: line.kind === "extra" ? `p3d:price:${planId}:extra` : `p3d:price:${planId}` },
+      );
+      if (price.livemode) throw new StripeConfigError("Stripe made a live-mode price. This app only runs Stripe in test mode.");
+      return price.id;
+    };
+    const lines = chargeLines(charge);
+    const extra = lines.find((line) => line.kind === "extra");
+    const planPriceId = await make(lines[0]);
+    return { planPriceId, extraPriceId: extra ? await make(extra) : null };
   },
 
-  async previewUpgrade({ state, perSeatCents, interval, seats, at }) {
+  async previewUpgrade({ state, charge, interval, at }) {
+    const recurring = { interval: stripeInterval(interval), interval_count: 1 } as const;
+    const lines = chargeLines(charge).map((line) => ({
+      kind: line.kind,
+      quantity: line.quantity,
+      price: { currency: "usd", product: productFor(line.kind), unit_amount: line.unitCents, recurring },
+    }));
+    const items = subscriptionItemsFor(state, lines).map(({ price, ...rest }: { price?: unknown; id?: string; quantity?: number; deleted?: true }) =>
+      price ? { ...rest, price_data: price as Stripe.InvoiceCreatePreviewParams.SubscriptionDetails.Item.PriceData } : rest,
+    );
     const preview = await getStripe().invoices.createPreview({
       customer: state.customerId,
       subscription: state.subscriptionId,
       subscription_details: {
-        items: [
-          {
-            id: state.itemId,
-            quantity: seats,
-            price_data: { currency: "usd", product: PRODUCT_ID, unit_amount: perSeatCents, recurring: { interval: stripeInterval(interval), interval_count: 1 } },
-          },
-        ],
+        items,
         // The same two settings applyUpgrade uses, with the same moment, so the preview is the invoice.
         proration_behavior: "always_invoice",
         proration_date: unix(at),
@@ -850,11 +946,13 @@ export const stripePlanGateway: PlanGateway = {
     return { dueNowCents: preview.amount_due };
   },
 
-  async applyUpgrade({ state, planId, priceId, seats, at }) {
+  async applyUpgrade({ state, planId, prices, charge, at }) {
+    // Every line moves in this ONE request, so Stripe changes both or neither (seen in test mode, December 2026: adding,
+    // raising and deleting the extra-seat line are all accepted with pending_if_incomplete).
     const subscription = await getStripe().subscriptions.update(
       state.subscriptionId,
       {
-        items: [{ id: state.itemId, price: priceId, quantity: seats }],
+        items: subscriptionItemsFor(state, linesWithPrices(charge, prices)),
         // Invoice the difference now, not at the next renewal.
         proration_behavior: "always_invoice",
         proration_date: unix(at),
@@ -865,11 +963,11 @@ export const stripePlanGateway: PlanGateway = {
       },
       { idempotencyKey: `p3d:upgrade:${planId}` },
     );
-    const item = subscription.items?.data?.[0];
-    return { applied: !subscription.pending_update && item?.price?.id === priceId };
+    const item = subscription.items?.data?.find((line) => lineKindOf(line.price) === "plan");
+    return { applied: !subscription.pending_update && item?.price?.id === prices.planPriceId };
   },
 
-  async scheduleChange({ state, planId, priceId, seats, interval }) {
+  async scheduleChange({ state, planId, prices, charge, interval }) {
     const stripe = getStripe();
     // A subscription can have one schedule. If it has one, its waiting change is replaced in place.
     const scheduleId = state.schedule?.id ?? (await stripe.subscriptionSchedules.create({ from_subscription: state.subscriptionId })).id;
@@ -901,7 +999,7 @@ export const stripePlanGateway: PlanGateway = {
         // second setting, a move from monthly to yearly made NO invoice for
         // the first year (seen in Stripe test mode, October 2026).
         {
-          items: [{ price: priceId, quantity: seats }],
+          items: linesWithPrices(charge, prices).map((line) => ({ price: line.price, quantity: line.quantity })),
           duration: { interval: stripeInterval(interval), interval_count: 1 },
           proration_behavior: "none",
           billing_cycle_anchor: "phase_start",

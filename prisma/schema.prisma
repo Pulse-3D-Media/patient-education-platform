@@ -304,7 +304,8 @@ model BillingPlan {
   surgeonSeats       Int
   interval           BillingInterval
   perSeatCents       Int // the per-seat amount for the interval, from the pricing engine: the unit price Stripe is given
-  totalCents         Int // perSeatCents times the seats
+  totalCents         Int // perSeatCents times the seats; on the seat price shape, perSeatCents plus extraSeatCents for each seat after the first
+  extraSeatCents     Int? // the seat price shape (pricing part 2, 2026-12-02): each seat after the first, for the interval. Stripe charges it as a second line. Null on every plan before, which charges perSeatCents for every seat
   acceptedById       String // the Clerk user id of the admin who accepted it
   acceptedByName     String
   createdAt          DateTime        @default(now())

@@ -563,6 +563,8 @@ const EVENT_SELECT = {
   lastErrorCode: true,
   receivedAt: true,
   processedAt: true,
+  lookedAt: true,
+  lookedByName: true,
 } as const;
 
 export type BillingEventRow = Prisma.BillingEventGetPayload<{ select: typeof EVENT_SELECT }>;
@@ -653,16 +655,17 @@ function attentionWhere(now: Date): Prisma.BillingEventWhereInput {
     OR: [
       { status: "FAILED" },
       { status: "RECEIVED", receivedAt: { lt: new Date(now.getTime() - STUCK_AFTER_MS) } },
-      { outcome: { startsWith: NEEDS_LOOK } },
+      // A "Needs a look" row leaves the list once staff mark it dealt with (Needs attention on /pulse, lib/db/attention.ts).
+      { outcome: { startsWith: NEEDS_LOOK }, lookedAt: null },
     ],
   };
 }
 
 /** Does this row belong in "needs attention"? The same rule as the query above, for one row already in hand. */
-export function needsAttention(row: Pick<BillingEventRow, "status" | "receivedAt" | "outcome">, now: Date = new Date()): boolean {
+export function needsAttention(row: Pick<BillingEventRow, "status" | "receivedAt" | "outcome"> & { lookedAt?: Date | null }, now: Date = new Date()): boolean {
   if (row.status === "FAILED") return true;
   if (row.status === "RECEIVED" && row.receivedAt.getTime() < now.getTime() - STUCK_AFTER_MS) return true;
-  return row.outcome?.startsWith(NEEDS_LOOK) ?? false;
+  return (row.outcome?.startsWith(NEEDS_LOOK) ?? false) && !row.lookedAt;
 }
 
 /** The most notifications /pulse/billing ever lists. */

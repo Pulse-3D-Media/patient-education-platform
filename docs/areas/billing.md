@@ -252,6 +252,7 @@ The timing rule is `lib/plan-change.ts` (pure; read its top comment first); the 
   Nothing the browser sends is charged.
 - **Where the form starts, and the total while picking** (Prompt H, from the 2026-10-08 huddle).
   The change form opens from **Change plan** under Your plan (`?change=1`), or from an "Add to your plan" link; until then the page stays short.
+  The change form, and its review step, have a "Keep my current plan" button that goes back to `/admin/billing` with nothing saved and nothing sent to Stripe (2026-12-03); the sign-up plan step and a clinic choosing its first plan have no plan to keep, so they have no such button.
   It opens on the plan the clinic PAYS FOR (the accepted plan in force), plus the one category from an "Add to your plan" link, and nothing else.
   That is what a change is priced and sorted against; the library opens `Clinic.categories`, which billing copies from the paid plan whenever a plan starts or changes, and which only differs when Pulse staff edited it by hand on `/pulse`.
   Where the two differ (`planLibraryGap()` in `lib/plan-change.ts`), the box says so ("Paid for, off in your library", "In your library, not paid for") and the page says, above the form, what Pulse turned off and what a change would do to a category Pulse added; a link asking for a category that is paid for but turned off ticks nothing extra and says there is nothing to add (decided in the billing-picks PR; Evan may overrule).

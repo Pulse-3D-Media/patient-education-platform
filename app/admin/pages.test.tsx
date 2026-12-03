@@ -230,6 +230,7 @@ describe("an admin or owner holding no seat (2026-12-02: shut out of the library
     try {
       for (const owner of [null, "user_vitest"]) {
         await prisma.clinic.update({ where: { id: activeClinic }, data: { ownerClerkUserId: owner } });
+        await prisma.seatAllocation.deleteMany({ where: { clinicId: activeClinic } });
         for (const [page, path, mark] of [
           [AdminOverviewPage, "/admin", 'aria-label="Clinic admin"'],
           [LinksPage, "/admin/links", ">Create link<"],
@@ -247,6 +248,9 @@ describe("an admin or owner holding no seat (2026-12-02: shut out of the library
     } finally {
       quiet.mockRestore();
       await prisma.clinic.update({ where: { id: activeClinic }, data: { ownerClerkUserId: null } });
+      // People runs the seat check, which hands a free seat to whoever waits (planSeatCheck adopt); put the clinic back.
+      await prisma.seatAllocation.deleteMany({ where: { clinicId: activeClinic } });
+      await prisma.clinicNote.deleteMany({ where: { clinicId: activeClinic } });
     }
   });
 });

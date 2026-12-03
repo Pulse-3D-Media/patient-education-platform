@@ -77,7 +77,7 @@ type ClinicSetup = {
   categories?: Category[];
   surgeonSeats?: number;
   /** A billing record, with an accepted plan that is either waiting or in force. */
-  billing?: { status: BillingStatus; plan: "pending" | "current" };
+  billing?: { status: BillingStatus; plan: "pending" | "current"; seatPrice?: boolean };
   /** Make the person the tests sign in as (user_vitest) this clinic's account owner. */
   owner?: boolean;
 };
@@ -110,7 +110,8 @@ async function makeClinic(setup: ClinicSetup = {}) {
         surgeonSeats: 3,
         interval: "MONTH",
         perSeatCents: 8900,
-        totalCents: 26700,
+        // `seatPrice`: the seat price shape, $89 for the first seat and $20 for each of the other two.
+        ...(setup.billing.seatPrice ? { extraSeatCents: 2000, totalCents: 12900 } : { totalCents: 26700 }),
         acceptedById: "user_vitest",
         acceptedByName: "Jane Smith",
       },
@@ -321,6 +322,14 @@ describe("/admin/billing: a clinic that already has a subscription", () => {
     // The change form opens from "Change plan"; until then the page stays short.
     expect(html).toContain('href="/admin/billing?change=1#change"');
     expect(html).not.toContain("Review change");
+  });
+
+  it("a seat price shape plan: the card says the first seat and each extra seat apart, and the total they make", async () => {
+    signInAs(await makeClinic({ status: "ACTIVE", categories: ["KNEE", "HIP"], surgeonSeats: 3, billing: { status: "ACTIVE", plan: "current", seatPrice: true } }), "admin");
+    const html = await renderBilling();
+    expect(html).toContain("$89.00 for the first seat and $20.00 for each extra seat, per month, for 3 seats, in US dollars.");
+    expect(html).toContain("$129.00");
+    expect(html).not.toContain("per surgeon seat per month");
   });
 
   it("past due: the same plan, and that the payment did not go through", async () => {

@@ -4,7 +4,7 @@ import type { BillingInterval } from "@prisma/client";
 import type { Category } from "@/lib/categories";
 import { INPUT, LABEL } from "@/components/ui/styles";
 import { availabilityLabel } from "@/lib/categories";
-import { formatCents, type PricingConfig, type QuoteAmounts } from "@/lib/pricing";
+import { formatCents, seatPriceWords, type PricingConfig, type QuoteAmounts } from "@/lib/pricing";
 import type { CategoryOption } from "./checkout-view";
 
 /**
@@ -217,10 +217,8 @@ export function RunningTotal({
             </p>
           </div>
           <p className="mt-1 text-sm text-ink-soft">
-            {/* A version with the seat price shape (extraSeatCents set) prices the first seat and each extra seat apart. */}
-            {amounts.extraSeatCents === null || amounts.extraSeatCents === undefined
-              ? `${formatCents(amounts.perSeatCents)} per surgeon seat per ${amounts.interval}, times ${amounts.seats} ${amounts.seats === 1 ? "seat" : "seats"}. In US dollars.`
-              : `${formatCents(amounts.perSeatCents)} for the first seat and ${formatCents(amounts.extraSeatCents)} for each extra seat, per ${amounts.interval}, for ${amounts.seats} ${amounts.seats === 1 ? "seat" : "seats"}. In US dollars.`}
+            {/* The same words as every other screen with a price (seatPriceWords): the first seat and each extra seat apart on the seat price shape. */}
+            {`${seatPriceWords(amounts, amounts.interval)}. In US dollars.`}
             {before && ` ${before}`}
           </p>
         </>

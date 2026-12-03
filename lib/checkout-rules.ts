@@ -85,6 +85,8 @@ export type PlanShape = {
   surgeonSeats: number;
   interval: BillingInterval;
   perSeatCents: number;
+  /** The seat price shape's extra-seat amount. Null or left out on the old shape. */
+  extraSeatCents?: number | null;
   totalCents: number;
   /** Bought as the full library, which includes categories added later too. Left out, false (as on every plan before it). */
   fullLibrary?: boolean;
@@ -99,6 +101,7 @@ export function samePlanShape(a: PlanShape, b: PlanShape): boolean {
     a.surgeonSeats === b.surgeonSeats &&
     a.interval === b.interval &&
     a.perSeatCents === b.perSeatCents &&
+    (a.extraSeatCents ?? null) === (b.extraSeatCents ?? null) &&
     a.totalCents === b.totalCents &&
     // A full-library plan and an ordinary plan of the same categories are different purchases:
     // only the first gains categories added later, so one is never reused for the other.

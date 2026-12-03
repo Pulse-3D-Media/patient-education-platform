@@ -137,10 +137,13 @@ The flow is `startCheckout()` in `lib/checkout.ts` (server only); its pure rules
   Every other open page of that customer is closed, so a hosted page and a card form are never both payable.
   If a different attempt became the waiting one while this request ran (two tabs, different picks), this request closes its own page and says so.
   Stripe answers a repeated key with its **first** answer, so for a reused attempt the page's current state is asked for: already paid sends the admin to the return page, closed starts a fresh attempt.
-- **What Stripe is asked to charge** is `checkoutSessionParams()`, pure and tested: one line, the engine's per-seat amount for the interval as the unit price and the seats as the quantity.
-  A quote that cannot be charged that way (a seat price shape version with more than one seat, see "Pricing shape") is refused before Stripe is called, at checkout and on every plan change.
-  **A yearly plan is a yearly price of the whole year's amount**, never the monthly amount with "year" on it.
-  One fixed product (`PRODUCT_ID`); Stripe generates a Price object for each page, which is fine: our versioned engine is the pricing authority, not Stripe's price list.
+- **What Stripe is asked to charge** is `checkoutSessionParams()`, pure and tested, with the lines from `chargeLines()` (see "Pricing shape").
+  On an old version, one line: the engine's per-seat amount for the interval as the unit price and the seats as the quantity.
+  On the seat price shape (pricing part 2, 2026-12-02), two lines on one subscription: the plan line (the first-seat amount, quantity 1) and the extra-seat line (the extra-seat amount, quantity seats minus 1); one seat has the plan line only.
+  The hosted page and the sign-up card form are the same request, so both get the same lines.
+  **A yearly plan is a yearly price of the whole year's amount**, for both lines, never the monthly amount with "year" on it.
+  Two fixed products: the plan line is `PRODUCT_ID`, the extra-seat line is `EXTRA_SEAT_PRODUCT_ID` ("Pulse 3D extra seats"), which is how the two lines are told apart on any subscription, including one a first checkout made, whose prices carry no marks (`lineKindOf()`); both are made in Stripe the first time they are needed.
+  Stripe generates a Price object for each page, which is fine: our versioned engine is the pricing authority, not Stripe's price list.
   The only payment method type asked for is `card`, with a fixed quantity, no promotion codes, no trial and no tax.
   (Stripe's page, and Stripe's card form on the sign-up step, can still offer the card wallets and Link, including Link's bank option (seen as "Bank, $5 back" in the card form on 2026-11-20), that are switched on in the Stripe account's own settings; that is a Stripe setting to decide before live payments, and whatever is used, nothing opens until the invoice is paid.)
   The accepted plan's id goes on the **subscription's own metadata**, the only place the webhook looks.
@@ -251,7 +254,7 @@ The timing rule is `lib/plan-change.ts` (pure; read its top comment first); the 
   "Move to current pricing" is a tick box, offered only when the active version is a different one; ticked, the change is quoted from the active version and is always a renewal change, and the clinic's pin moves only when it takes effect.
   No founding offer is ever applied (none is approved, so there is none to preserve).
   A category the clinic already has may be kept through a change after it comes off sale; a new one must be for sale.
-- **An upgrade** is one Stripe call: move the subscription to a price made for the accepted plan, invoice the difference now (`proration_behavior: "always_invoice"`, with the review's moment as `proration_date`), and only change the subscription if that invoice is PAID (`payment_behavior: "pending_if_incomplete"`).
+- **An upgrade** is one Stripe call: move the subscription to the prices made for the accepted plan, every line in that one request (`subscriptionItemsFor()`: the plan line changed in place, the extra-seat line changed, added or deleted), invoice the difference now (`proration_behavior: "always_invoice"`, with the review's moment as `proration_date`), and only change the subscription if that invoice is PAID (`payment_behavior: "pending_if_incomplete"`).
   A declined card, or a card whose bank wants the charge approved, therefore changes nothing: Stripe holds the change aside with an unpaid invoice, the clinic keeps exactly what it had, and the page shows the change as waiting, with Pay now (Stripe's own invoice page, where an approval can be completed) and Cancel this change (the invoice is voided, which drops it).
   Stripe drops it by itself after about a day.
 - **A renewal change** is a Stripe subscription schedule: the current period exactly as it is, then the new plan from the renewal date.
@@ -259,8 +262,22 @@ The timing rule is `lib/plan-change.ts` (pure; read its top comment first); the 
   Nothing is charged or granted until the date.
   **Two settings there were found by testing against Stripe and must stay:** the new phase has `billing_cycle_anchor: "phase_start"` (without it a move from monthly to yearly made NO invoice for the first year), and the schedule is written with `proration_behavior: "none"` at the top and on the current phase (without it Stripe added stray lines to the next invoice, which came to a cent).
   An upgrade is refused while a change is scheduled: one change at a time.
+- **Two lines, one write (pricing part 2).**
+  The amount shown before a change that starts now is Stripe's own preview of the same lines at the same moment (`previewUpgrade`), so it is the true charge for either shape.
+  Moving between shapes (an old-shape clinic choosing "move to current pricing" onto a version with an extra-seat price, or the reverse when a version without one is made active again) is always a move to other prices, so it waits for the renewal, and the new phase of the schedule holds exactly the new lines: one line becomes two, or two become one.
+  Every change is a single Stripe write; the only earlier Stripe calls make the plan's prices (one per line, each with its own idempotency key, `p3d:price:<plan>` and `p3d:price:<plan>:extra`), which change nothing by existing.
+  So if Stripe fails after the prices are made, the subscription and the clinic are exactly as they were, and pressing again is handed the same prices and makes the change.
+  Stripe is the source of truth for what is charged and when; our `BillingPlan` row is the record of what was accepted and at what amounts; `reconcileSubscription()` brings the clinic into line with Stripe whenever it looks, and a change that never reached Stripe leaves only an unused plan row and unused prices.
+  An upgrade that starts now only adds (same prices, same interval, never fewer seats), so it adds the extra-seat line or raises it and never removes it; the line is taken away only at a renewal, by the schedule (`subscriptionItemsFor()` refuses to drop it).
+  The preview makes sure both Stripe products exist before naming them, because it runs before the prices are made, and a clinic that started on one seat may be the first in the Stripe account to need the extra-seat product.
+  A subscription with lines this app did not put there (a third line, or two plan lines, or two extra-seat lines, added in Stripe's dashboard) is refused for any plan change, with the sentence to talk to Pulse 3D, so a stray line is never left billing beside a change.
+  A schedule edited by hand in Stripe's dashboard is applied as Stripe holds it, and is not compared with our stored plan.
+  What was run against real Stripe test mode on 2026-12-02:
+  a probe script, on a throwaway customer, made a checkout page with two lines (and one with a $0 extra-seat line), added an extra-seat line to a paid one-line subscription, raised its quantity, and deleted it, each with `pending_if_incomplete`, and Stripe accepted all of them;
+  then a script through this app's own `lib/stripe.ts` made a checkout page for $89 + 2 x $20 (total $129), paid it (the first invoice was $129 with the two lines apart), previewed and made a move from 3 to 5 seats now ($40 previewed and paid, leaving 1 x $89 and 4 x $20), and scheduled a move down to 1 seat and a move to a one-line plan, reading back the schedule's phases; the customer was deleted and the subscription cancelled afterwards.
+  A scheduled change was not run through to its renewal date against real Stripe; the tests cover that with the stand-in.
 - **Stripe says what happened; this app never grants a change itself.**
-  A Stripe price is made once per accepted plan and marked with the plan's id.
+  A Stripe price is made once per accepted plan and line, and marked with the plan's id.
   `reconcileSubscription()` reads three plan ids off the subscription every time it looks: the plan its price was made for (the plan in force: Stripe only moves a subscription once an upgrade is paid or a scheduled date arrives), a plan in a pending update (waiting for its payment), and the plan in the schedule's next phase (with its date).
   `decideBilling()` applies the first and copies the other two into the record, with one log entry per real change.
   So a late or repeated notification cannot grant a scheduled category early, and a change that never happens leaves only an unused `BillingPlan` row and an unused Stripe price.

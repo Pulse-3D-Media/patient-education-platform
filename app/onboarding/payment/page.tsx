@@ -99,7 +99,7 @@ export default async function SignUpPaymentPage({ searchParams }: { searchParams
         </div>
 
         <div>
-          <PlanSummary names={categoryNames(offer.options, priced.selectedCategories)} seats={plan.seats} interval={plan.interval} totalCents={amounts.totalCents} freeMonths={freeMonths} />
+          <PlanSummary names={categoryNames(offer.options, priced.selectedCategories)} seats={plan.seats} interval={plan.interval} totalCents={amounts.totalCents} freeMonths={freeMonths} amounts={amounts} />
         </div>
 
         {cardHere ? (

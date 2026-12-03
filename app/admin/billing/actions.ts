@@ -10,6 +10,7 @@ import { getCategoryList } from "@/lib/db/category-config";
 import { ADMIN_CHECK_UNREACHABLE, confirmAdminWithClerk, getBillingClinicId } from "@/lib/clinic";
 import { getCheckoutFacts } from "@/lib/db/billing";
 import { readAddSeatConfirm, readChangeConfirm, readChangeRequest } from "@/lib/plan-change";
+import { seatPriceWords } from "@/lib/pricing";
 import {
   cancelWaitingChange,
   confirmAddSeat,
@@ -276,6 +277,8 @@ export type AddSeatReview = {
   seatsAfter: number;
   interval: "MONTH" | "YEAR";
   totalCents: number;
+  /** The plan with the seat, in the words every screen uses for a price (seatPriceWords in lib/pricing.ts). */
+  priceWords: string;
   /** The total before the seat, for "(was $X)". */
   wasCents: number | null;
   versionId: string;
@@ -306,6 +309,7 @@ export async function reviewAddSeatAction(): Promise<AddSeatReviewState> {
         seatsAfter: summary.seats,
         interval: summary.interval,
         totalCents: summary.totalCents,
+        priceWords: seatPriceWords(summary, summary.interval),
         wasCents: was,
         versionId: summary.versionId,
         now: result.now ? { dueNowCents: result.now.dueNowCents, atSeconds: Math.floor(result.now.at.getTime() / 1000) } : null,

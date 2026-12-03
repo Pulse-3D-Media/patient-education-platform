@@ -35,6 +35,8 @@ export type ChangeShape = {
   surgeonSeats: number;
   interval: BillingInterval;
   perSeatCents: number;
+  /** The seat price shape's extra-seat amount. Null or left out on the old shape. */
+  extraSeatCents?: number | null;
 };
 
 /** Why a change waits for the renewal. */
@@ -75,7 +77,7 @@ export function classifyPlanChange(current: ChangeShape, next: ChangeShape): Cha
   // Same categories, same seats, same interval, same prices. (A different
   // per-seat amount here cannot come from the same prices; if it ever did,
   // it would wait for the renewal like any change that is not purely more.)
-  if (next.perSeatCents !== current.perSeatCents) return { timing: "renewal", why: "mixed" };
+  if (next.perSeatCents !== current.perSeatCents || (next.extraSeatCents ?? null) !== (current.extraSeatCents ?? null)) return { timing: "renewal", why: "mixed" };
   return { timing: "same" };
 }
 

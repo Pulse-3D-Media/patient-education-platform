@@ -13,7 +13,7 @@ import { reconcileAndTellPulse } from "./billing-gone-alert";
 import { labelsOf } from "./categories";
 import { getCategoryList, libraryForQuote, listSellableCategories } from "./db/category-config";
 import { getActivePricing } from "./db/pricing";
-import { SEAT_PRICE_NOT_YET_PAYABLE, categoryLabel, chargeableAsOnePrice, formatCents, quote } from "./pricing";
+import { categoryLabel, formatCents, quote } from "./pricing";
 import { PULSE_CONTACT_WORDS } from "./brand";
 import type { CheckoutFlow, CheckoutGateway, CheckoutSessionInfo, FetchSubscription } from "./stripe";
 import { STRIPE_CHECKOUT_PREFIX } from "./stripe-pages";
@@ -162,10 +162,6 @@ export async function startCheckout(args: {
     };
   }
 
-  // Stripe charges one price times a quantity of seats. A seat price shape version with more than one seat needs two
-  // lines (pricing part 2, not built yet), so it is refused here rather than charged a different amount than shown.
-  if (!chargeableAsOnePrice(amounts)) return { kind: "refused", message: SEAT_PRICE_NOT_YET_PAYABLE };
-
   // 3. Is that the total the admin was looking at?
   if (selection.seenVersionId !== version.id || selection.seenTotalCents !== amounts.totalCents) {
     return {
@@ -199,6 +195,8 @@ export async function startCheckout(args: {
     surgeonSeats: selection.seats,
     interval: selection.interval,
     perSeatCents: amounts.perSeatCents,
+    // The seat price shape's extra-seat amount, or null on the old shape. Stripe charges it as a second line (chargeLines).
+    extraSeatCents: amounts.extraSeatCents,
     totalCents: amounts.totalCents,
     acceptedById: actor.id,
     acceptedByName: actor.name,
@@ -229,6 +227,7 @@ export async function startCheckout(args: {
       clinicId,
       planId,
       perSeatCents: input.perSeatCents,
+      extraSeatCents: input.extraSeatCents ?? null,
       seats: input.surgeonSeats,
       interval: input.interval,
       description,

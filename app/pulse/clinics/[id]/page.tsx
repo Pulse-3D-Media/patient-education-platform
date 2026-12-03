@@ -18,7 +18,7 @@ import { countSharesForClinic, listRecentSharesForPulse } from "@/lib/db/shares"
 import { shareExpiryState } from "@/lib/expiry";
 import { pageInfo, readPage } from "@/lib/paging";
 import { formatUsPhone } from "@/lib/phone";
-import { formatCents } from "@/lib/pricing";
+import { formatCents, seatPriceWords } from "@/lib/pricing";
 import { requirePulseStaff } from "@/lib/pulse";
 import { shortLinkId } from "@/lib/renewal-note";
 import { checkSeats, type SeatedPerson } from "@/lib/seat-changes";
@@ -484,8 +484,9 @@ function Fact({ label, children }: { label: string; children: ReactNode }) {
 function planWords(list: CategoryDetails[], plan: NonNullable<Awaited<ReturnType<typeof getClinicBilling>>>["currentPlan"]) {
   if (!plan) return "None";
   const categories = plan.entitledCategories.map((category) => labelOf(list, category)).join(", ");
-  const seats = `${plan.surgeonSeats} ${plan.surgeonSeats === 1 ? "seat" : "seats"}`;
   const per = plan.interval === "YEAR" ? "year" : "month";
+  // The seats and the price in the words every screen uses (seatPriceWords), then the total they make.
+  const seats = seatPriceWords({ perSeatCents: plan.perSeatCents, extraSeatCents: plan.extraSeatCents, seats: plan.surgeonSeats }, plan.interval);
   return `${categories}; ${seats}; ${formatCents(plan.totalCents)} a ${per}; prices version ${plan.pricingVersion.version}; accepted by ${plan.acceptedByName} on ${formatDate(plan.createdAt)}`;
 }
 

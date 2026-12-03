@@ -163,7 +163,7 @@ export function SignUpPlanForm({
       </div>
 
       <div className="flex flex-col gap-8">
-        <PlanSummary names={categoryNames(options, plan.categories)} seats={seats} interval={every} totalCents={totalCents} freeMonths={freeMonths} />
+        <PlanSummary names={categoryNames(options, plan.categories)} seats={seats} interval={every} totalCents={totalCents} freeMonths={freeMonths} amounts={current?.amounts ?? null} />
       </div>
 
       <div className="flex flex-col-reverse gap-3 sm:flex-row sm:justify-end lg:col-span-2">

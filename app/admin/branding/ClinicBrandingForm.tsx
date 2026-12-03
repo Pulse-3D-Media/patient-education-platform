@@ -249,8 +249,7 @@ export function ClinicBrandingForm({
           )}
           {adjusted && (
             <p className="mt-2 text-sm text-ink-soft">
-              Patients see a slightly darker shade, so the button and its words
-              stay readable. The picture shows it.
+              Patients see a slightly darker shade, so it stays readable.
             </p>
           )}
         </Section>

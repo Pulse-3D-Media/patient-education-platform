@@ -63,9 +63,6 @@ export default async function PulseClinicsPage({ searchParams }: PageProps<"/pul
       <div className="mx-auto max-w-6xl">
         <header>
           <h1 className="text-2xl font-semibold sm:text-3xl">Clinics</h1>
-          <p className="mt-1 max-w-2xl text-[#bfbfbf]">
-            Every clinic on the platform. Open one to change its status, plan, details or notes.
-          </p>
         </header>
 
         {flagged.rows.length > 0 && (

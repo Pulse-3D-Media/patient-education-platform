@@ -58,10 +58,6 @@ export default async function PulseVideosPage({ searchParams }: PageProps<"/puls
         <header className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
           <div>
             <h1 className="text-2xl font-semibold sm:text-3xl">Videos</h1>
-            <p className="mt-1 max-w-2xl text-[#bfbfbf]">
-              The whole library, including videos that are not published yet. Open one to change it; the links already sent
-              keep working.
-            </p>
           </div>
           <Link href="/pulse/videos/new" className={`${PRIMARY_BUTTON} h-11`}>
             Add video
@@ -175,9 +171,7 @@ export default async function PulseVideosPage({ searchParams }: PageProps<"/puls
         <section className="mt-10">
           <h2 className="text-xl font-semibold">Categories</h2>
           <p className="mt-1 max-w-2xl text-[#bfbfbf]">
-            A category is offered for sale only while its switch is on. Until it has a published video, the library shows a
-            &ldquo;Coming soon&rdquo; tile with the sentence here, or a standard one if this is left empty. A new name shows
-            everywhere at once, on plans already bought too. A new web address keeps the old one working.
+            A new name shows everywhere at once, on plans already bought too.
           </p>
           <ul className="mt-4 flex flex-col gap-3">
             {categories.map((c) => (

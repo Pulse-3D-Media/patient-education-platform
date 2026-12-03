@@ -111,7 +111,7 @@ export default async function ReactivatePage({ params }: PageProps<"/admin/react
             : `Paused since ${formatDate(share.expiresAt)}. It can be turned back on ${state.renewalsLeft} more ${state.renewalsLeft === 1 ? "time" : "times"}, ${state.daysPerRenewal} ${state.daysPerRenewal === 1 ? "day" : "days"} each time.`;
 
   return (
-    <AdminFrame clinic={clinic} title="Turn a link back on" intro="A patient link that has paused can be turned back on here. Nothing changes until you press Confirm.">
+    <AdminFrame clinic={clinic} title="Turn a link back on" intro="Nothing changes until you press Confirm.">
       <section aria-labelledby="link-heading" className="mt-6 max-w-2xl rounded-2xl border border-line bg-surface p-5 sm:p-6">
         <h2 id="link-heading" className="flex flex-wrap items-center gap-2 text-lg font-semibold">
           {share.video.title}

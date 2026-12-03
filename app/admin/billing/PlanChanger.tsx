@@ -2,6 +2,7 @@
 
 import type { BillingInterval } from "@prisma/client";
 import type { Category } from "@/lib/categories";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useMemo, useRef, useState, useTransition } from "react";
 import { PRIMARY_BUTTON, SECONDARY_BUTTON } from "@/components/ui/styles";
@@ -146,6 +147,14 @@ export function PlanChanger({ offer, suggested = null }: { offer: Changer; sugge
 
   const labels = (categories: Category[]) => offer.options.filter((option) => categories.includes(option.value)).map((option) => option.label);
 
+  // The way out without changing anything (asked for on 2026-12-03): back to Billing as it was before "Change plan",
+  // which is the same address without ?change=1 or ?add=. Nothing is saved and nothing goes to Stripe.
+  const keepLink = (
+    <Link href="/admin/billing" className={SECONDARY_BUTTON}>
+      Keep my current plan
+    </Link>
+  );
+
   // Where the paid plan and the library disagree, the box says which way.
   const gap = planLibraryGap(current.included, current.library);
   const notes: Partial<Record<Category, string>> = {};
@@ -264,6 +273,7 @@ export function PlanChanger({ offer, suggested = null }: { offer: Changer; sugge
             <button type="button" onClick={() => setReview(null)} disabled={working} className={SECONDARY_BUTTON}>
               Go back
             </button>
+            {keepLink}
           </div>
         </section>
       ) : (
@@ -271,6 +281,7 @@ export function PlanChanger({ offer, suggested = null }: { offer: Changer; sugge
           <button type="button" onClick={askForReview} disabled={working || !amounts || tooManySeats || kind?.timing === "same"} className={`${PRIMARY_BUTTON} h-12 px-6 text-[15px]`}>
             {working ? "Working..." : "Review change"}
           </button>
+          {keepLink}
           <span className="text-sm text-ink-muted">Nothing changes until you confirm on the next step.</span>
         </div>
       )}

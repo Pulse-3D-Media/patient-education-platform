@@ -230,7 +230,7 @@ function WaitingChanges({ list, view }: { list: CategoryDetails[]; view: Checkou
   if (!scheduled && !unpaidChange) return null;
   const words = (plan: PlanFacts) => {
     const included = labelsInOrder(list, plan.included);
-    return `${included.join(", ")}; ${plan.seats} ${plan.seats === 1 ? "surgeon seat" : "surgeon seats"}; ${formatCents(plan.totalCents)} per ${plan.interval === "YEAR" ? "year" : "month"}`;
+    return `${included.join(", ")}; ${plan.seats} ${plan.seats === 1 ? "seat" : "seats"}; ${formatCents(plan.totalCents)} per ${plan.interval === "YEAR" ? "year" : "month"}`;
   };
   return (
     <section aria-labelledby="waiting-heading" className="mt-6 rounded-2xl border border-line-strong bg-surface p-5 sm:p-6">

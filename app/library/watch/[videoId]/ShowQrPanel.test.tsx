@@ -51,8 +51,8 @@ describe("Show QR on screen", () => {
   });
 
   it("shows a refusal in plain words with Try again, and no code", () => {
-    const html = render({ result: { ok: false, error: "Sending links to patients needs a surgeon seat." } });
-    expect(html).toContain("Sending links to patients needs a surgeon seat.");
+    const html = render({ result: { ok: false, error: "Sending links to patients needs a seat." } });
+    expect(html).toContain("Sending links to patients needs a seat.");
     expect(html).toContain(">Try again</button>");
     expect(html).not.toContain("<img");
   });

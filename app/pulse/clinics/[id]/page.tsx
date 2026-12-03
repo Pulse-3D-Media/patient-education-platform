@@ -169,7 +169,7 @@ export default async function PulseClinicPage({ params, searchParams }: PageProp
   const plan = (
     <Section
       title="Plan"
-      blurb="Which categories the clinic can use and how many surgeon seats it pays for. A category marked Not for sale or Coming soon can still be ticked (an enterprise or comped clinic may get one early); the label makes it a choice, not an accident. Once billing exists, self-serve clinics set this themselves and it becomes read-only here unless the clinic is managed by Pulse."
+      blurb="Which categories the clinic can use and how many seats it pays for. A category marked Not for sale or Coming soon can still be ticked (an enterprise or comped clinic may get one early); the label makes it a choice, not an accident. Once billing exists, self-serve clinics set this themselves and it becomes read-only here unless the clinic is managed by Pulse."
     >
       <PlanForm clinicId={clinic.id} categories={clinic.categories} surgeonSeats={clinic.surgeonSeats} seatsInUse={seats.inUse} availability={availability} list={list.map((category) => ({ value: category.value, label: category.label }))} />
     </Section>
@@ -216,7 +216,7 @@ export default async function PulseClinicPage({ params, searchParams }: PageProp
       blurb={
         people === null
           ? `Could not read this clinic's people from Clerk right now. From our own records: ${seatCountWords(seats)}.`
-          : `${people.length} ${people.length === 1 ? "person" : "people"}. ${seatCountWords(seats)}. Everyone but the account owner needs a seat; an open invitation holds one.`
+          : `${people.length} ${people.length === 1 ? "person" : "people"}. ${seatCountWords(seats)}. Everyone needs a seat to use the library, the account owner included; an open invitation holds one.`
       }
     >
       {ownerMissing && (

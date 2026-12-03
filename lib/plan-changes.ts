@@ -193,7 +193,7 @@ async function prepare(clinicId: string, request: ChangeRequest, deps: PlanChang
   if (!result.ok) return refused(result.error);
   const amounts = result.quote.amounts;
   if (result.quote.band === "enterprise" || !amounts) {
-    return refused(`More than ${config.seats.clinicMax} surgeon seats is set up by Pulse 3D by agreement, so there is no card payment for it here. ${PULSE_CONTACT_WORDS}`);
+    return refused(`More than ${config.seats.clinicMax} seats is set up by Pulse 3D by agreement, so there is no card payment for it here. ${PULSE_CONTACT_WORDS}`);
   }
 
   // Is that the total the admin was looking at?

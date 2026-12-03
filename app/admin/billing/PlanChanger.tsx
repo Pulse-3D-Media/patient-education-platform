@@ -192,14 +192,14 @@ export function PlanChanger({ offer, suggested = null }: { offer: Changer; sugge
       <section aria-label="What the changed plan comes to" className="rounded-xl border border-line bg-sunken p-5">
         {tooManySeats ? (
           <p className="text-[15px] text-ink-soft">
-            More than {clinicMax} surgeon seats is set up by Pulse 3D by agreement, so there is no card payment for it here.{" "}
+            More than {clinicMax} seats is set up by Pulse 3D by agreement, so there is no card payment for it here.{" "}
             <a href={PULSE_CONTACT_URL} className="font-medium text-brand-bright underline underline-offset-2">
               Schedule a call with Pulse 3D
             </a>
             .
           </p>
         ) : !chosen || !amounts ? (
-          <p className="text-[15px] text-ink-soft">Choose at least one category and one surgeon seat to see what it comes to.</p>
+          <p className="text-[15px] text-ink-soft">Choose at least one category and one seat to see what it comes to.</p>
         ) : (
           <>
             <p className="text-[15px] text-ink-soft">

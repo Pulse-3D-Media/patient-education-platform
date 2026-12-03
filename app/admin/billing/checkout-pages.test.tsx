@@ -308,7 +308,7 @@ describe("/admin/billing: a clinic that already has a subscription", () => {
 
     expect(html).toContain("Your plan");
     expect(html).toContain("$267.00");
-    expect(html).toContain("$89.00 per surgeon seat per month, times 3 seats");
+    expect(html).toContain("$89.00 per seat per month, times 3 seats");
     expect(html).toContain("Knee, Hip");
     expect(html).toContain("Accepted by Jane Smith");
     expect(html).toContain("Next payment");
@@ -329,7 +329,7 @@ describe("/admin/billing: a clinic that already has a subscription", () => {
     const html = await renderBilling();
     expect(html).toContain("$89.00 for the first seat and $20.00 for each extra seat, per month, for 3 seats, in US dollars.");
     expect(html).toContain("$129.00");
-    expect(html).not.toContain("per surgeon seat per month");
+    expect(html).not.toContain("per seat per month");
   });
 
   it("past due: the same plan, and that the payment did not go through", async () => {
@@ -515,7 +515,7 @@ describe("/admin/billing: a clinic that is paying, whose billing any office admi
 
     expect(html).toContain("A change that is waiting");
     expect(html).toContain("Starts on November 1, 2026:");
-    expect(html).toContain("Knee; 2 surgeon seats; $118.00 per month");
+    expect(html).toContain("Knee; 2 seats; $118.00 per month");
     expect(html).toContain("Until that day your plan and what you pay stay as they are above. Nothing has been charged for this change.");
     expect(html).toContain("Because it lowers your seats to 2, nobody can be given a seat past that number until then.");
     expect(html).toContain("Cancel this change");
@@ -535,7 +535,7 @@ describe("/admin/billing: a clinic that is paying, whose billing any office admi
     const html = await renderBilling({ change: "1" });
 
     expect(html).toContain("Waiting for its payment:");
-    expect(html).toContain("5 surgeon seats; $445.00 per month");
+    expect(html).toContain("5 seats; $445.00 per month");
     expect(html).toContain("so nothing has changed: your plan is still the one above");
     expect(html.indexOf('id="plan-heading"')).toBeLessThan(html.indexOf('id="waiting-heading"'));
     expect(html).toContain("Pay now on Stripe’s page");
@@ -702,7 +702,7 @@ describe("/admin/billing: the running total, kept in view and headed Total", () 
     expect(bar).toContain("Total");
     // Two categories at $89 a seat, three seats.
     expect(bar).toContain("$267.00");
-    expect(bar).toContain("$89.00 per surgeon seat per month, times 3 seats.");
+    expect(bar).toContain("$89.00 per seat per month, times 3 seats.");
     expect(bar).not.toContain("until you pay on Stripe’s page");
     // The words Evan took off on 2026-11-30, and the box under the total.
     expect(html).not.toContain("Pick what you need, check the total");
@@ -723,7 +723,7 @@ describe("/admin/billing: the running total, kept in view and headed Total", () 
     expect(bar).not.toContain("Estimate");
     expect(bar).toContain("New total");
     expect(bar).toContain("$327.00");
-    expect(bar).toContain("$109.00 per surgeon seat per month, times 3 seats.");
+    expect(bar).toContain("$109.00 per seat per month, times 3 seats.");
     expect(bar).not.toContain("until you review the change");
     expect(bar).toContain("Your plan now: $267.00 per month.");
   });
@@ -731,7 +731,7 @@ describe("/admin/billing: the running total, kept in view and headed Total", () 
   it("with nothing picked, or more seats than a card plan covers, it says so instead of an amount", async () => {
     signInAs(await makeClinic({ categories: [], surgeonSeats: 0 }), "admin");
     const bar = runningTotal(await renderBilling());
-    expect(bar).toContain("Pick at least one category and one surgeon seat to see the total.");
+    expect(bar).toContain("Pick at least one category and one seat to see the total.");
     expect(showsAnAmount(bar)).toBe(false);
   });
 });

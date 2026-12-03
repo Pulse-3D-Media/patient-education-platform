@@ -11,6 +11,7 @@ import { playbackForLibraryVideo } from "@/lib/playback-auth";
 import type { PlaybackSource } from "@/lib/playback-source";
 import { qrSvg } from "@/lib/qr";
 import { qrOriginFor } from "@/lib/qr-code";
+import { requireLibrarySeat } from "@/lib/library-seat";
 import { setOwnPatientName } from "@/lib/seat-changes";
 import { resolveSender } from "@/lib/senders";
 import { watchLink } from "@/lib/share-link";
@@ -50,7 +51,7 @@ import { watchLink } from "@/lib/share-link";
 const COULD_NOT_MAKE_LINK = "The link could not be made just now. Nothing was sent to anyone. Try again in a moment.";
 
 /** What the panel says to someone who does not hold a seat. Written to the person who tapped, so "you". */
-const NO_SEAT = "Sending links to patients needs a surgeon seat, and you do not hold one right now. Ask your clinic's office admin.";
+const NO_SEAT = "Sending links to patients needs a seat, and you do not hold one right now. Ask your clinic's office admin.";
 
 /** What the Send panel gets back: everything it shows, or a message. */
 export type SendResult =
@@ -173,7 +174,8 @@ export type PlaybackRefresh = { ok: true; source: PlaybackSource } | { ok: false
  *
  * The browser sends only a video id. The clinic is the signed-in person's,
  * from the server's own lookup (getCurrentClinicId, null for anyone signed
- * out or at a clinic that is not open), and the clinic's plan is asked about
+ * out or at a clinic that is not open), the person must hold a seat there
+ * right now (requireLibrarySeat(), since 2026-12-02), and the clinic's plan is asked about
  * the video again with the same rule that lets a link be made
  * (playbackForLibraryVideo). So a video id on its own obtains nothing, and a
  * category taken off the plan while the player was open is not renewed:
@@ -183,9 +185,9 @@ export type PlaybackRefresh = { ok: true; source: PlaybackSource } | { ok: false
  */
 export async function refreshPlaybackAction(videoId: string): Promise<PlaybackRefresh> {
   try {
-    const clinicId = await getCurrentClinicId();
-    if (!clinicId || typeof videoId !== "string" || !videoId.trim()) return { ok: false, reason: "ended" };
-    const source = await playbackForLibraryVideo(clinicId, videoId.trim());
+    const seated = await requireLibrarySeat();
+    if (!seated || typeof videoId !== "string" || !videoId.trim()) return { ok: false, reason: "ended" };
+    const source = await playbackForLibraryVideo(seated.clinicId, videoId.trim());
     if (source === null) return { ok: false, reason: "ended" };
     if (source.kind === "unavailable") return { ok: false, reason: "unavailable" };
     return { ok: true, source };

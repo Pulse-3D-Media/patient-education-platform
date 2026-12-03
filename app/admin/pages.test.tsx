@@ -214,7 +214,7 @@ function afterTopBar(html: string): string {
 }
 
 /** The words that only belong on /admin/billing (the headings of its plan and estimate cards). */
-const PLAN_WORDS = ["Your plan", "Surgeon seats", "per surgeon seat"];
+const PLAN_WORDS = ["Your plan", "Seats", "per seat"];
 
 /** True when the page shows a dollar amount. "$" alone is not enough: React's own form script contains "$$". */
 function showsAnAmount(html: string) {
@@ -306,7 +306,7 @@ describe("an admin of a PENDING clinic", () => {
       expect(html).toContain("Go to billing");
       expect(html).not.toContain(">Create link<");
       expect(html).not.toContain("Save branding");
-      expect(html).not.toContain("Surgeon seats");
+      expect(html).not.toContain("Seats");
       // The frame is the page's main landmark; the closed-clinic message inside it must not add a second one.
       expect(html.match(/<main\b/g)).toHaveLength(1);
     }
@@ -676,10 +676,10 @@ describe("who a link is from, on People and on the pamphlet", () => {
       expect(html).toContain("Vi Test");
       expect(html).toContain("Olive Owner");
       expect(html).toContain("Remove from clinic");
-      expect(html).toContain("Sends videos to patients (uses a seat)");
-      // The owner's detail, opened, has no name for patients: the owner holds no seat.
+      expect(html).toContain("Holds a seat, so can use the library and send videos to patients");
+      // The owner's detail, opened, has no name for patients: the owner holds no seat, so is waiting for one.
       const owner = await renderWith(PeoplePage, "/admin/people", { person: `person-${HIP_OWNER.userId}` });
-      expect(owner).toContain("No seat.");
+      expect(owner).toContain("Waiting for a seat. They cannot open the library until they hold one.");
       expect(owner).not.toContain("Change the name patients see for Olive Owner");
       // Clerk's organization panel is gone: its Members tab went around our seats and its General tab could delete the clinic.
       expect(html).not.toContain("Clinic name and logo");

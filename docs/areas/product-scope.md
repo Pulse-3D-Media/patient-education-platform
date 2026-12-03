@@ -51,5 +51,5 @@ The quick tour of the library (two stops, a third for office admins) starts from
 While setup is unfinished, the account owner of an open clinic gets a reminder email 1 day, 1 week and 2 weeks after signing up, the third being the last, from a daily job that sends nothing until Evan sets `CRON_SECRET` in Vercel (see "The daily job: setup reminder emails" in `docs/areas/when-something-breaks.md`).
 Not built yet from the same design: Stripe's form inside our page.
 Once it is open, admins invite people from `/admin/people` (each invitation holds a seat) and switch admin on or off for each person.
-Pulse staff set each clinic's plan (categories and surgeon seats) on `/pulse` or with `npm run db:set-plan`.
-The categories on the plan decide what the clinic's library shows and what it may share (see Category entitlements below), and the surgeon seats decide how many people may hold one (see Surgeon seats).
+Pulse staff set each clinic's plan (categories and seats) on `/pulse` or with `npm run db:set-plan`.
+The categories on the plan decide what the clinic's library shows and what it may share (see Category entitlements below), and the seats decide how many people may hold one, which is who may use the library at all (see Surgeon seats).

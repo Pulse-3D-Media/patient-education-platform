@@ -1,7 +1,6 @@
 import type { ClinicStatus, Prisma } from "@prisma/client";
 import { clinicIsOpen } from "../clinic-status";
 import {
-  OWNER_AUTO_SEAT_WORDS,
   PENDING_WINDOW_MS,
   hasFreeSeat,
   ownerAutoSeatDue,
@@ -196,8 +195,19 @@ export type ReserveResult =
  * Safe to repeat: a person who already holds a seat is simply told so, is
  * not counted twice (the table allows one row per person per clinic), and
  * nothing is logged again. Throws if the clinic does not exist.
+ *
+ * `onlyIfOwner`: give it only when this person is the clinic's account owner
+ * as read under the lock (the owner's own seat on opening the library,
+ * seatOwnerOnArrival in lib/seat-changes.ts), so an owner who was replaced a
+ * moment ago is not given one on the strength of an old page.
  */
-export async function reserveSeat(clinicId: string, clerkUserId: string, log?: SeatLog, now: Date = new Date()): Promise<ReserveResult> {
+export async function reserveSeat(
+  clinicId: string,
+  clerkUserId: string,
+  log?: SeatLog,
+  now: Date = new Date(),
+  options: { onlyIfOwner?: boolean } = {},
+): Promise<ReserveResult> {
   checkUserId(clerkUserId);
   return prisma.$transaction(async (tx) => {
     // The lock, then the count, in one step (see seat-lock.ts). Everything
@@ -211,6 +221,7 @@ export async function reserveSeat(clinicId: string, clerkUserId: string, log?: S
     const existing = await tx.seatAllocation.findUnique({ where: key, select: { id: true } });
     if (existing) return { held: true, fresh: false, summary: before };
 
+    if (options.onlyIfOwner && clinic.ownerClerkUserId !== clerkUserId) return { held: false, summary: before };
     if (!hasFreeSeat(before)) return { held: false, summary: before };
     if (scheduledReductionBlocks(before, clinic.scheduledSeats)) return { held: false, summary: before, scheduledSeats: clinic.scheduledSeats as number };
 
@@ -273,21 +284,18 @@ function openWithSeats(facts: OpeningFacts, now: Date): boolean {
 export async function seatOwnerIfDue(tx: Prisma.TransactionClient, clinicId: string, before: OpeningFacts, now: Date = new Date()): Promise<boolean> {
   const after = await tx.clinic.findUnique({
     where: { id: clinicId },
-    select: { status: true, graceEndsAt: true, surgeonSeats: true, ownerClerkUserId: true, setupStep: true },
+    select: { status: true, graceEndsAt: true, surgeonSeats: true, ownerClerkUserId: true },
   });
   if (!after) return false;
   const wasOpenWithSeats = openWithSeats(before, now);
   const isOpenWithSeats = openWithSeats(after, now);
-  const newClinic = after.setupStep !== null;
   // Most changes are not an opening the rule could apply to; skip the counting for them.
-  if (wasOpenWithSeats || !isOpenWithSeats || !after.ownerClerkUserId || !(newClinic || after.surgeonSeats === 1)) return false;
+  if (wasOpenWithSeats || !isOpenWithSeats || !after.ownerClerkUserId) return false;
 
   const seated = await tx.seatAllocation.count({ where: { clinicId } });
   const invited = await tx.seatInvitation.count({ where: { clinicId } });
   const ownerSeated =
     (await tx.seatAllocation.findUnique({ where: { clinicId_clerkUserId: { clinicId, clerkUserId: after.ownerClerkUserId } }, select: { id: true } })) !== null;
-  const doneBefore =
-    (await tx.clinicNote.findFirst({ where: { clinicId, authorName: SEATS_AUTHOR, body: { startsWith: OWNER_AUTO_SEAT_WORDS } }, select: { id: true } })) !== null;
   const due = ownerAutoSeatDue({
     wasOpenWithSeats,
     isOpenWithSeats,
@@ -296,8 +304,6 @@ export async function seatOwnerIfDue(tx: Prisma.TransactionClient, clinicId: str
     ownerSeated,
     seated,
     invited,
-    doneBefore,
-    newClinic,
   });
   if (!due) return false;
 

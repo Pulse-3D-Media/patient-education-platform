@@ -61,9 +61,9 @@ export function readPlanSelection(formData: FormData, known: Category[] = CATEGO
   const categories = known.filter((category) => rawCategories.includes(category));
 
   const seatsText = String(formData.get("seats") ?? "").trim();
-  if (!/^\d{1,5}$/.test(seatsText)) return { ok: false, error: "Surgeon seats must be a whole number." };
+  if (!/^\d{1,5}$/.test(seatsText)) return { ok: false, error: "Seats must be a whole number." };
   const seats = Number(seatsText);
-  if (seats < 1 || seats > MAX_QUOTE_SEATS) return { ok: false, error: "Surgeon seats must be at least 1." };
+  if (seats < 1 || seats > MAX_QUOTE_SEATS) return { ok: false, error: "Seats must be at least 1." };
 
   const intervalText = String(formData.get("interval") ?? "");
   if (intervalText !== "MONTH" && intervalText !== "YEAR") return { ok: false, error: "Choose monthly or yearly." };

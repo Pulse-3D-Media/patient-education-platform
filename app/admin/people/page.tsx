@@ -21,9 +21,9 @@ import { AdminSwitch, InviteForm, OwnerHandoff, PatientNameEditor, RemoveButton,
  * The People section of the clinic admin area, at /admin/people (the
  * approved design, screen 10). Admins only.
  *
- * THE SEAT MODEL (lib/seats.ts): the account owner is the one person who
- * does not need a seat; everyone else holds one of the seats the clinic pays
- * for, and an open invitation holds one too. Admin on or off is a separate
+ * THE SEAT MODEL (lib/seats.ts, 2026-12-02): everyone, the account owner
+ * included, needs one of the seats the clinic pays for to use the library,
+ * and an open invitation holds one too. Admin on or off is a separate
  * switch and never changes the seat count.
  *
  * A list on the left, the chosen item's detail on the right (SplitView):
@@ -34,7 +34,7 @@ import { AdminSwitch, InviteForm, OwnerHandoff, PatientNameEditor, RemoveButton,
  *   - Everyone in the clinic. A person's detail: where they stand with a
  *     seat, the name patients see on their links with Change (only someone
  *     holding a seat sends links), the Admin switch, the seat buttons that
- *     apply (Give a seat, Take a seat, Give up my seat), Remove from clinic
+ *     apply (Give a seat, or Take a seat on your own row), Remove from clinic
  *     (asks first), and for the owner looking at themself, handing the
  *     account to another admin. A picture of the patient page shows the name
  *     a seated person's patients see.
@@ -311,13 +311,14 @@ function PersonDetail({
 }) {
   const seatLine =
     person.seat === "held"
-      ? "Sends videos to patients (uses a seat)"
-      : person.seat === "waiting"
-        ? "Waiting for a seat. They can watch videos in the library, and can send links once they hold a seat."
-        : "No seat. The account owner does not need one to use the admin pages.";
-  const showSeatButton =
-    (person.seat === "waiting" && summary.free > 0) || (person.isOwner && me && person.seat === "none" && summary.free > 0) || (person.isOwner && me && person.seat === "held");
-  const seatMode = person.seat === "waiting" ? "give" : person.seat === "none" ? "take" : "release";
+      ? "Holds a seat, so can use the library and send videos to patients"
+      : me
+        ? "You hold no seat, so you cannot open the library. You can still use these admin pages."
+        : "Waiting for a seat. They cannot open the library until they hold one.";
+  // Give a seat for anyone without one when a seat is free; on your own row it reads Take a seat. No "give up my seat":
+  // everyone needs one (2026-12-02), and a seat is freed by removing someone.
+  const showSeatButton = person.seat === "waiting" && summary.free > 0;
+  const seatMode = me ? "take" : "give";
   return (
     <>
       <DetailHeader

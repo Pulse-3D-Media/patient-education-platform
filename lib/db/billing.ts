@@ -203,7 +203,7 @@ const MAX_CENTS = 2_000_000_000; // what a Postgres integer holds, near enough
 
 function checkPlan(input: AcceptedPlanInput) {
   const whole = (n: number, min: number) => Number.isInteger(n) && n >= min && n <= MAX_CENTS;
-  if (!whole(input.surgeonSeats, 1)) throw new BillingRefusedError("A plan needs at least one surgeon seat.");
+  if (!whole(input.surgeonSeats, 1)) throw new BillingRefusedError("A plan needs at least one seat.");
   const extraSeatCents = input.extraSeatCents ?? null;
   if (!whole(input.perSeatCents, 0) || !whole(input.totalCents, 0) || (extraSeatCents !== null && !whole(extraSeatCents, 0))) {
     throw new BillingRefusedError("The plan's amounts are not whole cents.");
@@ -239,7 +239,7 @@ async function checkPlanCategories(input: AcceptedPlanInput) {
 }
 
 /**
- * A plan may not be accepted with fewer surgeon seats than people hold right
+ * A plan may not be accepted with fewer seats than people hold right
  * now (a clinic Pulse opened by hand can have surgeons seated before it ever
  * pays by card). This is the "when it is scheduled" half of the rule in
  * lib/seats.ts; the count is read under the clinic's lock, which the caller

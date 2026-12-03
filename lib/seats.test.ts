@@ -155,13 +155,15 @@ describe("checking the seats against the clinic's people", () => {
     expect(seatCheckIsEmpty(result)).toBe(true);
   });
 
-  it("never gives the account owner a seat: the owner takes one only by choice", () => {
+  it("gives the account owner a free seat like anyone waiting: everyone needs one (2026-12-02)", () => {
     const result = plan({ seats: 3, members: [member(OWNER, 0), member("user_a", 1)] });
-    expect(result.adopt).toEqual(["user_a"]);
+    expect(result.adopt).toEqual([OWNER, "user_a"]);
+    // Oldest member first, the owner included: with one seat free, the earlier joiner gets it.
+    expect(plan({ seats: 1, members: [member(OWNER, 5), member("user_a", 1)] }).adopt).toEqual(["user_a"]);
   });
 
   it("gives free seats to the people waiting, oldest member first, and never more than are free", () => {
-    const result = plan({ seats: 2, members: [member(OWNER), member("user_late", 30), member("user_first", 10), member("user_second", 20)] });
+    const result = plan({ seats: 2, members: [member(OWNER, 40), member("user_late", 30), member("user_first", 10), member("user_second", 20)] });
     expect(result.adopt).toEqual(["user_first", "user_second"]);
   });
 
@@ -241,12 +243,11 @@ describe("checking the seats against the clinic's people", () => {
 });
 
 describe("where one person stands", () => {
-  it("holds a seat, waits for one, or is the owner without one", () => {
+  it("holds a seat or waits for one, the owner included (no free owner seat since 2026-12-02)", () => {
     const rows = [row("user_held"), row(OWNER)];
-    expect(seatStateOf("user_held", rows, OWNER)).toBe("held");
-    expect(seatStateOf("user_waiting", rows, OWNER)).toBe("waiting");
-    expect(seatStateOf(OWNER, rows, OWNER)).toBe("held"); // an owner who took a seat
-    expect(seatStateOf(OWNER, [], OWNER)).toBe("none");
-    expect(seatStateOf("user_creator", [], null)).toBe("waiting"); // no owner on record
+    expect(seatStateOf("user_held", rows)).toBe("held");
+    expect(seatStateOf("user_waiting", rows)).toBe("waiting");
+    expect(seatStateOf(OWNER, rows)).toBe("held");
+    expect(seatStateOf(OWNER, [])).toBe("waiting");
   });
 });

@@ -81,7 +81,7 @@ describe("the words", () => {
         "",
         "Olive Vitest handed the account over to you.",
         "",
-        "As the account owner you are always an admin, and nobody can remove you or switch your admin off on the People page. You also decide for yourself whether you take a seat.",
+        "As the account owner you are always an admin, and nobody can remove you or switch your admin off on the People page. Like everyone in the clinic, you need a seat to use the library.",
         "",
         "If someone else should run the account later, you can hand it over to them on the People page.",
         "",

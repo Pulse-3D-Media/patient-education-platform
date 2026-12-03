@@ -263,7 +263,7 @@ export function PricingEditor({
         {/* The editor */}
         <div className="flex flex-col gap-6">
           <section className="rounded-2xl border border-white/10 bg-[#0d1113] p-5 sm:p-6">
-            <h2 className="text-lg font-semibold">Price per surgeon seat, per month, by number of categories</h2>
+            <h2 className="text-lg font-semibold">Price per seat, per month, by number of categories</h2>
             <p className="mt-1 text-sm text-[#bfbfbf]">
               Loaded from {loadedFrom}. One price for each number of categories, whichever categories they are. The example
               column is one seat for one month, treating every category as for sale, so it shows where the full library
@@ -435,7 +435,7 @@ export function PricingEditor({
                   />
                   <FieldNote message={errorFor("seats.clinicMax")} />
                 </div>
-                <p className="col-span-2 text-xs text-[#667085]">Surgeon seats. Above the Clinic limit, or any hospital, is Enterprise.</p>
+                <p className="col-span-2 text-xs text-[#667085]">Seats. Above the Clinic limit, or any hospital, is Enterprise.</p>
               </div>
             </div>
             <FieldNote message={errorFor("currency") ?? errorFor("config") ?? errorFor("perSeatByCountCents") ?? errorFor("seats")} />
@@ -500,7 +500,7 @@ export function PricingEditor({
             </div>
             <div>
               <label htmlFor="calcSeats" className={LABEL}>
-                Surgeon seats
+                Seats
               </label>
               <input
                 id="calcSeats"

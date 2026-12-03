@@ -78,7 +78,7 @@ export function SeatsField({ id, value, onChange, help }: { id: string; value: s
   return (
     <div className="max-w-xs">
       <label htmlFor={id} className={LABEL}>
-        Surgeon seats
+        Seats
       </label>
       <input
         id={id}
@@ -201,9 +201,9 @@ export function RunningTotal({
       className="sticky bottom-0 z-10 -mx-1 rounded-xl border border-brand bg-surface px-4 py-3 shadow-lift sm:-mx-2"
     >
       {tooManySeats ? (
-        <p className="text-[15px] text-ink-soft">More than {clinicMax} surgeon seats is set up by Pulse 3D by agreement, so there is no total here.</p>
+        <p className="text-[15px] text-ink-soft">More than {clinicMax} seats is set up by Pulse 3D by agreement, so there is no total here.</p>
       ) : !amounts ? (
-        <p className="text-[15px] text-ink-soft">Pick at least one category and one surgeon seat to see the total.</p>
+        <p className="text-[15px] text-ink-soft">Pick at least one category and one seat to see the total.</p>
       ) : (
         <>
           <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">

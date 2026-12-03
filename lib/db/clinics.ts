@@ -585,7 +585,7 @@ function sameCategories(a: Category[], b: Category[]) {
 }
 
 /**
- * Thrown when a plan would be lowered below the surgeon seats in use and the
+ * Thrown when a plan would be lowered below the seats in use and the
  * staff member did not say, in as many words, that they mean it. The message
  * is a plain sentence, safe to show to Pulse staff.
  */
@@ -600,7 +600,7 @@ export class PlanSeatsRefusedError extends Error {
 export class PlanCategoriesRefusedError extends PlanSeatsRefusedError {}
 
 /**
- * Set the categories on a clinic's plan and how many surgeon seats it pays
+ * Set the categories on a clinic's plan and how many seats it pays
  * for, and log what changed under the name given. Used by /pulse and by npm
  * run db:set-plan. Duplicate categories are dropped and the rest kept in
  * the order given. Throws if the clinic does not exist.
@@ -652,7 +652,7 @@ export async function setClinicPlan(
         parts.push(`categories set to ${categoryWords(list, wanted)} (was ${categoryWords(list, before.categories)})`);
       }
       if (before.surgeonSeats !== surgeonSeats) {
-        parts.push(`surgeon seats set to ${surgeonSeats} (was ${before.surgeonSeats})`);
+        parts.push(`seats set to ${surgeonSeats} (was ${before.surgeonSeats})`);
       }
       if (parts.length === 0) return null;
       // Said only when the seats changed: an over-the-plan clinic whose categories are edited does not need telling again.
@@ -720,14 +720,11 @@ export class OwnerChangeRefusedError extends Error {
  *   Pulse staff  the backup on /pulse, for when an owner left without handing
  *                over. `expectedOwner` is undefined: whoever it was, it moves.
  *
- * THE SEAT MOVES WITH IT (decided by Evan on 2026-09-25). The owner is the
- * one person who needs no seat, so when `oldOwnerStays` is true (the old
- * owner is still in the clinic) and the new owner holds a seat that the old
- * owner does not, that seat passes from the new owner to the old one, in this
- * same transaction under the clinic's lock. The count never changes and
- * nobody else can take the seat in between. Otherwise seats are left alone:
- * an old owner who already has a seat keeps it (and so does the new owner),
- * and an old owner with no seat to receive waits for one like anyone else.
+ * SEATS ARE NOT TOUCHED (2026-12-02, replacing "the seat moves with it" of
+ * 2026-09-25). Everyone needs a seat, the owner included, so being the owner
+ * says nothing about seats: each person keeps the seat they hold, or keeps
+ * waiting for one, and the count stays exactly what it was. `oldOwnerStays`
+ * is still accepted from the callers and no longer changes anything here.
  *
  * `words` names the people for the log (staff names are fine there; it is
  * never shown to the clinic). Writes nothing when the owner is already that
@@ -741,37 +738,25 @@ export async function setClinicOwner(
   options: { expectedOwner?: string; oldOwnerStays?: boolean } = {},
 ) {
   if (!isClerkUserId(newOwner)) throw new OwnerChangeRefusedError("That person is not in the clinic.");
-  let seatMoved = false;
   /** The owner as found under the clinic's row lock, just before the change: who was really replaced. */
   let previousOwner: string | null = null;
   const result = await changeClinicWithLog(
     clinicId,
-    async (before, tx) => {
+    async (before) => {
       if (options.expectedOwner !== undefined && before.ownerClerkUserId !== options.expectedOwner) {
         throw new OwnerChangeRefusedError("You are no longer the account owner, so nothing was changed. Reload the page to see who is.");
       }
-      const oldOwner = before.ownerClerkUserId;
-      previousOwner = oldOwner;
-      if (options.oldOwnerStays && oldOwner && oldOwner !== newOwner) {
-        const newHolds = await tx.seatAllocation.findUnique({ where: { clinicId_clerkUserId: { clinicId, clerkUserId: newOwner } }, select: { id: true } });
-        const oldHolds = await tx.seatAllocation.findUnique({ where: { clinicId_clerkUserId: { clinicId, clerkUserId: oldOwner } }, select: { id: true } });
-        if (newHolds && !oldHolds) {
-          await tx.seatAllocation.delete({ where: { clinicId_clerkUserId: { clinicId, clerkUserId: newOwner } }, select: { id: true } });
-          await tx.seatAllocation.create({ data: { clinicId, clerkUserId: oldOwner, syncState: "SYNCED" }, select: { id: true } });
-          seatMoved = true;
-        }
-      }
+      previousOwner = before.ownerClerkUserId;
       return { ownerClerkUserId: newOwner };
     },
     (before) => {
       if (before.ownerClerkUserId === newOwner) return null;
       const from = before.ownerClerkUserId === null ? "nobody" : (words.oldOwnerName ?? "someone no longer in the clinic");
-      const seats = seatMoved ? `${words.newOwnerName}'s seat passed to ${from}, so the seat count did not change.` : "Seats were not changed.";
-      return `Account owner changed from ${from} to ${words.newOwnerName} (${words.how}). ${seats}`;
+      return `Account owner changed from ${from} to ${words.newOwnerName} (${words.how}). Seats were not changed.`;
     },
     changedBy,
   );
-  return { ...result, seatMoved, previousOwner: previousOwner as string | null };
+  return { ...result, previousOwner: previousOwner as string | null };
 }
 
 /**

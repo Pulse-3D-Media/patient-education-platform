@@ -5,14 +5,13 @@ A section name in quotes ("Billing state", "Roles") is a heading in one of the f
 
 ## Pricing shape
 
-Pricing is a **ladder by number of categories, per surgeon seat**: one monthly price per seat for one category, another for two, and so on, whichever categories they are (defaults $59 / $89 / $109 / $125 / $139 for one to five).
+Pricing is a **ladder by number of categories, per seat**: one monthly price per seat for one category, another for two, and so on, whichever categories they are (defaults $59 / $89 / $109 / $125 / $139 for one to five).
 **The seat price shape (decided by Evan and Van on 2026-11-23):** on a version that has an extra-seat price, the ladder price for the number of categories covers the first seat, and each seat after it adds the extra-seat price, one flat amount all the way to the self-serve limit ($20 by default, edited on `/pulse/pricing`).
 Example: 2 categories and 10 seats is $89 + 9 x $20 = $269 a month.
 A seat is a seat: every seat on the plan is priced, and none is free for an owner or an admin.
-Who holds a seat has not changed with this pricing: everyone but the account owner holds a seat, and the owner holds one only when a paid seat is free (see "Surgeon seats").
+Everyone who uses the library holds a seat, the account owner and office admins included (Evan, 2026-12-02: "Everyone needs a seat"; see "Surgeon seats").
 A version saved before that date has no extra-seat price (`PricingConfig.extraSeatCents` absent or null), and charges the ladder price times the seats, exactly as it always did; a clinic's accepted plan on such a version keeps its totals to the cent.
 A year is charged as a set number of months, for the first seat and for each extra seat alike.
-Office staff are never charged.
 **Decided by Evan on 2026-09-11 (the record is at the top of `lib/pricing.test.ts`): the rounded ladder is the product, to the cent.**
 There are no per-category prices: a count-based price makes the identity of the categories irrelevant, and a price of a category's own would be a second pricing mode to decide on before it is built.
 **The ladder never goes down** (decided by Evan on 2026-09-12): each rung is at least the rung before it, equal rungs allowed, and `validatePricingConfig()` refuses a ladder that breaks this, so it can be neither saved nor activated.
@@ -26,7 +25,7 @@ The numbers are placeholders to edit on `/pulse/pricing`; the model is settled.
   `chargeLines()` in `lib/pricing.ts` is the one place the lines are worked out: on an old version, one line, the per-seat amount times the seats, as always; on the seat price shape, the plan line (the first-seat amount, quantity 1) and, from two seats up, the extra-seat line (the extra-seat amount, quantity seats minus 1), with no second line at one seat and a $0.00 line when the extra-seat price is 0.
   Checkout, every plan change, setup's "Add a seat?" and the amount shown before a change all use it (see "What Stripe is asked to charge" and "Plan changes and billing recovery").
   The accepted plan stores the extra-seat amount it was bought at (`BillingPlan.extraSeatCents`, null on every plan before and on an old version), and the database refuses a plan whose total is not what its lines come to (`chargeTotalCents()`, checked in `lib/db/billing.ts`), so nothing can be charged a different amount than shown.
-  Every screen that may show a price says it the same way, with `seatPriceWords()`: "$89.00 for the first seat and $20.00 for each extra seat, per month, for 3 seats" on the seat price shape, "$59.00 per surgeon seat per month, times 3 seats" on an old version (Billing's running total and plan card, the sign-up plan and payment steps under the total, setup's "Add a seat?", and the clinic's `/pulse` page); never the library.
+  Every screen that may show a price says it the same way, with `seatPriceWords()`: "$89.00 for the first seat and $20.00 for each extra seat, per month, for 3 seats" on the seat price shape, "$59.00 per seat per month, times 3 seats" on an old version (Billing's running total and plan card, the sign-up plan and payment steps under the total, setup's "Add a seat?", and the clinic's `/pulse` page); never the library.
   The monthly equivalent of a yearly price is for display only and is never charged.
   A yearly plan costs exactly `yearlyMonths` monthly payments (the rung times the months; no founding offer is ever applied to a clinic), so "N months free" is always a whole number: `freeMonthsOnYearly()` works it out from the monthly and yearly totals of the same plan and says nothing unless it is a whole number of months above zero (nothing at `yearlyMonths` 12).
   The sign-up plan step shows it beside Yearly, and in "Your plan" when Yearly is chosen (Evan, 2026-11-19, "promote yearly as two months free"); Billing's own picker keeps its existing line, "A year for the price of N months."
@@ -63,7 +62,7 @@ The numbers are placeholders to edit on `/pulse/pricing`; the model is settled.
 `Clinic.categories` and `Clinic.surgeonSeats` are the plan.
 Set on `/pulse` or with `npm run db:set-plan -- <clinicId> --categories all --seats 10`.
 The categories are enforced: they decide what the library shows and what `createShare()` allows (see Category entitlements).
-The seats are enforced too: they are how many people may hold a surgeon seat, and lowering them below the number in use needs an explicit override (see Surgeon seats).
+The seats are enforced too: they are how many people may hold a seat, and lowering them below the number in use needs an explicit override (see Surgeon seats).
 On the clinic side the plan is shown in one place, `/admin/billing`, read through `getClinicPlan()` (categories, seats, managed by Pulse, and nothing internal).
 Do not put plan or pricing information on `/admin` (the overview) or `/admin/links`.
 

@@ -656,6 +656,6 @@ describe("the seat price shape (decided 2026-11-23)", () => {
   it("puts the price into words the same way everywhere", () => {
     expect(seatPriceWords({ perSeatCents: 8900, extraSeatCents: 2000, seats: 3 }, "month")).toBe("$89.00 for the first seat and $20.00 for each extra seat, per month, for 3 seats");
     expect(seatPriceWords({ perSeatCents: 89000, extraSeatCents: 20000, seats: 1 }, "YEAR")).toBe("$890.00 for the first seat and $200.00 for each extra seat, per year, for 1 seat");
-    expect(seatPriceWords({ perSeatCents: 5900, extraSeatCents: null, seats: 3 }, "MONTH")).toBe("$59.00 per surgeon seat per month, times 3 seats");
+    expect(seatPriceWords({ perSeatCents: 5900, extraSeatCents: null, seats: 3 }, "MONTH")).toBe("$59.00 per seat per month, times 3 seats");
   });
 });

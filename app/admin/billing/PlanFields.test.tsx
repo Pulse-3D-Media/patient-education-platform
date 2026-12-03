@@ -52,7 +52,7 @@ describe("RunningTotal", () => {
     expect(html).not.toMatch(/estimate/i);
     expect(html).toContain("$267.00");
     expect(html).toContain("per month");
-    expect(html).toContain("$89.00 per surgeon seat per month, times 3 seats.");
+    expect(html).toContain("$89.00 per seat per month, times 3 seats.");
     // The number carries the class whose flash runs when it changes.
     expect(html).toMatch(/class="running-total[^"]*"[^>]*>\$267\.00/);
   });
@@ -64,13 +64,13 @@ describe("RunningTotal", () => {
 
   it("with nothing to price, says what to pick and shows no amount", () => {
     const html = bar({ amounts: null });
-    expect(html).toContain("Pick at least one category and one surgeon seat to see the total.");
+    expect(html).toContain("Pick at least one category and one seat to see the total.");
     expect(html).not.toMatch(/\$\d/);
   });
 
   it("with more seats than a card plan covers, points at Pulse 3D and shows no amount", () => {
     const html = bar({ tooManySeats: true });
-    expect(html).toContain("More than 10 surgeon seats is set up by Pulse 3D by agreement");
+    expect(html).toContain("More than 10 seats is set up by Pulse 3D by agreement");
     expect(html).not.toMatch(/\$\d/);
   });
 });

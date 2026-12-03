@@ -16,6 +16,7 @@ import {
   reserveSeat,
   restartSeatHold,
   setSeatDisplayName,
+  SEATS_AUTHOR,
   type SeatLog,
 } from "./db/seats";
 import {
@@ -495,7 +496,7 @@ export async function removePerson(args: { clinicId: string; targetUserId: unkno
     // They are out of the clinic; the next check lets their seat go.
     logFailure("a removed person's seat could not be let go; the next check does it", error);
   }
-  return { ok: true, message: `${member.name} was removed from your clinic.` };
+  return { ok: true, message: `${member.name} was removed from your clinic, so their seat is free. They can no longer open the library.` };
 }
 
 /**
@@ -533,18 +534,15 @@ export async function listRemovablePeople(clinicId: string, viewerUserId: string
 }
 
 /**
- * Give a seat to someone who is waiting for one, if a seat is free. The
- * account owner decides for themselves: only the owner may give the owner a
- * seat.
+ * Give a seat to someone who is waiting for one, if a seat is free. Anyone
+ * without a seat, the account owner included (since 2026-12-02 the owner
+ * needs one like everyone else, so any admin may give them one).
  */
 export async function giveSeat(args: { clinicId: string; targetUserId: unknown; actor: Actor }): Promise<Outcome> {
   const clinic = await clinicFor(args.clinicId);
   if (!clinic) return { ok: false, message: "Your clinic could not be found. Sign in again and try once more." };
   const targetUserId = typeof args.targetUserId === "string" ? args.targetUserId : "";
 
-  if (targetUserId === clinic.ownerClerkUserId && targetUserId !== args.actor.userId) {
-    return { ok: false, message: "Only the account owner decides whether they take a seat." };
-  }
   const member = await memberOf(clinic.orgId, targetUserId);
   if (member === null) return { ok: false, message: NOT_SAVED };
   if (member === "not-a-member") return { ok: false, message: NOT_IN_CLINIC };
@@ -566,21 +564,33 @@ export async function giveSeat(args: { clinicId: string; targetUserId: unknown; 
   return { ok: true };
 }
 
+/** The first words of the log entry when the account owner is given a free seat on opening the library. */
+export const OWNER_ARRIVAL_SEAT_WORDS = "The account owner was given a free seat on opening the library";
+
 /**
- * The account owner gives up their own seat. Only the owner, and only their
- * own: everyone else needs a seat, and leaves one by being removed.
+ * The account owner opens the library without a seat (2026-12-02: everyone
+ * needs a seat, the owner included). If one is free, it is theirs, now:
+ * under the clinic's row lock, owner and free seat both checked under that
+ * lock, logged in the same transaction. Safe to repeat: two tabs at once
+ * give one seat and one log entry (reserveSeat waits on the lock, then finds
+ * the seat already there). If none is free, nothing is taken from anyone and
+ * nothing is charged: the owner sees the no-seat page, which links to People
+ * and Billing.
+ *
+ * Only our database is touched, never Clerk, and only on the no-seat path,
+ * so someone holding a seat never pays for it. Returns true when the person
+ * holds a seat afterwards.
  */
-export async function releaseOwnSeat(args: { clinicId: string; actor: Actor }): Promise<Outcome> {
-  const clinic = await clinicFor(args.clinicId);
-  if (!clinic) return { ok: false, message: "Your clinic could not be found. Sign in again and try once more." };
-  if (clinic.ownerClerkUserId !== args.actor.userId) {
-    return { ok: false, message: "Only the account owner can go without a seat. Everyone else in the clinic needs one." };
-  }
-  await releaseSeat(args.clinicId, args.actor.userId, {
-    authorName: byAdmin(args.actor),
-    describe: (summary) => `${args.actor.name} (account owner) gave up their seat. Now ${seatCountWords(summary)}.`,
-  });
-  return { ok: true };
+export async function seatOwnerOnArrival(clinicId: string, userId: string): Promise<boolean> {
+  if (!isClerkUserId(userId)) return false;
+  const result = await reserveSeat(
+    clinicId,
+    userId,
+    { authorName: SEATS_AUTHOR, describe: (summary) => `${OWNER_ARRIVAL_SEAT_WORDS}, because everyone needs a seat. Now ${seatCountWords(summary)}.` },
+    new Date(),
+    { onlyIfOwner: true },
+  );
+  return result.held;
 }
 
 /** What a name change answers: on success, the sentence to show and the finished name patients will now see. */
@@ -657,12 +667,9 @@ async function saveName(args: {
 // ---------------------------------------------------------------------------
 
 /**
- * The owner hands the account to another admin. The free spot moves: if the
- * new owner holds a seat and the old owner does not, that seat passes to the
- * old owner in the same save (setClinicOwner in lib/db/clinics.ts), so nobody
- * ends up waiting. If the new owner has no seat to pass on, the old owner
- * waits for one like everyone else (given one by the check that follows, if
- * one is free).
+ * The owner hands the account to another admin. Seats do not move
+ * (2026-12-02: everyone needs a seat, so being the owner says nothing about
+ * seats): each keeps the seat they hold, and the count stays as it was.
  */
 export async function handOffOwner(args: { clinicId: string; toUserId: unknown; actor: Actor }): Promise<Outcome> {
   const clinic = await clinicFor(args.clinicId);
@@ -699,9 +706,9 @@ export async function handOffOwner(args: { clinicId: string; toUserId: unknown; 
     logFailure("the seats could not be checked after a handoff", error);
     return null;
   });
-  const me = board?.people.find((person) => person.userId === args.actor.userId);
-  const waiting = me?.seat === "waiting" ? " You now need a seat like everyone else, and none is free, so you are waiting for one." : "";
-  return { ok: true, message: `${member.name} is now the account owner.${waiting}` };
+  const next = board?.people.find((person) => person.userId === member.userId);
+  const waiting = next?.seat === "waiting" ? ` ${member.name} holds no seat, so cannot open the library until they are given one.` : "";
+  return { ok: true, message: `${member.name} is now the account owner. Seats were not changed.${waiting}` };
 }
 
 /**
@@ -908,7 +915,7 @@ export async function checkSeats(clinicId: string, now: Date = new Date()): Prom
   const heldHoldIds = new Set(holds.map((hold) => hold.id));
   const typed = new Map((await listSeatNames(clinicId)).map((seat) => [seat.clerkUserId, seat.displayName]));
   const seated = people.map((person) => {
-    const seat = seatStateOf(person.userId, rows, owner);
+    const seat = seatStateOf(person.userId, rows);
     const typedPatientName = typed.get(person.userId) ?? null;
     return {
       ...person,

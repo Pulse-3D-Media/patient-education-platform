@@ -63,7 +63,7 @@ describe("addClinicNote and listNotesForClinic", () => {
     const clinicId = await makeClinic("plan");
 
     const first = await setClinicPlan(clinicId, ["KNEE", "HIP"], 3, "Evan Miller");
-    expect(first.logged).toBe("Plan changed: categories set to Knee, Hip (was none); surgeon seats set to 3 (was 0).");
+    expect(first.logged).toBe("Plan changed: categories set to Knee, Hip (was none); seats set to 3 (was 0).");
     expect(first.clinic.categories).toEqual(["KNEE", "HIP"]);
 
     // Same categories in a different order, same seats: not a change.
@@ -72,12 +72,12 @@ describe("addClinicNote and listNotesForClinic", () => {
 
     // Only the seats move: only the seats are mentioned.
     const seats = await setClinicPlan(clinicId, ["KNEE", "HIP"], 5, "Van Miller");
-    expect(seats.logged).toBe("Plan changed: surgeon seats set to 5 (was 3).");
+    expect(seats.logged).toBe("Plan changed: seats set to 5 (was 3).");
 
     const notes = await listNotesForClinic(clinicId);
     expect(notes.map((note) => [note.kind, note.authorName, note.body])).toEqual([
-      ["STATUS", "Van Miller", "Plan changed: surgeon seats set to 5 (was 3)."],
-      ["STATUS", "Evan Miller", "Plan changed: categories set to Knee, Hip (was none); surgeon seats set to 3 (was 0)."],
+      ["STATUS", "Van Miller", "Plan changed: seats set to 5 (was 3)."],
+      ["STATUS", "Evan Miller", "Plan changed: categories set to Knee, Hip (was none); seats set to 3 (was 0)."],
     ]);
   });
 

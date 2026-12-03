@@ -8,7 +8,6 @@ import {
   giveSeatAction,
   handOffOwnerAction,
   inviteAction,
-  releaseMySeatAction,
   removePersonAction,
   resendInvitationAction,
   revokeInvitationAction,
@@ -134,19 +133,18 @@ async function safeAction(run: () => Promise<ActionResult>): Promise<ActionResul
 }
 
 /**
- * The seat buttons on one row: "Give a seat" for someone waiting, and for the
- * account owner's own row, "Take a seat" or "Give up my seat". The server
- * decides whether a seat is free.
+ * The seat button on one row: "Give a seat" for someone waiting, "Take a
+ * seat" on your own row. The server decides whether a seat is free.
  */
-export function SeatButton({ userId, mode }: { userId: string; mode: "give" | "take" | "release" }) {
+export function SeatButton({ userId, mode }: { userId: string; mode: "give" | "take" }) {
   const [result, setResult] = useState<ActionResult | null>(null);
   const [pending, startTransition] = useTransition();
-  const label = mode === "give" ? "Give a seat" : mode === "take" ? "Take a seat" : "Give up my seat";
+  const label = mode === "give" ? "Give a seat" : "Take a seat";
 
   function press() {
     if (pending) return;
     setResult(null);
-    startTransition(async () => setResult(await safeAction(() => (mode === "release" ? releaseMySeatAction() : giveSeatAction(userId)))));
+    startTransition(async () => setResult(await safeAction(() => giveSeatAction(userId))));
   }
 
   return (
@@ -167,7 +165,7 @@ export function RemoveButton({ userId, name, holdsSeat, label = "Remove" }: { us
       title={`Remove ${name}?`}
       body={
         <p>
-          They will no longer be able to sign in to your clinic.{holdsSeat ? " Their seat becomes free for someone else." : ""} Links they already sent to
+          They will no longer be able to sign in to your clinic or open the library.{holdsSeat ? " Their seat becomes free for someone else." : ""} Links they already sent to
           patients keep working.
         </p>
       }
@@ -394,8 +392,7 @@ export function OwnerHandoff({ admins }: { admins: { userId: string; name: strin
           <>
             <p>They will run the clinic&apos;s account, and you will not. You stay in the clinic with admin on.</p>
             <p className="mt-3">
-              The owner is the one person who does not need a seat, so from now on you need one like everyone else. If {name} has a seat, it
-              passes to you and the seat count stays the same. If not, you get a free seat if there is one, or wait for one.
+              Seats do not change: you keep yours, and {name} keeps theirs. Everyone needs a seat to use the library, the owner included.
             </p>
           </>
         }

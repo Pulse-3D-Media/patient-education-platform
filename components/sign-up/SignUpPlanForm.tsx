@@ -4,11 +4,11 @@ import type { BillingInterval } from "@prisma/client";
 import { useEffect, useState } from "react";
 import type { Category } from "@/lib/categories";
 import { PULSE_CONTACT_URL } from "@/lib/brand";
-import { freeMonthsOnYearly, freeMonthsWords, type PricingConfig } from "@/lib/pricing";
+import { extraSeatWords, freeMonthsOnYearly, freeMonthsWords, priceBreakdown, type PricingConfig } from "@/lib/pricing";
 import { planHref } from "@/lib/sign-up-steps";
 // A type only, so nothing of that server file reaches the browser.
 import type { CategoryOption } from "@/app/admin/billing/checkout-view";
-import { categoryNames, quotePlan } from "./plan-quote";
+import { categoryLabels, categoryNames, quotePlan } from "./plan-quote";
 import { PlanSummary } from "./PlanSummary";
 
 /**
@@ -140,7 +140,7 @@ export function SignUpPlanForm({
                 +
               </button>
             </div>
-            <p className="mt-2 text-sm text-ink-soft">One for each person who sends videos.</p>
+            <p className="mt-2 text-sm text-ink-soft">{["One for each person who uses the library.", extraSeatWords(config, every)].filter(Boolean).join(" ")}</p>
           </div>
 
           <fieldset>
@@ -176,7 +176,10 @@ export function SignUpPlanForm({
       </div>
 
       <div className="mt-1 flex flex-col gap-8 lg:col-start-2 lg:mt-0">
-        <PlanSummary names={categoryNames(options, plan.categories)} seats={seats} interval={every} totalCents={totalCents} freeMonths={freeMonths} />
+        <PlanSummary names={categoryNames(options, plan.categories)} seats={seats} interval={every} totalCents={totalCents} freeMonths={freeMonths} breakdown={
+            current?.amounts ? priceBreakdown(current.amounts, every, { fullLibrary: current.fullLibrary, names: categoryLabels(options, current.selectedCategories) }) : null
+          }
+        />
       </div>
 
       <div className="mt-1 flex flex-col-reverse gap-3 sm:flex-row sm:justify-end lg:col-span-2 lg:mt-5">

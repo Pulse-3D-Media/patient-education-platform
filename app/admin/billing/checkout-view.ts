@@ -27,9 +27,13 @@ export type PlanFacts = {
   included: Category[];
   /** What the admin picked. */
   picked: Category[];
+  /** Bought as the full library, so the price breakdown can say so. Left out, false. */
+  fullLibrary?: boolean;
   seats: number;
   interval: BillingInterval;
   perSeatCents: number;
+  /** The seat price shape's extra-seat amount, or null on the old shape. */
+  extraSeatCents: number | null;
   totalCents: number;
   acceptedAt: Date;
   acceptedByName: string;
@@ -107,9 +111,11 @@ function planFacts(row: PlanRow): PlanFacts {
   return {
     included: row.entitledCategories,
     picked: row.categories,
+    fullLibrary: row.fullLibrary,
     seats: row.surgeonSeats,
     interval: row.interval,
     perSeatCents: row.perSeatCents,
+    extraSeatCents: row.extraSeatCents,
     totalCents: row.totalCents,
     acceptedAt: row.createdAt,
     acceptedByName: row.acceptedByName,

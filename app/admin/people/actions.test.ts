@@ -7,7 +7,6 @@ import {
   giveSeatAction,
   handOffOwnerAction,
   inviteAction,
-  releaseMySeatAction,
   takeMySeatAction,
   removePersonAction,
   revokeInvitationAction,
@@ -206,17 +205,16 @@ describe("what an admin can do", () => {
     expect(fakeClerk.roleOf(orgId, owner)).toBe("org:admin");
   });
 
-  it("only the owner can hand the account over, or give up their own seat", async () => {
+  it("only the owner can hand the account over; any admin may give the owner a seat", async () => {
     const other = user();
     const { clinicId, orgId, owner } = await makeClinic(2, "ACTIVE", [{ userId: other, role: "org:admin" }]);
 
     fakeClerk.signIn(other, orgId);
     expect((await handOffOwnerAction(other)).error).toContain("Only the account owner");
-    expect((await releaseMySeatAction()).error).toContain("Only the account owner can go without a seat");
+    // Everyone needs a seat (2026-12-02), so another admin may seat the owner.
+    expect(await giveSeatAction(owner)).toEqual({});
 
     fakeClerk.signIn(owner, orgId);
-    expect(await giveSeatAction(owner)).toEqual({});
-    expect(await releaseMySeatAction()).toEqual({});
     expect(await handOffOwnerAction(other)).toMatchObject({ message: expect.stringContaining("is now the account owner") });
     expect((await prisma.clinic.findUnique({ where: { id: clinicId }, select: { ownerClerkUserId: true } }))?.ownerClerkUserId).toBe(other);
   });
@@ -237,11 +235,9 @@ describe("what an admin can do", () => {
     // The last seat goes to the other admin; then nobody else can take one.
     fakeClerk.signIn(admin, orgId);
     expect(await takeMySeatAction()).toEqual({});
-    fakeClerk.signIn(owner, orgId);
-    expect(await releaseMySeatAction()).toEqual({});
     fakeClerk.signIn(member, orgId);
     expect((await takeMySeatAction()).error).toBe("Only your clinic's office admins can change this.");
-    expect((await listSeatRows(clinicId)).map((row) => row.clerkUserId)).toEqual([admin]);
+    expect((await listSeatRows(clinicId)).map((row) => row.clerkUserId).sort()).toEqual([owner, admin].sort());
   });
 
   it("answers a failure in a plain sentence, with nothing changed", async () => {

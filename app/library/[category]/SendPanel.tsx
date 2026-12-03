@@ -7,7 +7,7 @@ import { SenderNameForm } from "@/components/ui/SenderNameForm";
 import { PatientMessageButtons } from "@/components/ui/PatientMessageButtons";
 import { SECONDARY_BUTTON } from "@/components/ui/styles";
 import { patientMessage } from "@/lib/patient-message";
-import { setMyPatientNameAction, type SendResult } from "./actions";
+import { askOfficeAction, setMyPatientNameAction, type SendResult } from "./actions";
 
 /** Copy link, Copy link with message, Share message (or Text message and Email): 48px tall, for a thumb on a tablet held in one hand. */
 const MESSAGE_BUTTON =
@@ -32,6 +32,7 @@ const MESSAGE_BUTTON_DONE = "inline-flex min-h-12 shrink-0 items-center gap-2 ro
  * sits in the middle of the screen.
  */
 export function SendPanel({
+  videoId,
   title,
   placeholder = false,
   result,
@@ -39,6 +40,8 @@ export function SendPanel({
   onRetry,
   onClose,
 }: {
+  /** Which video, for "Ask the office to send it". */
+  videoId: string;
   title: string;
   placeholder?: boolean;
   /** The clinic's name, for the ready-made message when the link names only the clinic. */
@@ -98,6 +101,8 @@ export function SendPanel({
         ) : (
           <Failed error={result.error} onRetry={onRetry} />
         )}
+
+        {result?.ok && <AskOffice videoId={videoId} />}
 
         <div className="mt-8 flex justify-end">
           <button
@@ -249,6 +254,58 @@ function SentAs({ senderName, onRemake }: { senderName: string | null; onRemake:
             Make this link again with the new name
           </button>
         </div>
+      )}
+    </div>
+  );
+}
+
+/**
+ * "Ask the office to send it": for when the office, not the surgeon, has
+ * the patient's number or email. One tap records a request for the office
+ * (askOfficeAction); it makes no link and sends nothing about the patient.
+ * The office sees it on its overview and gets an email. A second tap while
+ * the first is on its way is ignored here, and the server treats a repeat
+ * within a few seconds as the same request.
+ */
+function AskOffice({ videoId }: { videoId: string }) {
+  const [state, setState] = useState<"idle" | "asking" | { done: string } | { error: string }>("idle");
+  const busy = useRef(false);
+
+  async function ask() {
+    if (busy.current) return;
+    busy.current = true;
+    setState("asking");
+    try {
+      const result = await askOfficeAction(videoId);
+      setState(result.ok ? { done: result.message } : { error: result.error });
+    } catch {
+      setState({ error: "We could not reach the server. Check the connection, then try again." });
+    } finally {
+      busy.current = false;
+    }
+  }
+
+  if (typeof state === "object" && "done" in state) {
+    return (
+      <p role="status" className="mt-6 rounded-xl border border-brand/50 bg-brand/15 px-4 py-3 text-base text-ink">
+        {state.done}
+      </p>
+    );
+  }
+  return (
+    <div className="mt-6 flex flex-wrap items-center gap-3 border-t border-line pt-5">
+      <button
+        type="button"
+        onClick={ask}
+        disabled={state === "asking"}
+        className="inline-flex min-h-12 items-center rounded-lg border border-line-strong px-5 text-base font-medium text-ink transition hover:border-brand hover:bg-wash disabled:opacity-60"
+      >
+        {state === "asking" ? "Asking..." : "Ask the office to send it"}
+      </button>
+      {typeof state === "object" && "error" in state && (
+        <p role="alert" className="text-base text-problem">
+          {state.error}
+        </p>
       )}
     </div>
   );

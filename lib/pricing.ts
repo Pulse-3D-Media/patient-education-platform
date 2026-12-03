@@ -17,8 +17,10 @@ import { CATEGORY_DEFAULTS } from "./categories";
  *
  *   A price ladder by number of categories. One monthly price per surgeon
  *   seat for one category, another for two, and so on, whichever
- *   categories they are. A clinic is charged the ladder price for the
- *   number of categories it takes, times its number of surgeon seats.
+ *   categories they are. On a version with an extra-seat price (the seat
+ *   price shape, decided on 2026-11-23) the ladder price covers the first
+ *   seat and each seat after it adds the extra-seat price. On a version
+ *   saved before, the clinic is charged the ladder price times its seats.
  *   Yearly billing charges a set number of months for the year. Everyone
  *   in a clinic but its account owner holds a seat (lib/seats.ts).
  *
@@ -41,9 +43,10 @@ import { CATEGORY_DEFAULTS } from "./categories";
  *
  * THE ONE ROUNDING: the billable amount for one seat for the interval
  * (month or year) is rounded to the cent exactly once, after the founding
- * offer if there is one, and the total is that times the number of seats.
- * Stripe will be given the same per-seat amount as the unit price and the
- * seats as the quantity, so what the calculator shows and what the card is
+ * offer if there is one, and so is the extra-seat amount on the seat price
+ * shape. The total is built from those whole amounts only, and Stripe is
+ * given the very same amounts as unit prices with the seats as quantities
+ * (chargeLines below), so what the calculator shows and what the card is
  * charged cannot differ. The "monthly equivalent" of a yearly price is for
  * display only and is never charged.
  */
@@ -70,7 +73,7 @@ export type Band = "solo" | "clinic" | "enterprise";
 export type PricingConfig = {
   currency: "usd";
   /**
-   * The ladder: the monthly price for one surgeon seat by how many
+   * The ladder: the monthly price for one seat by how many
    * categories are taken, in whole cents. The first entry is for one
    * category, the second for two, and so on, one entry per category.
    */
@@ -81,13 +84,20 @@ export type PricingConfig = {
   yearlyMonths: number;
   /** The founding offer, in basis points off the total. 0 means no offer, which is the default. */
   foundingDiscountBp: number;
-  /** Where Solo ends and where self-serve ends. A clinic with more surgeon seats than clinicMax is Enterprise. */
+  /** Where Solo ends and where self-serve ends. A clinic with more seats than clinicMax is Enterprise. */
   seats: { soloMax: number; clinicMax: number };
+  /**
+   * The price of each seat after the first, per month, in whole cents (the seat price shape, decided on 2026-11-23).
+   * Present: the ladder price covers the first seat and every extra seat adds this.
+   * Absent or null: the shape every version saved before that date has, the ladder price times the seats.
+   * Old versions never had this field, so they keep pricing exactly as they did, to the cent.
+   */
+  extraSeatCents?: number | null;
 };
 
 /** What the calculator, and later checkout, asks for. */
 export type QuoteInput = {
-  /** Surgeon seats. A whole number, at least 1. Everyone but the account owner holds one. */
+  /** Seats. A whole number, at least 1. Everyone who uses the library holds one, the account owner included. */
   seats: number;
   /** The categories ticked. A category ticked twice counts once. */
   categories: Category[];
@@ -134,7 +144,12 @@ export type QuoteAmounts = {
    * the unit price. Everything else on the receipt is derived from it.
    */
   perSeatCents: number;
-  /** perSeatCents times seats: the amount charged for the interval. */
+  /**
+   * What each seat after the first is charged for the interval, rounded once, on a version with the seat price shape.
+   * Null on a version priced the old way, where every seat is charged perSeatCents.
+   */
+  extraSeatCents: number | null;
+  /** The amount charged for the interval: perSeatCents times seats, or perSeatCents plus extraSeatCents for each seat after the first. */
   totalCents: number;
   /** What the founding offer took off across all seats. 0 without one. */
   savingsCents: number;
@@ -203,7 +218,8 @@ export const DEFAULT_PRICING_CONFIG: PricingConfig = {
   fullLibraryFrom: 5,
   yearlyMonths: 10,
   foundingDiscountBp: 0,
-  seats: { soloMax: 1, clinicMax: 10 },
+  seats: { soloMax: 1, clinicMax: 20 },
+  extraSeatCents: 2000,
 };
 
 // ---------------------------------------------------------------------------
@@ -305,19 +321,25 @@ export function validatePricingConfig(value: unknown): ValidationResult {
     }
   }
 
+  // The extra-seat price: absent or null is the old shape; otherwise a whole number of cents from 0 up to the bound.
+  const hasExtraSeat = value.extraSeatCents !== undefined && value.extraSeatCents !== null;
+  if (hasExtraSeat && (!isWholeNumber(value.extraSeatCents) || (value.extraSeatCents as number) < 0 || (value.extraSeatCents as number) > MAX_PRICE_CENTS)) {
+    errors.push({ field: "extraSeatCents", message: `A whole number of cents from 0 to ${MAX_PRICE_CENTS.toLocaleString("en-US")}, or none.` });
+  }
+
   if (errors.length > 0) return { ok: false, errors };
 
-  return {
-    ok: true,
-    config: {
-      currency: "usd",
-      perSeatByCountCents,
-      fullLibraryFrom,
-      yearlyMonths: value.yearlyMonths as number,
-      foundingDiscountBp: value.foundingDiscountBp as number,
-      seats: { soloMax, clinicMax },
-    },
+  const config: PricingConfig = {
+    currency: "usd",
+    perSeatByCountCents,
+    fullLibraryFrom,
+    yearlyMonths: value.yearlyMonths as number,
+    foundingDiscountBp: value.foundingDiscountBp as number,
+    seats: { soloMax, clinicMax },
   };
+  // Only a version with the seat price shape carries the field, so an old version reads back exactly as it was stored.
+  if (hasExtraSeat) config.extraSeatCents = value.extraSeatCents as number;
+  return { ok: true, config };
 }
 
 // ---------------------------------------------------------------------------
@@ -441,7 +463,7 @@ export function quote(config: PricingConfig, input: QuoteInput): QuoteResult {
         notes: [
           input.practiceType === "hospital"
             ? "Hospitals are priced by agreement with Pulse 3D."
-            : `More than ${config.seats.clinicMax} surgeon seats is priced by agreement with Pulse 3D.`,
+            : `More than ${config.seats.clinicMax} seats is priced by agreement with Pulse 3D.`,
         ],
         amounts: null,
       },
@@ -486,7 +508,17 @@ export function quote(config: PricingConfig, input: QuoteInput): QuoteResult {
   // The founding offer, then the one rounding.
   const foundingDiscountBp = input.founding ? config.foundingDiscountBp : 0;
   const perSeatCents = roundedDivide(perSeatListCents * (MAX_BP - foundingDiscountBp), MAX_BP);
-  const totalCents = perSeatCents * input.seats;
+
+  // The seat price shape: the ladder price above covers the first seat, and each seat after it adds the extra-seat
+  // price for the interval (a year is the same number of months), rounded once the same way. The old shape charges
+  // every seat the ladder price.
+  const extraSeatListCents = typeof config.extraSeatCents === "number" ? config.extraSeatCents * months : 0;
+  const extraSeatCents = extraSeatChargeCents(config, input.interval, input.founding);
+  const totalCents = extraSeatCents === null ? perSeatCents * input.seats : perSeatCents + extraSeatCents * (input.seats - 1);
+  const savingsCents =
+    extraSeatCents === null
+      ? (perSeatListCents - perSeatCents) * input.seats
+      : perSeatListCents - perSeatCents + (extraSeatListCents - extraSeatCents) * (input.seats - 1);
 
   return {
     ok: true,
@@ -507,8 +539,9 @@ export function quote(config: PricingConfig, input: QuoteInput): QuoteResult {
         perSeatListCents,
         foundingDiscountBp,
         perSeatCents,
+        extraSeatCents,
         totalCents,
-        savingsCents: (perSeatListCents - perSeatCents) * input.seats,
+        savingsCents,
         monthlyEquivalentCents: input.interval === "year" ? roundedDivide(totalCents, 12) : null,
       },
     },
@@ -519,6 +552,110 @@ export function quote(config: PricingConfig, input: QuoteInput): QuoteResult {
 // Reading and writing the numbers as people type them. Text in, whole
 // numbers out, and back, with no floating point in between.
 // ---------------------------------------------------------------------------
+
+/** What a plan is charged per interval, as the server stored it: the first-seat price, the extra-seat price (null on the old shape) and the seats. */
+export type PlanCharge = { perSeatCents: number; extraSeatCents: number | null; seats: number };
+
+/**
+ * One line of the Stripe subscription. "plan" is the plan itself (on the old shape, every seat; on the seat price shape,
+ * the first seat), "extra" is the seats after the first on the seat price shape.
+ */
+export type ChargeLine = { kind: "plan" | "extra"; unitCents: number; quantity: number };
+
+/**
+ * The lines Stripe is asked to charge for a plan, so that Stripe's own multiplication gives exactly the engine's total.
+ *
+ *   Old shape (no extra-seat price): one line, the per-seat amount times the seats, as it has always been.
+ *   Seat price shape: the plan line, the first-seat amount once, and, from two seats up, an extra-seat line, the
+ *   extra-seat amount times the seats after the first. One seat has no second line.
+ *
+ * An extra-seat price of 0 still gets its line, at $0.00, so Stripe's invoice says how many seats there are.
+ */
+export function chargeLines(charge: PlanCharge): ChargeLine[] {
+  if (charge.extraSeatCents === null) return [{ kind: "plan", unitCents: charge.perSeatCents, quantity: charge.seats }];
+  const lines: ChargeLine[] = [{ kind: "plan", unitCents: charge.perSeatCents, quantity: 1 }];
+  if (charge.seats > 1) lines.push({ kind: "extra", unitCents: charge.extraSeatCents, quantity: charge.seats - 1 });
+  return lines;
+}
+
+/** What those lines come to: the plan's total for the interval. */
+export function chargeTotalCents(charge: PlanCharge): number {
+  return chargeLines(charge).reduce((sum, line) => sum + line.unitCents * line.quantity, 0);
+}
+
+/** What the first seat buys, for the breakdown: the full library, or the categories by name (already in library order). */
+export type BreakdownWhat = { fullLibrary: boolean; names: string[] };
+
+/**
+ * A plan's price broken into lines, wherever a price may be shown (never the library), so every screen says it the
+ * same way. The amounts are the server's own; this only puts them into words.
+ *
+ *   Seat price shape: "Knee, Hip, first seat: $89.00 a month", then, from two seats up,
+ *   "2 extra seats at $20.00 each: $40.00 a month". The extra-seat price is whatever the pricing version says.
+ *   Old shape (no extra-seat price): one line, "Knee: $59.00 per seat a month, times 3 seats".
+ *
+ * Two or more categories are named with the one ladder price for that many; there is no price per category.
+ * The total is not a line here: each screen shows it in its own place.
+ */
+export function priceBreakdown(
+  charge: { perSeatCents: number; extraSeatCents?: number | null; seats: number },
+  interval: Interval | "MONTH" | "YEAR",
+  what: BreakdownWhat,
+): string[] {
+  const per = interval === "year" || interval === "YEAR" ? "a year" : "a month";
+  const named = what.fullLibrary ? "Full library (every category)" : what.names.join(", ");
+  if (charge.extraSeatCents === null || charge.extraSeatCents === undefined) {
+    const seats = `${charge.seats} ${charge.seats === 1 ? "seat" : "seats"}`;
+    return [`${named ? `${named}: ` : ""}${formatCents(charge.perSeatCents)} per seat ${per}, times ${seats}`];
+  }
+  const lines = [`${named ? `${named}, first seat` : "First seat"}: ${formatCents(charge.perSeatCents)} ${per}`];
+  const extra = charge.seats - 1;
+  if (extra > 0) {
+    lines.push(`${extra} extra ${extra === 1 ? "seat" : "seats"} at ${formatCents(charge.extraSeatCents)} each: ${formatCents(charge.extraSeatCents * extra)} ${per}`);
+  }
+  return lines;
+}
+
+/**
+ * The sentence under the Seats field that says what one more seat costs, from the pricing version in force:
+ * "Each seat after the first is $20.00 a month." (a yearly plan: the yearly amount, "a year"). Empty on a version with
+ * no extra-seat price, where every seat costs the same and the total already says it.
+ */
+export function extraSeatWords(
+  config: Pick<PricingConfig, "extraSeatCents" | "yearlyMonths" | "foundingDiscountBp">,
+  interval: Interval | "MONTH" | "YEAR",
+  founding = false,
+): string {
+  const cents = extraSeatChargeCents(config, interval, founding);
+  if (cents === null) return "";
+  const yearly = interval === "year" || interval === "YEAR";
+  return `Each seat after the first is ${formatCents(cents)} ${yearly ? "a year" : "a month"}.`;
+}
+
+/**
+ * What one seat after the first is charged for the interval: the version's extra-seat price times the months, less the
+ * founding offer when it applies, rounded once. Null on a version with no extra-seat price. quote() uses this very
+ * function, so the Seats sentence and the total can never disagree.
+ */
+export function extraSeatChargeCents(
+  config: Pick<PricingConfig, "extraSeatCents" | "yearlyMonths" | "foundingDiscountBp">,
+  interval: Interval | "MONTH" | "YEAR",
+  founding: boolean,
+): number | null {
+  if (typeof config.extraSeatCents !== "number") return null;
+  const months = interval === "year" || interval === "YEAR" ? config.yearlyMonths : 1;
+  const discountBp = founding ? config.foundingDiscountBp : 0;
+  return roundedDivide(config.extraSeatCents * months * (MAX_BP - discountBp), MAX_BP);
+}
+
+/** The same lines run together as one sentence, for places with room for a single line of text. */
+export function priceBreakdownWords(
+  charge: { perSeatCents: number; extraSeatCents?: number | null; seats: number },
+  interval: Interval | "MONTH" | "YEAR",
+  what: BreakdownWhat,
+): string {
+  return priceBreakdown(charge, interval, what).join(". ");
+}
 
 /** 5900 as "$59.00"; 138900 as "$1,389.00". */
 export function formatCents(cents: number): string {

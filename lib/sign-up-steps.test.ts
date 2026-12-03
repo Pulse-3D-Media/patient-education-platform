@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { planHref, readPlanFromAddress, stepState, stepsDone } from "./sign-up-steps";
+import { CARD_FORM_PATH } from "./security-headers";
+import { arrivedWithoutPageLoad, planHref, readPlanFromAddress, SIGN_UP_PATHS, stepState, stepsDone } from "./sign-up-steps";
 
 /** The sign-up steps' progress list and the plan carried in the address between the plan and payment steps. */
 
@@ -36,5 +37,25 @@ describe("the plan in the address", () => {
     expect(readPlanFromAddress({ ...good, seats: "-1" }, KNOWN)).toBeNull();
     expect(readPlanFromAddress({ ...good, interval: "WEEK" }, KNOWN)).toBeNull();
     expect(readPlanFromAddress({ ...good, categories: ["KNEE", "HIP"] }, KNOWN)).toBeNull();
+  });
+});
+
+describe("the payment step must be loaded as a page of its own (the card form fix, 2026-12-02)", () => {
+  it("is the one page whose content policy lets Stripe in", () => {
+    expect(SIGN_UP_PATHS.payment).toBe(CARD_FORM_PATH);
+  });
+
+  it("says to load the page again when the browser's loaded page was another one (an in-app move)", () => {
+    expect(arrivedWithoutPageLoad("https://example.test/onboarding/plan?categories=KNEE&seats=1&interval=MONTH")).toBe(true);
+    expect(arrivedWithoutPageLoad("https://example.test/sign-in")).toBe(true);
+    expect(arrivedWithoutPageLoad("https://example.test/onboarding/done")).toBe(true);
+  });
+
+  it("never when the payment page itself was loaded, whatever its address asks, and never with nothing to go by (no reload loop)", () => {
+    expect(arrivedWithoutPageLoad("https://example.test/onboarding/payment?categories=KNEE&seats=1&interval=MONTH")).toBe(false);
+    expect(arrivedWithoutPageLoad("https://example.test/onboarding/payment?stopped=1")).toBe(false);
+    expect(arrivedWithoutPageLoad(undefined)).toBe(false);
+    expect(arrivedWithoutPageLoad("")).toBe(false);
+    expect(arrivedWithoutPageLoad("not an address")).toBe(false);
   });
 });

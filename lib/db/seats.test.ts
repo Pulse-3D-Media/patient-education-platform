@@ -44,7 +44,7 @@ async function logOf(clinicId: string) {
   return (await listNotesForClinic(clinicId)).map((note) => `${note.authorName}: ${note.body}`).reverse();
 }
 
-const EMPTY_PLAN: SeatCheckPlan = { confirm: [], release: [], convert: [], link: [], dropHolds: [], adopt: [], ownerLeft: false };
+const EMPTY_PLAN: SeatCheckPlan = { confirm: [], release: [], convert: [], link: [], dropHolds: [], ownerLeft: false };
 
 afterAll(async () => {
   await prisma.clinic.deleteMany({ where: { id: { in: createdClinicIds } } });
@@ -210,21 +210,11 @@ describe("applying a seat check", () => {
     expect((await logOf(clinicId)).at(-1)).toContain("1 invitation was accepted and turned into a seat");
   });
 
-  it("never gives more seats than the plan has, whatever the plan it was handed says", async () => {
-    const clinicId = await makeClinic(2);
-    await reserveSeat(clinicId, user());
-    const waiting = [user(), user(), user()];
-
-    const result = await applySeatCheck(clinicId, { ...EMPTY_PLAN, adopt: waiting }, null);
-    expect(result).toMatchObject({ adopted: 1, summary: { inUse: 2, free: 0 } });
-    expect((await listSeatRows(clinicId)).map((row) => row.clerkUserId)).toContain(waiting[0]);
-  });
-
-  it("never gives the account owner a seat on its own", async () => {
+  it("never gives anyone a seat on its own, the account owner included: seats never fill themselves (2026-12-02)", async () => {
     const owner = user();
     const clinicId = await makeClinic(3, owner);
-    const result = await applySeatCheck(clinicId, { ...EMPTY_PLAN, adopt: [owner] }, owner);
-    expect(result.adopted).toBe(0);
+    const result = await applySeatCheck(clinicId, EMPTY_PLAN, owner);
+    expect(result).toMatchObject({ summary: { inUse: 0, free: 3 } });
     expect(await listSeatRows(clinicId)).toEqual([]);
   });
 

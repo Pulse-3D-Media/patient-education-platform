@@ -60,7 +60,7 @@ export default async function PulsePricingPage() {
         <header>
           <h1 className="text-2xl font-semibold sm:text-3xl">Pricing</h1>
           <p className="mt-1 max-w-3xl text-[#bfbfbf]">
-            The price ladder: one monthly price per surgeon seat for each number of categories a clinic takes, whichever
+            The price ladder: one monthly price per seat for each number of categories a clinic takes, whichever
             categories they are, plus the full-library offer, the yearly rate and the seat limits. Change the numbers, check
             them in the calculator, then save them as a new version and make it active. Saving never changes an earlier
             version. Internal only: nothing here is shown to a clinic.

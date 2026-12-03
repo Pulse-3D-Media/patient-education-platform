@@ -1,15 +1,14 @@
 "use client";
 
 import type { BillingInterval } from "@prisma/client";
-import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { Category } from "@/lib/categories";
 import { PULSE_CONTACT_URL } from "@/lib/brand";
-import { freeMonthsOnYearly, freeMonthsWords, type PricingConfig } from "@/lib/pricing";
+import { extraSeatWords, freeMonthsOnYearly, freeMonthsWords, priceBreakdown, type PricingConfig } from "@/lib/pricing";
 import { planHref } from "@/lib/sign-up-steps";
 // A type only, so nothing of that server file reaches the browser.
 import type { CategoryOption } from "@/app/admin/billing/checkout-view";
-import { categoryNames, quotePlan } from "./plan-quote";
+import { categoryLabels, categoryNames, quotePlan } from "./plan-quote";
 import { PlanSummary } from "./PlanSummary";
 
 /**
@@ -33,11 +32,20 @@ export function SignUpPlanForm({
   options: CategoryOption[];
   initial: { categories: Category[]; seats: number; interval: BillingInterval };
 }) {
-  const router = useRouter();
   const [picked, setPicked] = useState<Category[]>(initial.categories);
   const [seats, setSeats] = useState(initial.seats);
   const [every, setEvery] = useState<BillingInterval>(initial.interval);
   const [going, setGoing] = useState(false);
+
+  // Continue is a full page load, so the browser's Back can bring this page back exactly as it was left (its
+  // back-forward cache), with Continue still saying "One moment". Put it back when that happens.
+  useEffect(() => {
+    const restored = (event: PageTransitionEvent) => {
+      if (event.persisted) setGoing(false);
+    };
+    window.addEventListener("pageshow", restored);
+    return () => window.removeEventListener("pageshow", restored);
+  }, []);
 
   const clinicMax = config.seats.clinicMax;
   const tooManySeats = seats > clinicMax;
@@ -66,17 +74,22 @@ export function SignUpPlanForm({
   const onContinue = () => {
     if (!canContinue) return;
     setGoing(true);
-    router.push(planHref(plan));
+    // A full page load, never router.push: only the payment page's own content policy lets Stripe's
+    // card form in, and a browser keeps the policy of the page it first loaded (arrivedWithoutPageLoad
+    // in lib/sign-up-steps.ts says more). An in-app move here is what broke the card form on the demo site.
+    window.location.assign(planHref(plan));
   };
 
   const stepButton = "grid h-12 w-12 place-items-center text-xl text-ink hover:bg-wash disabled:opacity-40";
 
   return (
-    <div className="mx-auto grid max-w-[884px] gap-8 lg:grid-cols-[minmax(0,1fr)_280px] lg:gap-12">
-      <div>
-        <h1 className="text-[2.25rem] font-semibold leading-tight tracking-[-0.02em] text-ink sm:text-[2.5rem]">Choose your plan</h1>
+    // The heading has a row of its own, as on the payment step, so on a wide screen the "Your plan" card starts level
+    // with the Categories boxes' label, not with the heading. Stacked on a phone, the order is unchanged.
+    <div className="mx-auto grid max-w-[884px] gap-y-7 lg:grid-cols-[minmax(0,1fr)_280px] lg:gap-x-12">
+      <h1 className="text-[2.25rem] font-semibold leading-tight tracking-[-0.02em] text-ink sm:text-[2.5rem]">Choose your plan</h1>
 
-        <fieldset className="mt-7">
+      <div className="lg:col-start-1">
+        <fieldset>
           <legend className="text-sm font-semibold text-ink">Categories</legend>
           <div className="mt-2.5 grid gap-3 sm:grid-cols-2">
             {options.map((option) => {
@@ -127,7 +140,7 @@ export function SignUpPlanForm({
                 +
               </button>
             </div>
-            <p className="mt-2 text-sm text-ink-soft">One for each person who sends videos.</p>
+            <p className="mt-2 text-sm text-ink-soft">{["One for each person who uses the library.", extraSeatWords(config, every)].filter(Boolean).join(" ")}</p>
           </div>
 
           <fieldset>
@@ -162,11 +175,14 @@ export function SignUpPlanForm({
         )}
       </div>
 
-      <div className="flex flex-col gap-8">
-        <PlanSummary names={categoryNames(options, plan.categories)} seats={seats} interval={every} totalCents={totalCents} freeMonths={freeMonths} />
+      <div className="mt-1 flex flex-col gap-8 lg:col-start-2 lg:mt-0">
+        <PlanSummary names={categoryNames(options, plan.categories)} seats={seats} interval={every} totalCents={totalCents} freeMonths={freeMonths} breakdown={
+            current?.amounts ? priceBreakdown(current.amounts, every, { fullLibrary: current.fullLibrary, names: categoryLabels(options, current.selectedCategories) }) : null
+          }
+        />
       </div>
 
-      <div className="flex flex-col-reverse gap-3 sm:flex-row sm:justify-end lg:col-span-2">
+      <div className="mt-1 flex flex-col-reverse gap-3 sm:flex-row sm:justify-end lg:col-span-2 lg:mt-5">
         <button
           type="button"
           onClick={onContinue}

@@ -22,13 +22,13 @@ import { AppShell } from "./AppShell";
 export function ClinicShell({
   clinic,
   showAdmin = false,
-  phoneNav,
+  pageNav,
   children,
 }: {
   clinic: CurrentClinic;
   showAdmin?: boolean;
-  /** Drawn under the top bar on a phone only (the admin pages' row of pills). */
-  phoneNav?: ReactNode;
+  /** Drawn at the top of the page at every width (the admin pages' row of pills). */
+  pageNav?: ReactNode;
   children: ReactNode;
 }) {
   const look = staffLook(clinic);
@@ -39,7 +39,7 @@ export function ClinicShell({
       // "Finish setup" in the menu: for the clinic's office admins only, until nothing is left undone (setupReminder in lib/setup.ts).
       setup={clinic.isAdmin ? setupReminder(clinic.setup) : null}
       brand={{ style: look.style, fontClass: look.fontClass, theme: look.theme, clinicName: clinic.name, logoUrl: look.logoUrl }}
-      phoneNav={phoneNav}
+      pageNav={pageNav}
     >
       {children}
     </AppShell>

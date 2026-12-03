@@ -292,8 +292,9 @@ export async function confirmAdminWithClerk(clinicId: string): Promise<LiveAdmin
  *   signed out            -> /sign-in (and back here afterwards)
  *   no clinic yet         -> /onboarding, to create or choose one
  *
- * (There is no surgeon-or-staff question any more: everyone but the account
- * owner holds a seat. See lib/seats.ts.)
+ * (There is no surgeon-or-staff question any more: everyone needs a seat to
+ * use the library, the account owner included, and each library page checks
+ * it. See lib/seats.ts and app/library/seat-help.ts.)
  *
  * Returns the clinic otherwise. It does NOT check that the clinic is open:
  * a PENDING clinic reaches the page and the page shows it the "choose a

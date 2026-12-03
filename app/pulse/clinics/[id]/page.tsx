@@ -18,14 +18,15 @@ import { countSharesForClinic, listRecentSharesForPulse } from "@/lib/db/shares"
 import { shareExpiryState } from "@/lib/expiry";
 import { pageInfo, readPage } from "@/lib/paging";
 import { formatUsPhone } from "@/lib/phone";
-import { formatCents } from "@/lib/pricing";
+import { formatCents, priceBreakdownWords } from "@/lib/pricing";
 import { requirePulseStaff } from "@/lib/pulse";
 import { shortLinkId } from "@/lib/renewal-note";
-import { checkSeats, type SeatedPerson } from "@/lib/seat-changes";
-import { SEAT_STATE_WORDS, seatCountWords, seatSummary } from "@/lib/seats";
+import { checkSeats } from "@/lib/seat-changes";
+import { seatCountWords, seatSummary } from "@/lib/seats";
 import { saveBrandingAction } from "../../actions";
 import { Pager, Section, StatusBadge, formatDate, formatDateTime } from "../../ui";
 import { ClinicTabs } from "./ClinicTabs";
+import { SeatRoster } from "./SeatRoster";
 import { DetailsForm, ManagedForm, NoteForm, OwnerForm, PlanForm, PracticeTypeForm, ResetBillingForm, StatusForm } from "./forms";
 
 /**
@@ -169,7 +170,7 @@ export default async function PulseClinicPage({ params, searchParams }: PageProp
   const plan = (
     <Section
       title="Plan"
-      blurb="Which categories the clinic can use and how many surgeon seats it pays for. A category marked Not for sale or Coming soon can still be ticked (an enterprise or comped clinic may get one early); the label makes it a choice, not an accident. Once billing exists, self-serve clinics set this themselves and it becomes read-only here unless the clinic is managed by Pulse."
+      blurb="Which categories the clinic can use and how many seats it pays for. A category marked Not for sale or Coming soon can still be ticked (an enterprise or comped clinic may get one early); the label makes it a choice, not an accident. Once billing exists, self-serve clinics set this themselves and it becomes read-only here unless the clinic is managed by Pulse."
     >
       <PlanForm clinicId={clinic.id} categories={clinic.categories} surgeonSeats={clinic.surgeonSeats} seatsInUse={seats.inUse} availability={availability} list={list.map((category) => ({ value: category.value, label: category.label }))} />
     </Section>
@@ -216,7 +217,7 @@ export default async function PulseClinicPage({ params, searchParams }: PageProp
       blurb={
         people === null
           ? `Could not read this clinic's people from Clerk right now. From our own records: ${seatCountWords(seats)}.`
-          : `${people.length} ${people.length === 1 ? "person" : "people"}. ${seatCountWords(seats)}. Everyone but the account owner needs a seat; an open invitation holds one.`
+          : `${people.length} ${people.length === 1 ? "person" : "people"}. ${seatCountWords(seats)}. Everyone needs a seat to use the library, the account owner included; an open invitation holds one.`
       }
     >
       {ownerMissing && (
@@ -239,14 +240,14 @@ export default async function PulseClinicPage({ params, searchParams }: PageProp
       )}
       {board && board.waiting > 0 && (
         <p className="mb-4 rounded-lg border border-white/15 p-3 text-[15px] text-[#bfbfbf]">
-          {board.waiting} {board.waiting === 1 ? "person has" : "people have"} no seat, because none is free. They can watch videos in the library but cannot send links. They get a
-          seat, oldest member first, as soon as one is free.
+          {board.waiting} {board.waiting === 1 ? "person has" : "people have"} no seat, so cannot open the library. Seats never fill themselves: a clinic admin gives each one on People.
         </p>
       )}
-      {people && people.length > 0 ? <PeopleTable people={people} /> : <p className="text-sm text-[#667085]">Nobody yet.</p>}
-      {board?.invitations && board.invitations.length > 0 && (
+      {/* Who holds each seat, who is waiting, invitations holding one, and how many are free. Read-only. */}
+      <SeatRoster people={people} invitations={board?.invitations ?? null} seats={seats} />
+      {board?.invitations && board.invitations.some((invitation) => !invitation.holdsSeat) && (
         <p className="mt-3 text-sm text-[#bfbfbf]">
-          Open invitations: {board.invitations.length}, of which {board.invitations.filter((invitation) => invitation.holdsSeat).length} hold a seat.
+          Also open, made outside the People page and holding no seat: {board.invitations.filter((invitation) => !invitation.holdsSeat).length}.
         </p>
       )}
       {people && people.length > 0 && (
@@ -438,38 +439,6 @@ export default async function PulseClinicPage({ params, searchParams }: PageProp
   );
 }
 
-function PeopleTable({ people }: { people: SeatedPerson[] }) {
-  return (
-    <div className="overflow-x-auto">
-      <table className="w-full min-w-[520px] text-left text-[15px]">
-        <thead className="text-xs uppercase tracking-wider text-[#667085]">
-          <tr className="border-b border-white/10">
-            <th className="px-3 py-2 font-medium">Name</th>
-            <th className="px-3 py-2 font-medium">Email</th>
-            <th className="px-3 py-2 font-medium">Role</th>
-            <th className="px-3 py-2 font-medium">Seat</th>
-          </tr>
-        </thead>
-        <tbody>
-          {people.map((person) => (
-            <tr key={person.userId} className="border-b border-white/5 last:border-b-0">
-              <td className="px-3 py-2">
-                {person.name}
-                {person.isOwner && <span className="ml-2 rounded bg-[#2a829b]/20 px-1.5 py-0.5 text-xs text-[#5fb8d4]">Account owner</span>}
-              </td>
-              <td className="px-3 py-2 text-[#bfbfbf]">{person.email}</td>
-              <td className="px-3 py-2 text-[#bfbfbf]">{person.role === "admin" ? "Admin" : "Member"}</td>
-              <td className={`px-3 py-2 ${person.seat === "waiting" ? "text-[#f3b94d]" : "text-[#bfbfbf]"}`}>
-                {SEAT_STATE_WORDS[person.seat]}
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
-  );
-}
-
 /** One labelled fact in the Card billing section. */
 function Fact({ label, children }: { label: string; children: ReactNode }) {
   return (
@@ -483,10 +452,13 @@ function Fact({ label, children }: { label: string; children: ReactNode }) {
 /** One accepted plan in a line: what, how many seats, how much, who accepted it. */
 function planWords(list: CategoryDetails[], plan: NonNullable<Awaited<ReturnType<typeof getClinicBilling>>>["currentPlan"]) {
   if (!plan) return "None";
-  const categories = plan.entitledCategories.map((category) => labelOf(list, category)).join(", ");
-  const seats = `${plan.surgeonSeats} ${plan.surgeonSeats === 1 ? "seat" : "seats"}`;
   const per = plan.interval === "YEAR" ? "year" : "month";
-  return `${categories}; ${seats}; ${formatCents(plan.totalCents)} a ${per}; prices version ${plan.pricingVersion.version}; accepted by ${plan.acceptedByName} on ${formatDate(plan.createdAt)}`;
+  // What each amount is for, in the words every screen uses (priceBreakdown), then the total they make.
+  const lines = priceBreakdownWords({ perSeatCents: plan.perSeatCents, extraSeatCents: plan.extraSeatCents, seats: plan.surgeonSeats }, plan.interval, {
+    fullLibrary: plan.fullLibrary,
+    names: plan.entitledCategories.map((category) => labelOf(list, category)),
+  });
+  return `${lines}; ${formatCents(plan.totalCents)} a ${per}; prices version ${plan.pricingVersion.version}; accepted by ${plan.acceptedByName} on ${formatDate(plan.createdAt)}`;
 }
 
 /**

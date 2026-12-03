@@ -11,6 +11,8 @@ import {
   readTourRequest,
   readTourSeen,
   tourIsRunning,
+  TOUR_STOPS_IN_THE_RAIL,
+  TOUR_TARGETS,
   tourStopHref,
   tourStops,
   withoutTourParams,
@@ -181,5 +183,16 @@ describe("whether the tour is on screen (the side rail asks, Evan, 2026-11-30)",
     expect(tourIsRunning("?item=x&tour=nav")).toBe(true);
     expect(tourIsRunning("")).toBe(false);
     expect(tourIsRunning("?tour=offer")).toBe(false);
+  });
+});
+
+describe("what each stop points at (Evan, 2026-12-03: step 3 one way only)", () => {
+  it("points the admin stop at the Admin link on the closed rail, or the admin pills on a phone, and never opens the rail for it", () => {
+    expect(TOUR_TARGETS.admin).toEqual([["admin-link", "admin-sections"]]);
+    expect(TOUR_STOPS_IN_THE_RAIL).toEqual(["nav"]);
+  });
+
+  it("still says what the Admin link leads to", () => {
+    expect(TOUR_COPY.admin.body).toBe("Links, people, clinic branding and billing. Admins only.");
   });
 });

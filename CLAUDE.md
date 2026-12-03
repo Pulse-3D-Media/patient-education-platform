@@ -132,8 +132,8 @@ The order is:
 
 **The full procedure, with every command and the reasons, is in `docs/areas/database-and-migrations.md`.
 Read it before writing a migration.**
-The schema has fourteen models and nine enums today (`prisma/schema.prisma` is the source of truth; there is no copy of it in the rules any more).
-If a task seems to need a fifteenth model, stop and ask.
+The schema has fifteen models and nine enums today (`prisma/schema.prisma` is the source of truth; there is no copy of it in the rules any more).
+If a task seems to need a sixteenth model, stop and ask.
 
 A migration that turns out wrong is fixed forward with another migration that only adds.
 An applied migration is never edited, never deleted from the folder, and never rolled back by hand.
@@ -267,7 +267,7 @@ Keep them separate from the start, because each is gated by a different role and
 | Surface | Who | Device | Access |
 |---|---|---|---|
 | `app/watch/[code]` | **The patient** | Their own phone | Public, no login, ever |
-| `app/library` | **The surgeon**, in the room | Tablet or phone | Clerk sign-in, any member of an open clinic; Send only for someone holding a seat |
+| `app/library` | **The surgeon**, in the room | Tablet or phone | Clerk sign-in, a member of an open clinic who holds a seat; anyone without one gets the no-seat page, the account owner and admins included |
 | `app/admin` | **The office manager** | Desktop | Clerk sign-in, `org:admin` of the clinic (see Roles). Every page but `/admin/billing` also needs the clinic to be open (see the billing exception below) |
 | `app/pulse` | **Pulse 3D staff** (Evan and Van) | Desktop | Clerk sign-in plus `isPulseStaff()`. Anyone else gets not-found. |
 
@@ -277,7 +277,7 @@ Its words are fixed and are not changed without asking.
 Read `docs/areas/patient-page.md` before touching it (the box and its record, the deadline line, paused links, expiry), and `docs/areas/printed-qr-codes.md` for `app/q`.
 
 **`app/library` is the exam-room surface:** tablet-first, rows of videos, a card opens the video's watch page paused, Play and Send are separate one-tap actions, and it shows only what the clinic's plan allows.
-Only someone holding a seat gets Send.
+Everyone needs a seat to use it (Evan, 2026-12-02: "Everyone needs a seat"; without one, "Shut out"): every page and action checks the seat on the server, and someone without one sees only the no-seat page.
 No number about hearts or plays is ever shown on the clinic side, and no price is ever shown in the library.
 Read `docs/areas/library.md`.
 
@@ -349,7 +349,8 @@ Do not invent a new palette.
 - Light band: `#e4ebf3` · Black: `#000000`
 - **The staff screens are light by default** (Evan, 2026-11-18): a clinic that never chose gets light, and a clinic that chooses Dark on its Branding page gets dark.
   **`/pulse` is always dark**, and says so itself rather than relying on any default.
-- **The side rail** (Evan, 2026-11-20): `/library` and `/admin` share one frame, `AppShell` with `SideRail` in `components/ui`: a narrow rail of icons (the three lines, Home, Library, Admin for admins, the signed-in person at the foot) that opens over the page into the full menu (the categories under Library, the admin pages under Admin), on hover with a mouse, from the three lines with touch, on focus with the keyboard; a phone has no rail, and the admin pages add a row of pills under its top bar.
+- **The side rail** (Evan, 2026-11-20): `/library` and `/admin` share one frame, `AppShell` with `SideRail` in `components/ui`: a narrow rail of icons (the three lines, Home, Library, Admin for admins, the signed-in person at the foot) that opens over the page into the full menu (the categories under Library; Admin is one link, to the overview), on hover with a mouse, from the three lines with touch, on focus with the keyboard; a phone has no rail.
+  Every admin page has the same row of pills at its top, on every screen size, to move between the admin pages (`AdminPills`, Evan, 2026-12-03).
   Opening it never moves the page, and it never opens on hover over a playing video.
 - **The console layout** (the approved design of 2026-11-18): `/pulse` keeps its own frame, `ConsoleShell` in `components/ui`, with a left rail of sections, Library and the signed-in person at the bottom of the rail, and on a phone a top bar with the avatar over a row of section pills.
 - **Dark staff screens (a clinic's choice, and all of `/pulse`):** page `#000000` · cards `#0d1113` · rail and text boxes `#07090b` · menus `#0a0d0f` · headings `#ffffff` · body text `#bfbfbf` · muted `#667085` · hairlines white at 10%, button and text-box edges white at 15% · amber `#f3b94d`
@@ -359,6 +360,14 @@ Do not invent a new palette.
   The values live in `app/globals.css`.
 
 **No monospace fonts anywhere in the interface.**
+
+**Motion** (agreed 2026-11-20, built 2026-12-02): small, quick and calm, on the staff screens only.
+After a move inside the app, the page area of `/library`, `/admin`, `/pulse` and the setup steps fades in over 180 ms, from 30% to full, while the rail and top bar stay still; the library's Send and Show QR panels fade in over 150 ms as they open, and close at once.
+The first page of a visit is drawn at once with no fade, nothing ever waits for a fade, and nothing fades out.
+So far it has been tried in Chromium only, with reduced motion simulated in the page, and on no real iPad, phone, Safari or Firefox.
+It all lives in `components/ui/motion.ts`, uses the browser's own `element.animate` (no package, no stylesheet), and "reduce motion" on the device turns it off.
+**Never any motion on the patient's pages** (`app/watch`, `app/q`, the calm error and not-found pages), and `/onboarding/payment` is always reached by a full page load.
+The detail is under "Motion" in `docs/areas/branding-and-players.md`.
 
 ---
 

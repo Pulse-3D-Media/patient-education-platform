@@ -65,6 +65,8 @@ beforeAll(async () => {
     select: { id: true },
   });
   clinicId = clinic.id;
+  // Everyone needs a seat to use the library (2026-12-02), so the signed-in tester holds one.
+  await prisma.seatAllocation.create({ data: { clinicId, clerkUserId: "user_vitest", syncState: "SYNCED" } });
   // Renamed twice, so there is an earlier address besides the default one.
   const sale = { sellable: kneeBefore?.sellable ?? true, comingSoonText: kneeBefore?.comingSoonText ?? null };
   await saveCategoryConfig("KNEE", sale, { label: "Knee Joint", slug: "vitest-knee-joint", imageUrl: null, sortOrder: null });
@@ -78,6 +80,7 @@ beforeEach(() => {
 afterAll(async () => {
   if (kneeBefore) await prisma.categoryConfig.update({ where: { category: "KNEE" }, data: kneeBefore });
   await prisma.clinicNote.deleteMany({ where: { clinicId } });
+  await prisma.seatAllocation.deleteMany({ where: { clinicId } });
   await prisma.clinic.deleteMany({ where: { id: clinicId } });
   await prisma.$disconnect();
 });

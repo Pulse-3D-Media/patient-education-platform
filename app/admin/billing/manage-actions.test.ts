@@ -4,13 +4,14 @@ import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { checkPayment } from "@/lib/checkout";
 import { ADMIN_CHECK_UNREACHABLE } from "@/lib/clinic";
 import { prisma } from "@/lib/db/client";
-import { cancelWaitingChange, confirmPlanChange, findInvoiceToPay, openBillingPortal, reviewPlanChange } from "@/lib/plan-changes";
+import { cancelWaitingChange, confirmPlanChange, findInvoiceToPay, openBillingPortal, reviewAddSeat, reviewPlanChange } from "@/lib/plan-changes";
 import {
   cancelWaitingChangeAction,
   checkWithStripeAction,
   confirmPlanChangeAction,
   openBillingPortalAction,
   payInvoiceAction,
+  reviewAddSeatAction,
   reviewPlanChangeAction,
 } from "./actions";
 
@@ -46,6 +47,8 @@ vi.mock("@/lib/plan-changes", () => ({
   cancelWaitingChange: vi.fn(),
   openBillingPortal: vi.fn(),
   findInvoiceToPay: vi.fn(),
+  reviewAddSeat: vi.fn(),
+  confirmAddSeat: vi.fn(),
 }));
 
 let currentHost = "localhost:3000";
@@ -107,7 +110,7 @@ function nothingWasAsked() {
   for (const flow of [reviewPlanChange, confirmPlanChange, cancelWaitingChange, openBillingPortal, findInvoiceToPay]) expect(flow).not.toHaveBeenCalled();
 }
 
-const SUMMARY = { included: ["KNEE", "HIP"], seats: 3, interval: "MONTH", perSeatCents: 8900, totalCents: 26700, fullLibrary: false, versionId: "cmversion0000000000000001", version: 4 } as const;
+const SUMMARY = { included: ["KNEE", "HIP"], seats: 3, interval: "MONTH", perSeatCents: 8900, extraSeatCents: null, totalCents: 26700, fullLibrary: false, versionId: "cmversion0000000000000001", version: 4 } as const;
 
 beforeEach(() => {
   vi.resetAllMocks();
@@ -213,6 +216,21 @@ describe("billing changes belong to the clinic's office admins", () => {
     signInAs(orgId, "member", OTHER_ADMIN);
     expect(await checkWithStripeAction()).toMatchObject({ error: expect.stringContaining("office admins") });
     expect(checkPayment).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("setup's Add a seat? words, on a stored seat price shape plan", () => {
+  it("says the price the way every screen does: the categories with the first seat, then the extra seats", async () => {
+    const { orgId } = await makeClinic();
+    signInAs(orgId, "admin");
+    vi.mocked(reviewAddSeat).mockResolvedValue({
+      kind: "review",
+      summary: { ...SUMMARY, included: ["KNEE", "HIP"], seats: 4, extraSeatCents: 2000, totalCents: 14900 },
+      now: { dueNowCents: 1333, at: new Date(1_791_720_000_000), renewsAt: null },
+      renewal: null,
+    } as never);
+    const state = await reviewAddSeatAction();
+    expect(state?.review).toMatchObject({ seatsNow: 3, seatsAfter: 4, totalCents: 14900, priceLines: ["Knee, Hip, first seat: $89.00 a month", "3 extra seats at $20.00 each: $60.00 a month"] });
   });
 });
 

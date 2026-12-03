@@ -12,7 +12,7 @@ import { getCategoryList } from "@/lib/db/category-config";
 import { requireClinicPage } from "@/lib/clinic";
 import { clinicIsOpen, type ClinicOpenFacts } from "@/lib/clinic-status";
 import { planLibraryGap } from "@/lib/plan-change";
-import { formatCents } from "@/lib/pricing";
+import { formatCents, priceBreakdownWords } from "@/lib/pricing";
 import { BILLING_HISTORY_LIMIT, type BillingHistoryEntry } from "@/lib/stripe";
 import { AdminFrame } from "../AdminFrame";
 import { DetailHeader, Facts } from "../DetailParts";
@@ -230,7 +230,7 @@ function WaitingChanges({ list, view }: { list: CategoryDetails[]; view: Checkou
   if (!scheduled && !unpaidChange) return null;
   const words = (plan: PlanFacts) => {
     const included = labelsInOrder(list, plan.included);
-    return `${included.join(", ")}; ${plan.seats} ${plan.seats === 1 ? "surgeon seat" : "surgeon seats"}; ${formatCents(plan.totalCents)} per ${plan.interval === "YEAR" ? "year" : "month"}`;
+    return `${included.join(", ")}; ${plan.seats} ${plan.seats === 1 ? "seat" : "seats"}; ${formatCents(plan.totalCents)} per ${plan.interval === "YEAR" ? "year" : "month"}`;
   };
   return (
     <section aria-labelledby="waiting-heading" className="mt-6 rounded-2xl border border-line-strong bg-surface p-5 sm:p-6">
@@ -505,7 +505,7 @@ function PlanSection({
     });
     note = (
       <>
-        {formatCents(plan.perSeatCents)} per surgeon seat per {per}, times {plan.seats} {plan.seats === 1 ? "seat" : "seats"}, in US dollars. Accepted by {plan.acceptedByName} on{" "}
+        {priceBreakdownWords(plan, per, { fullLibrary: plan.fullLibrary ?? false, names: labelsInOrder(list, plan.included) })}. In US dollars. Accepted by {plan.acceptedByName} on{" "}
         {plan.acceptedAt.toLocaleDateString("en-US", DATE_WORDS)} at the prices on offer then (price list {plan.version}).
       </>
     );

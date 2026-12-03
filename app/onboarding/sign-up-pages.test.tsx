@@ -116,6 +116,8 @@ async function makeClinic(setup: Setup = {}) {
     select: { id: true },
   });
   createdClinicIds.push(clinic.id);
+  // Everyone needs a seat to see the library (2026-12-02): the person signed in holds one at an open clinic here.
+  if (setup.status === "ACTIVE") await prisma.seatAllocation.create({ data: { clinicId: clinic.id, clerkUserId: "user_vitest", syncState: "SYNCED" } });
   if (setup.billing) {
     const plan = await prisma.billingPlan.create({
       data: {
@@ -184,6 +186,7 @@ afterEach(() => {
 });
 
 afterAll(async () => {
+  await prisma.seatAllocation.deleteMany({ where: { clinicId: { in: createdClinicIds } } });
   await prisma.clinicBilling.deleteMany({ where: { clinicId: { in: createdClinicIds } } });
   await prisma.billingPlan.deleteMany({ where: { clinicId: { in: createdClinicIds } } });
   await prisma.clinic.deleteMany({ where: { id: { in: createdClinicIds } } });
@@ -198,7 +201,7 @@ describe("the plan step, where checkout is open", () => {
     expect(html).toContain("Choose your plan");
     expect(html).toContain("Signing up");
     expect(html).toContain("Step 2 of 3");
-    for (const word of ["Email", "Plan", "Payment", "Finish later", "Continue to payment", "One for each person who sends videos.", "Monthly", "Yearly"]) expect(html).toContain(word);
+    for (const word of ["Email", "Plan", "Payment", "Finish later", "Continue to payment", "One for each person who uses the library. Each seat after the first is $20.00 a month.", "Monthly", "Yearly"]) expect(html).toContain(word);
     // No admin rail, no library menu.
     for (const word of ["Overview", "Shared links", "Clinic branding", "My Procedure Library"]) expect(html).not.toContain(word);
   });
@@ -308,6 +311,19 @@ describe("the payment step", () => {
     expect(html).toContain("Try again");
     expect(html).toContain("3 seats · monthly");
     expect(html).toMatch(/name="categories" value="KNEE"/);
+  });
+
+  it("with the card form: the sentence shows only after really coming back from Stripe's page unpaid (?stopped=1), not on the confirming page's 'Go back to payment'", async () => {
+    vi.stubEnv("NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY", "pk_test_vitestMadeUpNotAKey");
+    signInAs(await makeClinic({ billing: { status: "NONE", plan: "pending" } }), "admin");
+    const back = await drawPayment({ stopped: "1" });
+    expect(back).toContain("data-card-form");
+    expect(back).toContain("The payment was not finished.");
+    // What the confirming page's link opens: the plan on record, the card form, and no claim that a payment stopped.
+    const fromDone = await drawPayment();
+    expect(fromDone).toContain("data-card-form");
+    expect(fromDone).toContain("3 seats · monthly");
+    expect(fromDone).not.toContain("The payment was not finished.");
   });
 
   it("no plan in the address and none on record: back to the plan step", async () => {

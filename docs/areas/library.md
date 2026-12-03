@@ -13,7 +13,7 @@ It shows only what the clinic's plan allows (see Category entitlements).
 **The home page is Netflix rows** (decided by Evan on 2026-10-15; the rules and limits are in `lib/library-rows.ts`), top to bottom, with no headline: category pills, centered at the top of the page, under the top bar with its search box at the right ("All" and the categories on the plan; a pill opens that category's page, which keeps the pills at its top with its own lit, and the search results light none); **My favorites**, the videos this person hearted, newest heart first, as bigger cards, or one quiet line, "Tap the heart on any video to keep it here."; **Most watched**, this person's own most-played videos across every category, up to 10, shown once they have played at least 3 different ones; one row per category on the plan with its newest 5 videos and a "View category" link (a category on the plan with nothing to show says so in one quiet line); then the closed "More categories" section below.
 Rows scroll sideways by swipe, with arrow buttons on a computer; no hover previews; thumbnails off the screen load only when scrolled near.
 **A card opens the video's watch page**, `/library/watch/<videoId>`, laid out like YouTube (decided by Evan on 2026-10-15; `app/library/watch/[videoId]/`): the video top left and, on a tablet held sideways or a computer (the `side-by-side:` variant in `app/globals.css`: at least 1024px wide and in landscape), a right column, "More in <category>", that scrolls on its own and lists only the other videos in that category this clinic may use (read through the access rule in the query, `listMoreInCategory()`, at most `MORE_IN_CATEGORY_LIMIT`); on a phone or a tablet held upright the column is under the video.
-Under the video: the title; a channel line like YouTube's, the category's tile image in a round frame (its first letter when there is no image or it will not load) with the category's name, the whole of it a link to the category's page; the length and the placeholder mark; then one row of buttons, **Favorite**, **Send to patient** (the Send panel) and **Show QR on screen** (makes the link exactly as Send does and shows its QR code as large as the screen allows, on white, for the patient to scan in the room), the last two only for someone holding a seat, and a fourth, **Chapters**, only when the video has chapters (below).
+Under the video: the title; a channel line like YouTube's, the category's tile image in a round frame (its first letter when there is no image or it will not load) with the category's name, the whole of it a link to the category's page; the length and the placeholder mark; then one row of buttons, **Favorite**, **Send to patient** (the Send panel) and **Show QR on screen** (makes the link exactly as Send does and shows its QR code as large as the screen allows, on white, for the patient to scan in the room), and a fourth, **Chapters**, only when the video has chapters (below).
 A back arrow returns to where the surgeon came from (the browser's back while the tab has a library page behind it, else the video's category).
 **The video opens PAUSED and waits for a Play tap** (decided by Evan on 2026-10-15: a surgeon may open it while still talking to the patient), with one big Play button and the clinic's mark until then; it starts fetching at once so the tap is quick.
 The player is the shared Vimeo-style one, with its own full screen.
@@ -36,8 +36,12 @@ Every row is read through the access rule in the query, so a favorite whose cate
 The link changes nothing by itself: the category in the address is only a suggestion for which box starts ticked (`lib/add-to-plan.ts`; a forged, unknown, unbuyable or already-owned one is ignored), the server prices and decides as always, and the category stays locked until the change is paid and confirmed.
 A clinic that cannot change its plan by card lands on the words Billing already has for its case.
 No price is ever shown in the library.
-Everyone in the clinic can browse and play; **only someone holding a seat gets Send**, and a link they send is from them automatically, with no picker (the page hides the button from everyone else, and the action checks the seat again).
-Someone without a seat gets one line under the videos instead (`NoSeatNote`, chosen by `noSeatHelp()` in `lib/seats.ts`; decided by the user on 2026-11-16, audit C3): the account owner with a seat free gets a **Take a seat** button, any other office admin (or the owner when none is free) a link to People, and a member the old "ask your clinic's office admin".
+**Only someone holding a seat uses the library at all** (Evan and Van, 2026-11-23: "A seat is a seat"; Evan, 2026-12-02: "Everyone needs a seat", and without one, "Shut out"), and a link they send is from them automatically, with no picker.
+Every library page reads the seat with its videos and draws the no-seat page instead when there is none (`NoSeatPage`, words from `noSeatHelp()` in `lib/seats.ts`): a member is told "You do not have a seat at <clinic> yet." and to ask their office admin; an office admin, or the account owner with no seat free, gets Go to People and Go to Billing; everyone gets Sign out.
+An account owner without a seat is given a free one before the page is drawn (`librarySeat()` in `app/library/seat-help.ts`), so they normally never see that page while a seat is free.
+Every library action checks the seat again on the server (`requireLibrarySeat()` in `lib/library-seat.ts`; Send through `createShare()`), so a seat taken away shuts the person out at their next request.
+The details, and what is read on the way to a video, are under "Nobody without a seat uses the library" in `docs/areas/seats.md`.
+The one line under the videos for someone without a seat (`NoSeatNote`, audit C3 of 2026-11-16) is gone with this, because nobody without a seat sees the videos.
 A plan with no categories says so, and an office admin also gets a **Go to Billing** link.
 **"Finish setup" in the menu** (the approved design, screens 06-library-reminder and 06-library-collapsed): an office admin sees a card under Home in the open side rail and a clock on the closed one, on the library and the admin pages alike, until nothing in setup is left undone (`setupReminder()` in `lib/setup.ts`, decided 2026-11-19 after Evan's walkthrough).
 While the steps are under way it says "Finish setup", a bar and "1 of 4 done", and opens setup at the step the clinic is on; once the last step is passed with something skipped, it names what is left ("Add your logo") and opens that step.
@@ -53,7 +57,7 @@ Every setup save redraws the library's frame (`revalidatePath("/library", "layou
 It is drawn from the clinic row the shell already reads (`Clinic.setupStep`, `setupDone`), so it costs no extra request and adds nothing to playing a video.
 **The side rail** (Evan, 2026-11-20; `components/ui/SideRail.tsx`, the rules in `lib/rail.ts`) is the same on the library and the admin pages.
 At rest it is a narrow rail of icons at every width from a tablet up: the three lines at its top, then Home, Library and Admin (Admin for office admins only), the setup clock, "Take the tour", and the signed-in person's picture at the foot.
-Open, it is the full menu, laid over the page: the three lines and the clinic's logo, Home, Library with the plan's categories under it (the "Orthopedic Surgery" line under Library came off on 2026-11-30, Evan), Admin with Overview, Shared links, People, Clinic branding and Billing, the setup card, "Take the tour", the picture with the person's name, and "Powered by Pulse 3D"; the page you are on is marked.
+Open, it is the full menu, laid over the page: the three lines and the clinic's logo, Home, Library with the plan's categories under it (the "Orthopedic Surgery" line under Library came off on 2026-11-30, Evan), Admin as one link to the admin overview (the admin pages are a row of pills at the top of every admin page since 2026-12-03, Evan), the setup card, "Take the tour", the picture with the person's name, and "Powered by Pulse 3D"; the page you are on is marked.
 Home is the library home on both surfaces, and the clinic's logo in the top bar leads there too.
 **With a mouse** it opens when the pointer rests on it for 150ms and closes 300ms after the pointer leaves, so a pointer passing across does not make it flap; a click on the three lines opens it until a click outside (and, when the pointer resting on the way there has already opened it, keeps it open rather than closing it), and closes it when it was opened by a click.
 After it is closed on purpose (the three lines, Escape, a link) while the mouse is on it, it stays shut until the pointer leaves; closed by a tap or by Escape with the mouse elsewhere, the next hover opens it as usual.
@@ -64,7 +68,7 @@ Mouse or touch is told apart by what the pointer reports each time (a touch on a
 **It never opens on hover while a video on the page is playing**, so it never covers the player's controls; the three lines still open it.
 Choosing a link closes it, and a new page starts with it closed.
 It replaced the menu that folded between a full sidebar and a rail and was remembered in the browser (2026-11-19): with hover there is nothing to remember, so the rail always starts closed and nothing is stored.
-A phone has no rail: the three lines in its top bar slide the full menu out from the left, and the admin pages also keep their row of pills under the top bar.
+A phone has no rail: the three lines in its top bar slide the full menu out from the left.
 Its width transition is switched off for anyone whose device asks for reduced motion.
 
 ## Ways to send a new link (Evan, 2026-11-20)
@@ -87,23 +91,38 @@ Show QR on screen gets no message buttons: it is for a patient scanning in the r
 Setup's test link gets none either: it is for the admin to try, not for a patient.
 Not built, on purpose (Evan, 2026-11-20): a front-desk list of links made in the exam room, texting from the app itself, and any MyChart integration.
 
+## Ask the office to send it (Evan, asked for 2026-11-30, built 2026-12-02)
+
+Under a ready link the Send panel has one more button, **Ask the office to send it**, for when the office, not the surgeon, has the patient's number or email in its own systems.
+Only someone holding a seat sees the Send panel, and `askOfficeAction()` checks the seat again on the server, the same way as Send.
+The tap makes no link and sends nothing about the patient: it records one open request (`OfficeSendRequest`: the clinic, the video, the seat holder and the name patients see on their links, and the time), and the panel says "Your office has been asked to send this."
+There is no box to type into, ever (rule 2); the office knows which patient from its own schedule.
+The link the panel already made is left as it is, as every unsent link is, and stops on its own.
+The button is drawn only after Send has answered, so it adds nothing to the library's first load or the path to Play.
+A second tap by the same person for the same video within ten seconds is the same request (`OFFICE_REQUEST_REPEAT_MS`); later, it is a new one, since a surgeon can see two patients for the same procedure in one morning.
+A clinic can have at most fifty open requests (`OFFICE_REQUEST_OPEN_CAP`); past that the surgeon is told to ask the office in person or send the link themselves.
+The office is emailed, at most ten emails per clinic per UTC day, as the paused-link emails are; the email goes after the answer (next/server's `after`), so the surgeon never waits on it, and a failed email loses nothing because the overview lists the request.
+What the office does with it is in `docs/areas/admin-area.md`.
+The numbers are in `lib/office-request-rules.ts`.
+
 ## The quick tour
 
 **The tour** (the approved design, screens 07-tour-1 to 3; `lib/tour.ts` for the rules, `components/tour/` for the code) is two stops for everyone and a third for office admins.
 Stop 1, "Navigate by specialty", on the library home: the side rail opened for the stop, with its Library block (the heading and the categories) and the search box highlighted together, title only (on a phone, which has no rail, the three lines that hold the categories and the search magnifier).
 Stop 2, "Send it or save it", on an open video's watch page: the row with Favorite, Send to patient and Show QR on screen.
-Stop 3, "Your admin pages", on the admin overview: the side rail opened for the stop, with Admin and its pages highlighted (on a phone, the row of admin pills), for office admins only.
-The tour asks the shell to open the rail (`RAIL_OPEN_EVENT` in `lib/rail.ts`) and waits for it; a press anywhere outside the rail, Escape, or the next stop's page closes it again.
+Stop 3, "Your admin pages", on the admin overview: the Admin icon on the closed side rail highlighted (on a phone, the row of admin pills), for office admins only.
+It used to open the rail and highlight the Admin block, and it showed two ways: if the rail closed while the stop was up (its own three lines pressed, for one), the ring and the caption moved to the shrunken block, which is what Evan saw on 2026-12-03.
+Now it never opens the rail, and at any stop, if the rail opens or closes while the stop is showing, the tour ends, so each stop has one look.
+For stop 1 the tour asks the shell to open the rail (`RAIL_OPEN_EVENT` in `lib/rail.ts`) and waits for it; a press anywhere outside the rail and the caption, Escape, or the next stop's page closes it again (a press on the caption's Next or Back leaves it open until the next page).
 While the tour is on screen the rail never opens on hover or keyboard focus (`tourIsRunning()` in `lib/tour.ts`, Evan, 2026-11-30); only the tour opens it.
-At a stop that points into the rail, a press on the page outside the caption and the rail ends the tour, because it closes the rail the stop points at; the caption used to stay and jump to the closed rail, which read as "3 of 3" showing a second time on the admin overview (Evan, 2026-11-30), and choosing an item on an admin list never carries the tour's address along.
+At stop 1, a press on the page outside the caption and the rail ends the tour, because it closes the rail the stop points at (Evan, 2026-11-30), and choosing an item on an admin list never carries the tour's address along.
 The video at stop 2 is the first card on the library home, so one the clinic's plan allows (the home page names it in a hidden attribute, from lists it already read through the access rule); a clinic with no video it can open skips that stop, and the count says "1 of 2".
-**Someone without a seat** has no Send or Show QR on the page, so stop 2 highlights only Favorite and reads "Save it", with nothing about seats or plans.
 The tour only points at what the page already drew for this person; hiding or showing something in it decides nothing about who may do what.
 **How it starts:** from the welcome dialog's "Take a quick tour" (after the first payment, and again after the last setup step, unless nothing is left undone and this browser has already started the tour, when the dialog is not shown at all and the library is; Evan, 2026-11-30, `nothingLeftToChoose()` in `app/library/WelcomeDialog.tsx`), from "Take the tour" in the account menu (Clerk's user button, on every library and admin page) at any time, and from the "Take the tour" notice.
 **The notice** (Evan, 2026-11-20, `components/tour/TourNotice.tsx`): a small, quiet "Take the tour" at the foot of the side rail, on the library and the admin pages, just above the account picture (an icon with "Tour" on the closed rail, a line in the open one and in the menu that slides out on a phone).
 It shows until this browser starts the tour, by any way in, and never while the tour is on screen.
 It is a plain link in the menu, never over the page, so it covers nothing, Play included; it imports none of the tour's code, and the server draws nothing for it, so it appears just after the page wakes.
-It replaced the one-time "Take a quick tour?" card for someone who had just joined, which would have shown alongside it: the join screen and an invited person with no seat now land on the plain library home, and an old `?tour=offer` address is read as no tour at all.
+It replaced the one-time "Take a quick tour?" card for someone who had just joined, which would have shown alongside it: the join screen sends an invited person on to the library home (or, with no seat, its no-seat page), and an old `?tour=offer` address is read as no tour at all.
 Where the tour is lives in the address (`?tour=nav`, `?tour=video`, `?tour=admin`, and `?tv=` for the video), and moving between stops replaces the address rather than adding to the history, so the browser's Back never brings it back.
 **Whether it has been seen is kept in the browser's own storage** (one value, `p3-tour-seen`, written the moment a stop is shown), with no table and no schema change, because people live in Clerk and there is no per-person table.
 It is per browser, not per person: a second device, another browser or cleared site data shows the notice once more.

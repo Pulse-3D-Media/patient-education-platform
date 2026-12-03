@@ -10,6 +10,7 @@ import { prisma } from "@/lib/db/client";
 import { recordLibraryPlay, setFavorite } from "@/lib/db/personal-videos";
 import { countPublishedVideosByKind, searchUsableVideos } from "@/lib/db/videos";
 import { FAVORITES_EMPTY } from "@/lib/library-rows";
+import { NoSeatPage } from "./NoSeatPage";
 import CategoryPage from "./[category]/page";
 import SearchPage from "./search/page";
 import LibraryPage from "./page";
@@ -145,7 +146,20 @@ beforeAll(async () => {
     select: { id: true },
   });
   createdVideoIds.push(video.id);
+
+  // Everyone needs a seat to see the library (2026-12-02), so the person signed in holds one in every clinic here;
+  // the seat tests below take it away and give it back.
+  for (const id of createdClinicIds) await seatUser(id);
 });
+
+/** Give the signed-in test person a seat at one clinic (again). */
+async function seatUser(clinicId: string) {
+  await prisma.seatAllocation.upsert({
+    where: { clinicId_clerkUserId: { clinicId, clerkUserId: "user_vitest" } },
+    create: { clinicId, clerkUserId: "user_vitest", syncState: "SYNCED" },
+    update: {},
+  });
+}
 
 beforeEach(() => {
   vi.resetAllMocks();
@@ -153,6 +167,8 @@ beforeEach(() => {
 
 afterAll(async () => {
   await prisma.share.deleteMany({ where: { OR: [{ clinicId: { in: createdClinicIds } }, { videoId: { in: createdVideoIds } }] } });
+  await prisma.seatAllocation.deleteMany({ where: { clinicId: { in: createdClinicIds } } });
+  await prisma.clinicNote.deleteMany({ where: { clinicId: { in: createdClinicIds } } });
   await prisma.video.deleteMany({ where: { id: { in: createdVideoIds } } });
   await prisma.clinic.deleteMany({ where: { id: { in: createdClinicIds } } });
   await prisma.$disconnect();
@@ -259,6 +275,7 @@ describe("the library home", () => {
       select: { id: true },
     });
     createdClinicIds.push(clinic.id);
+    await seatUser(clinic.id);
     signInAs(orgNone, "Vitest library clinic (no categories)");
     const html = renderToStaticMarkup(await LibraryPage());
 
@@ -351,69 +368,134 @@ describe("the library home", () => {
 });
 
 describe("a category's own page", () => {
-  it("gives the Send button only to someone holding a seat; everyone else can play, and is told why there is no Send", async () => {
-    signInAs(orgHipAll, "Vitest library clinic (hip)");
-    const noSeat = await renderCategory("hip");
-    expect(noSeat).toContain(hipTitle);
-    expect(noSeat).toContain(`Watch ${hipTitle}`);
-    expect(noSeat).not.toContain(`Send ${hipTitle} to a patient`);
-    expect(noSeat).toContain("Sending one to a patient needs a surgeon seat");
-
-    await prisma.seatAllocation.create({ data: { clinicId: hipAllClinic, clerkUserId: "user_vitest", syncState: "SYNCED" } });
+  it("shuts a member without a seat out of the home page, a category and search: one calm page, nothing playable", async () => {
+    await prisma.seatAllocation.deleteMany({ where: { clinicId: hipAllClinic, clerkUserId: "user_vitest" } });
     try {
       signInAs(orgHipAll, "Vitest library clinic (hip)");
-      const seated = await renderCategory("hip");
-      expect(seated).toContain(`Send ${hipTitle} to a patient`);
-      expect(seated).not.toContain("needs a surgeon seat");
+      const pages = [
+        renderToStaticMarkup(await LibraryPage()),
+        await renderCategory("hip"),
+        renderToStaticMarkup(await SearchPage({ searchParams: Promise.resolve({ q: hipTitle }) } as never)),
+      ];
+      for (const html of pages) {
+        expect(html).toContain("You do not have a seat at Vitest library clinic (hip) yet.");
+        expect(html).toContain("Ask your office admin for one.");
+        expect(html).toContain("Sign out");
+        expect(html).not.toContain(hipTitle);
+        expect(html).not.toContain(hipSrc);
+        expect(html).not.toContain("Take a seat</button>");
+        expect(html).not.toContain('href="/admin/people"');
+      }
+      // Nothing was given to a member on the way: no seat appears by itself.
+      expect(await prisma.seatAllocation.count({ where: { clinicId: hipAllClinic, clerkUserId: "user_vitest" } })).toBe(0);
     } finally {
-      await prisma.seatAllocation.deleteMany({ where: { clinicId: hipAllClinic } });
+      await seatUser(hipAllClinic);
     }
   });
 
-  it("offers the account owner without a seat Take a seat when one is free, a link to People when none is, and a member the old line", async () => {
-    const before = await prisma.clinic.findUniqueOrThrow({ where: { id: hipAllClinic }, select: { ownerClerkUserId: true, surgeonSeats: true } });
-    try {
-      // The owner (an admin), one seat on the plan and nobody holding it.
-      await prisma.clinic.update({ where: { id: hipAllClinic }, data: { ownerClerkUserId: "user_vitest", surgeonSeats: 1 } });
-      signInAs(orgHipAll, "Vitest library clinic (hip)", "admin");
-      const free = await renderCategory("hip");
-      expect(free).toContain(">Take a seat</button>");
-      expect(free).toContain("your clinic has one free");
-      expect(free).not.toContain("ask your clinic&#x27;s office admin");
+  it("gives someone holding a seat the library and the Send button", async () => {
+    signInAs(orgHipAll, "Vitest library clinic (hip)");
+    const seated = await renderCategory("hip");
+    expect(seated).toContain(`Send ${hipTitle} to a patient`);
+    expect(seated).not.toContain("do not have a seat");
+  });
 
-      // Every seat taken by someone else: they are the admin, so the way is People, not "ask your admin".
+  it("gives the account owner without a seat a free one on arrival, once, and the library; with none free, People and Billing", async () => {
+    const before = await prisma.clinic.findUniqueOrThrow({ where: { id: hipAllClinic }, select: { ownerClerkUserId: true, surgeonSeats: true } });
+    await prisma.seatAllocation.deleteMany({ where: { clinicId: hipAllClinic } });
+    try {
+      // The owner (an admin), two seats on the plan and nobody holding one.
+      await prisma.clinic.update({ where: { id: hipAllClinic }, data: { ownerClerkUserId: "user_vitest", surgeonSeats: 2 } });
+      signInAs(orgHipAll, "Vitest library clinic (hip)", "admin");
+      const arrived = await renderCategory("hip");
+      expect(arrived).toContain(`Send ${hipTitle} to a patient`);
+      expect(arrived).not.toContain("do not have a seat");
+      expect(await prisma.seatAllocation.count({ where: { clinicId: hipAllClinic } })).toBe(1);
+      // A second page: no second seat, no second log entry.
+      await renderCategory("hip");
+      expect(await prisma.seatAllocation.count({ where: { clinicId: hipAllClinic } })).toBe(1);
+      expect(await prisma.clinicNote.count({ where: { clinicId: hipAllClinic, body: { startsWith: "The account owner was given a free seat on opening the library" } } })).toBe(1);
+
+      // Every seat taken by someone else: nothing is taken from them, the owner is shut out, with the way to People and Billing.
+      await prisma.seatAllocation.deleteMany({ where: { clinicId: hipAllClinic } });
+      await prisma.clinic.update({ where: { id: hipAllClinic }, data: { surgeonSeats: 1 } });
       await prisma.seatAllocation.create({ data: { clinicId: hipAllClinic, clerkUserId: "user_vitestsomeoneelse", syncState: "SYNCED" } });
       const full = await renderCategory("hip");
-      expect(full).not.toContain("Take a seat</button>");
+      expect(full).toContain("You do not have a seat at Vitest library clinic (hip) yet.");
       expect(full).toContain('href="/admin/people"');
-      expect(full).toContain("Seats are given on the People page");
+      expect(full).toContain('href="/admin/billing"');
+      expect(full).not.toContain(hipTitle);
+      expect((await prisma.seatAllocation.findMany({ where: { clinicId: hipAllClinic }, select: { clerkUserId: true } })).map((r) => r.clerkUserId)).toEqual(["user_vitestsomeoneelse"]);
 
-      // An admin who is not the owner, with a seat free, gets People too: only the owner takes a seat in one tap here.
+      // An admin who is not the owner, with a seat free, is not seated on arrival, and is told the truth: a seat is
+      // free, one tap takes it. Never "every seat is taken".
       await prisma.seatAllocation.deleteMany({ where: { clinicId: hipAllClinic } });
       await prisma.clinic.update({ where: { id: hipAllClinic }, data: { ownerClerkUserId: "user_vitestowner" } });
       const admin = await renderCategory("hip");
-      expect(admin).not.toContain("Take a seat</button>");
-      expect(admin).toContain("Seats are given on the People page");
+      expect(admin).toContain("your clinic has one free");
+      expect(admin).toContain("Take a seat</button>");
+      expect(admin).not.toContain("every seat your clinic pays for is taken");
+      expect(admin).not.toContain(hipTitle);
+      expect(await prisma.seatAllocation.count({ where: { clinicId: hipAllClinic } })).toBe(0);
 
-      // A member is told to ask, as before.
-      signInAs(orgHipAll, "Vitest library clinic (hip)");
-      const member = await renderCategory("hip");
-      expect(member).toContain("ask your clinic&#x27;s office admin");
-      expect(member).not.toContain("Take a seat</button>");
-      expect(member).not.toContain('href="/admin/people"');
+      // The same admin with every seat taken: the taken sentence, with People and Billing.
+      await prisma.seatAllocation.create({ data: { clinicId: hipAllClinic, clerkUserId: "user_vitestsomeoneelse", syncState: "SYNCED" } });
+      const adminFull = await renderCategory("hip");
+      expect(adminFull).toContain("every seat your clinic pays for is taken");
+      expect(adminFull).toContain('href="/admin/people"');
+      expect(adminFull).toContain('href="/admin/billing"');
+      expect(adminFull).not.toContain("Take a seat</button>");
     } finally {
       await prisma.seatAllocation.deleteMany({ where: { clinicId: hipAllClinic } });
+      await prisma.clinicNote.deleteMany({ where: { clinicId: hipAllClinic } });
       await prisma.clinic.update({ where: { id: hipAllClinic }, data: before });
+      await seatUser(hipAllClinic);
+    }
+  });
+
+  it("a clinic that is not open shows its closed page, not the no-seat page, to someone without a seat", async () => {
+    const pending = createdClinicIds[2];
+    await prisma.seatAllocation.deleteMany({ where: { clinicId: pending, clerkUserId: "user_vitest" } });
+    try {
+      signInAs(orgPending, "Vitest library clinic (pending)", "admin");
+      const html = renderToStaticMarkup(await LibraryPage());
+      expect(html).toContain("Choose a plan to start");
+      expect(html).not.toContain("do not have a seat");
+    } finally {
+      await seatUser(pending);
+    }
+  });
+
+  it("Pulse staff get no way round it: a staff member in the clinic sees the library only while holding a seat there", async () => {
+    // Pulse staff are marked in their Clerk profile; the library never asks, so staff are treated like anyone in the clinic.
+    signInAs(orgHipAll, "Vitest library clinic (hip)", "admin");
+    const asClerk = vi.mocked(clerkClient).getMockImplementation();
+    vi.mocked(clerkClient).mockImplementation(async () => {
+      const client = (await asClerk?.()) as Record<string, unknown>;
+      return { ...client, users: { getUser: async () => ({ publicMetadata: { pulseStaff: true }, firstName: "Pat", lastName: "Staff", emailAddresses: [] }) } } as never;
+    });
+    const seated = await renderCategory("hip");
+    expect(seated).toContain(`Send ${hipTitle} to a patient`);
+
+    await prisma.seatAllocation.deleteMany({ where: { clinicId: hipAllClinic, clerkUserId: "user_vitest" } });
+    try {
+      const shut = await renderCategory("hip");
+      expect(shut).toContain("do not have a seat");
+      expect(shut).not.toContain(hipTitle);
+    } finally {
+      await seatUser(hipAllClinic);
     }
   });
 
   it("does not count a seat at another clinic", async () => {
-    await prisma.seatAllocation.create({ data: { clinicId: kneeClinic, clerkUserId: "user_vitest", syncState: "SYNCED" } });
+    await prisma.seatAllocation.deleteMany({ where: { clinicId: hipAllClinic, clerkUserId: "user_vitest" } });
     try {
       signInAs(orgHipAll, "Vitest library clinic (hip)");
-      expect(await renderCategory("hip")).not.toContain(`Send ${hipTitle} to a patient`);
+      const html = await renderCategory("hip");
+      expect(html).toContain("do not have a seat");
+      expect(html).not.toContain(hipTitle);
     } finally {
-      await prisma.seatAllocation.deleteMany({ where: { clinicId: kneeClinic } });
+      await seatUser(hipAllClinic);
     }
   });
 
@@ -526,6 +608,34 @@ describe("a category's own page", () => {
  * this person hearted and played is known exactly. "user_vitest" is the
  * person signInAs() signs in.
  */
+describe("the no-seat page's three versions", () => {
+  it("a member is told to ask an office admin, with Sign out and nothing else to press", () => {
+    const html = renderToStaticMarkup(<NoSeatPage clinicName="Vitest Clinic" help="ask" />);
+    expect(html).toContain("You do not have a seat at Vitest Clinic yet.");
+    expect(html).toContain("Everyone who uses the library needs a seat. Ask your office admin for one.");
+    expect(html).toContain("Sign out");
+    expect(html).not.toContain("/admin/");
+    expect(html).not.toContain("Take a seat");
+  });
+
+  it("an admin or owner with no seat free gets People and Billing, and the taken sentence", () => {
+    const html = renderToStaticMarkup(<NoSeatPage clinicName="Vitest Clinic" help="people" />);
+    expect(html).toContain("every seat your clinic pays for is taken");
+    expect(html).toContain('href="/admin/people"');
+    expect(html).toContain('href="/admin/billing"');
+    expect(html).toContain("Sign out");
+    expect(html).not.toContain("Take a seat");
+  });
+
+  it("an admin or owner with a seat free gets one Take a seat button", () => {
+    const html = renderToStaticMarkup(<NoSeatPage clinicName="Vitest Clinic" help="take" />);
+    expect(html).toContain("your clinic has one free");
+    expect(html).toContain("Take a seat</button>");
+    expect(html).toContain("Sign out");
+    expect(html).not.toContain("is taken");
+  });
+});
+
 describe("the library home's rows", () => {
   const orgRows = fakeOrgId();
   let rowsClinic = "";
@@ -553,6 +663,8 @@ describe("the library home's rows", () => {
     });
     rowsClinic = clinic.id;
     createdClinicIds.push(clinic.id);
+    await seatUser(clinic.id);
+    await prisma.seatAllocation.create({ data: { clinicId: clinic.id, clerkUserId: "user_vitestrowsother", syncState: "SYNCED" } });
     for (const [i, title] of titles.entries()) {
       // Made a minute apart, so the newest is certain.
       const video = await prisma.video.create({
@@ -640,7 +752,7 @@ describe("the library home's rows", () => {
   });
 
   it("is someone else's own: another person in the same clinic sees none of it", async () => {
-    vi.mocked(auth).mockResolvedValue({ userId: "user_vitest_someone_else", orgId: orgRows, has: () => false } as never);
+    vi.mocked(auth).mockResolvedValue({ userId: "user_vitestrowsother", orgId: orgRows, has: () => false } as never);
     vi.mocked(auth.protect).mockResolvedValue(undefined as never);
     vi.mocked(clerkClient).mockResolvedValue({
       organizations: {

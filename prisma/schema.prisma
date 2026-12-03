@@ -38,6 +38,7 @@ model Video {
   shares          Share[]
   qrCodes         QrCode[]
   personalVideos  PersonalVideo[]
+  officeRequests  OfficeSendRequest[]
 
   @@index([category])
 }
@@ -108,6 +109,7 @@ model Clinic {
   clinicNotes      ClinicNote[]
   qrCodes          QrCode[]
   personalVideos   PersonalVideo[]
+  officeRequests   OfficeSendRequest[]
 
   // The pricing version this clinic is pinned to, once it has a subscription
   // (billing sets it). Empty means the active version. Activating a new
@@ -304,7 +306,8 @@ model BillingPlan {
   surgeonSeats       Int
   interval           BillingInterval
   perSeatCents       Int // the per-seat amount for the interval, from the pricing engine: the unit price Stripe is given
-  totalCents         Int // perSeatCents times the seats
+  totalCents         Int // perSeatCents times the seats; on the seat price shape, perSeatCents plus extraSeatCents for each seat after the first
+  extraSeatCents     Int? // the seat price shape (pricing part 2, 2026-12-02): each seat after the first, for the interval. Stripe charges it as a second line. Null on every plan before, which charges perSeatCents for every seat
   acceptedById       String // the Clerk user id of the admin who accepted it
   acceptedByName     String
   createdAt          DateTime        @default(now())
@@ -519,4 +522,31 @@ model PersonalVideo {
   updatedAt    DateTime  @updatedAt
 
   @@unique([clinicId, clerkUserId, videoId]) // one row per person per video per clinic, which is what makes a repeated heart or play harmless
+}
+
+/// A surgeon in the exam room asking the clinic's office to send the
+/// patient a link to one video ("Ask the office to send it" in the
+/// library's Send panel), because the office, not the surgeon, has the
+/// patient's phone number or email in its own systems. It is NOT a link:
+/// nothing here plays anything, and the office makes the link itself from
+/// /admin. Holds nothing about the patient (rule 2): the clinic, the video,
+/// the seat holder who asked (an id and the name patients would see), when,
+/// and how it was closed. Open while both closing times are empty, and
+/// listed on the overview only while open and less than seven days old;
+/// once a link is made or it is dismissed it is never shown on the clinic
+/// side again (decided 2026-12-02: a short list of open requests, never a
+/// history of links sent). Written only by lib/db/office-requests.ts.
+model OfficeSendRequest {
+  id              String    @id @default(cuid())
+  clinicId        String // the tenant column. Always filter by it.
+  clinic          Clinic    @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  videoId         String
+  video           Video     @relation(fields: [videoId], references: [id], onDelete: Cascade)
+  requesterUserId String // the surgeon's Clerk user id, from the session; they held a seat when they asked
+  requesterName   String? // the name patients would see on a link from them, as it was when they asked, for the overview and the email. Empty means none was set
+  createdAt       DateTime  @default(now())
+  linkMadeAt      DateTime? // when an office admin made the link from this request (the link itself is not recorded here)
+  dismissedAt     DateTime? // when an office admin dismissed it
+
+  @@index([clinicId, createdAt]) // the overview's open list, the open cap and the daily email count
 }

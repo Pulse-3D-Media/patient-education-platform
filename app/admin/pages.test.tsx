@@ -214,12 +214,46 @@ function afterTopBar(html: string): string {
 }
 
 /** The words that only belong on /admin/billing (the headings of its plan and estimate cards). */
-const PLAN_WORDS = ["Your plan", "Surgeon seats", "per surgeon seat"];
+const PLAN_WORDS = ["Your plan", "Seats", "per seat"];
 
 /** True when the page shows a dollar amount. "$" alone is not enough: React's own form script contains "$$". */
 function showsAnAmount(html: string) {
   return /\$\d/.test(html);
 }
+
+describe("an admin or owner holding no seat (2026-12-02: shut out of the library only)", () => {
+  it("still opens every admin page, Billing and People included, as an admin and as the account owner", async () => {
+    const activeClinic = createdClinicIds[0];
+    // The Active clinic gives user_vitest no seat.
+    expect(await prisma.seatAllocation.count({ where: { clinicId: activeClinic, clerkUserId: "user_vitest" } })).toBe(0);
+    const quiet = vi.spyOn(console, "error").mockImplementation(() => {}); // the stand-in has no invitation list; People says so
+    try {
+      for (const owner of [null, "user_vitest"]) {
+        await prisma.clinic.update({ where: { id: activeClinic }, data: { ownerClerkUserId: owner } });
+        await prisma.seatAllocation.deleteMany({ where: { clinicId: activeClinic } });
+        for (const [page, path, mark] of [
+          [AdminOverviewPage, "/admin", 'aria-label="Clinic admin"'],
+          [LinksPage, "/admin/links", ">Create link<"],
+          [BillingPage, "/admin/billing", "Billing"],
+          [BrandingPage, "/admin/branding", "Clinic branding</h1>"],
+          [PeoplePage, "/admin/people", "Seats"],
+        ] as const) {
+          signInAs(orgActive, "admin", "Vitest pages clinic (active)");
+          const html = await render(page as () => Promise<React.ReactElement>, path);
+          expect(html, `${path} as ${owner ? "the owner" : "an admin"}`).toContain(mark);
+          expect(html).not.toContain("You do not have a seat at");
+          expect(html).not.toContain("This page is for your clinic");
+        }
+      }
+    } finally {
+      quiet.mockRestore();
+      await prisma.clinic.update({ where: { id: activeClinic }, data: { ownerClerkUserId: null } });
+      // Put the clinic back as it was.
+      await prisma.seatAllocation.deleteMany({ where: { clinicId: activeClinic } });
+      await prisma.clinicNote.deleteMany({ where: { clinicId: activeClinic } });
+    }
+  });
+});
 
 describe("a member", () => {
   it("gets the admins-only page on every admin route, with no admin content and no admin navigation", async () => {
@@ -306,9 +340,12 @@ describe("an admin of a PENDING clinic", () => {
       expect(html).toContain("Go to billing");
       expect(html).not.toContain(">Create link<");
       expect(html).not.toContain("Save branding");
-      expect(html).not.toContain("Surgeon seats");
+      expect(html).not.toContain("Seats");
       // The frame is the page's main landmark; the closed-clinic message inside it must not add a second one.
       expect(html.match(/<main\b/g)).toHaveLength(1);
+      // The row of admin pills is there on a closed clinic too, with Billing one tap away (Evan, 2026-12-03).
+      expect(html.match(/<nav aria-label="Clinic admin"/g)).toHaveLength(1);
+      expect(html).toMatch(/<nav aria-label="Clinic admin"[\s\S]*href="\/admin\/billing"/);
     }
   });
 });
@@ -509,7 +546,7 @@ describe("an admin of an ACTIVE clinic", () => {
         // The clinic's name is always in the banner, on every admin page: it labels the logo's link home (the library home, as in the library since 2026-11-20), and stands in as words until the logo has loaded.
         expect(html).toContain('aria-label="Vitest pages clinic (active), library home"');
         expect(html).toMatch(/<header\b[\s\S]*?Vitest pages clinic \(active\)[\s\S]*?<\/header>/);
-        // The side rail (closed when the server draws it: its admin pages are added when it opens), and the phone's row of admin pills with this page marked, and the way to the library.
+        // The side rail (closed when the server draws it, with one Admin link), and the row of admin pills with this page marked, and the way to the library.
         expect(html.match(/<nav [^>]*aria-label="Menu"/g)).toHaveLength(1);
         expect(html.match(/<nav aria-label="Clinic admin"/g)).toHaveLength(1);
         // React writes attributes in prop order, and Link puts href last, so the mark comes before the address.
@@ -676,10 +713,14 @@ describe("who a link is from, on People and on the pamphlet", () => {
       expect(html).toContain("Vi Test");
       expect(html).toContain("Olive Owner");
       expect(html).toContain("Remove from clinic");
-      expect(html).toContain("Sends videos to patients (uses a seat)");
-      // The owner's detail, opened, has no name for patients: the owner holds no seat.
+      expect(html).toContain("Holds a seat, so can use the library and send videos to patients");
+      // A seat is free and the owner waits: seats never fill themselves (2026-12-02), so the page names who is waiting.
+      expect(html).toContain("1 seat is free");
+      expect(html).toContain("Olive Owner");
+      expect(html).toContain("Seats are never given out by themselves");
+      // The owner's detail, opened, has no name for patients: the owner holds no seat, so is waiting for one.
       const owner = await renderWith(PeoplePage, "/admin/people", { person: `person-${HIP_OWNER.userId}` });
-      expect(owner).toContain("No seat.");
+      expect(owner).toContain("Waiting for a seat. They cannot open the library until they hold one.");
       expect(owner).not.toContain("Change the name patients see for Olive Owner");
       // Clerk's organization panel is gone: its Members tab went around our seats and its General tab could delete the clinic.
       expect(html).not.toContain("Clinic name and logo");

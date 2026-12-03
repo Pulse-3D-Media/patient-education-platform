@@ -35,10 +35,10 @@ Phase 2 is the clinic dashboard: logins, clinics, doctors, permissions, real vid
 It also adds **`app/pulse`**, the Pulse 3D master dashboard (see the four surfaces above).
 
 **Decided: self sign-up with card payment.**
-Solo (1 surgeon) and Clinic (2 to 10 surgeons) sign themselves up and pay by card.
-Enterprise (11 or more surgeons, or any hospital) is set up by Pulse from `app/pulse`.
+Solo (1 surgeon) and Clinic (2 to 20 surgeons, the limit on the active pricing version) sign themselves up and pay by card; on a version with the seat price shape, Stripe charges the first seat and the extra seats as two lines (see "Pricing shape").
+Enterprise (more surgeons than the active pricing version's limit, 21 or more under the defaults, or any hospital) is set up by Pulse from `app/pulse`.
 **Decided by Evan on 2026-09-25: clinics are not asked whether they are a clinic or a hospital.**
-The seat limit is what sends a big practice to Pulse (more seats than the active pricing version's Clinic maximum, 10 by default, is Enterprise, quoted with no amount and refused at checkout), and only Pulse staff can mark a clinic a hospital, on its `/pulse` page.
+The seat limit is what sends a big practice to Pulse (more seats than the active pricing version's Clinic maximum, 20 by default, is Enterprise, quoted with no amount and refused at checkout), and only Pulse staff can mark a clinic a hospital, on its `/pulse` page.
 The trade-off, accepted: a small hospital with that many surgeons or fewer can pay by card without talking to Pulse first, unless Pulse staff have marked it a hospital.
 The payment state underneath it and the checkout itself are built, in Stripe test mode (see "Billing state" and "Self-serve checkout").
 Prices, founding terms, tax, refund and cancellation terms and the customer-facing wording about recurring charges are **not approved yet**; Evan and Van approve them before live payments, and nothing in the code should be read as having decided them.
@@ -51,5 +51,5 @@ The quick tour of the library (two stops, a third for office admins) starts from
 While setup is unfinished, the account owner of an open clinic gets a reminder email 1 day, 1 week and 2 weeks after signing up, the third being the last, from a daily job that sends nothing until Evan sets `CRON_SECRET` in Vercel (see "The daily job: setup reminder emails" in `docs/areas/when-something-breaks.md`).
 Not built yet from the same design: Stripe's form inside our page.
 Once it is open, admins invite people from `/admin/people` (each invitation holds a seat) and switch admin on or off for each person.
-Pulse staff set each clinic's plan (categories and surgeon seats) on `/pulse` or with `npm run db:set-plan`.
-The categories on the plan decide what the clinic's library shows and what it may share (see Category entitlements below), and the surgeon seats decide how many people may hold one (see Surgeon seats).
+Pulse staff set each clinic's plan (categories and seats) on `/pulse` or with `npm run db:set-plan`.
+The categories on the plan decide what the clinic's library shows and what it may share (see Category entitlements below), and the seats decide how many people may hold one, which is who may use the library at all (see Surgeon seats).

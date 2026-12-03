@@ -51,6 +51,31 @@ export function planHref(plan: PlanInAddress, to: "plan" | "payment" = "payment"
   return `${SIGN_UP_PATHS[to]}?${query.toString()}`;
 }
 
+/**
+ * Did the browser reach the payment step WITHOUT loading it as a page of its own?
+ *
+ * Why it matters: a browser keeps the content policy of the page it first loaded,
+ * and only the payment step's policy lets Stripe's card form in (CARD_FORM_PATH in
+ * lib/security-headers.ts, which is this same address). If the person arrived by an
+ * in-app move (Next.js's router, a <Link>, a sign-in page handing back with its own
+ * router), the page on screen still runs under the policy of the page they came
+ * from, and the browser blocks Stripe's script. That is what made the card form say
+ * "could not be loaded" on the demo site (2026-12-02).
+ *
+ * `documentAddress` is the address the browser actually loaded as a page (the
+ * navigation entry's name, from performance.getEntriesByType("navigation")). True
+ * means "load this page again, properly, before drawing the form". With no address
+ * to go by (a browser without that list), false, so the page never reloads in a loop.
+ */
+export function arrivedWithoutPageLoad(documentAddress: string | undefined | null, path: string = SIGN_UP_PATHS.payment): boolean {
+  if (!documentAddress) return false;
+  try {
+    return new URL(documentAddress).pathname !== path;
+  } catch {
+    return false;
+  }
+}
+
 /** The most seats the address may ask for. The real limit (the card plan's maximum) is the pricing version's, checked on the server. */
 const MAX_SEATS_IN_ADDRESS = 99_999;
 

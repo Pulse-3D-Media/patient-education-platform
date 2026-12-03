@@ -14,6 +14,7 @@ import {
   type SubscriptionSnapshot,
 } from "../billing-state";
 import { CLOCK_SLACK_MINUTES, SESSION_MINUTES, attemptIsReusable, samePlanShape } from "../checkout-rules";
+import { chargeTotalCents } from "../pricing";
 import { checkSeatReduction, overAllocatedWords, seatSummary } from "../seats";
 import { BILLING_SYNC_LOCK, PLAN_CHANGE_LOCK, takeNamedBillingLock } from "./billing-locks";
 import { readClinicLocked } from "./clinic-lock";
@@ -99,6 +100,7 @@ const PLAN_SELECT = {
   surgeonSeats: true,
   interval: true,
   perSeatCents: true,
+  extraSeatCents: true,
   totalCents: true,
   acceptedByName: true,
   createdAt: true,
@@ -185,6 +187,11 @@ export type AcceptedPlanInput = {
   surgeonSeats: number;
   interval: BillingInterval;
   perSeatCents: number;
+  /**
+   * The seat price shape: what each seat after the first costs for the interval, charged by Stripe as a second line.
+   * Null or left out on a plan priced the old way, where every seat costs perSeatCents.
+   */
+  extraSeatCents?: number | null;
   totalCents: number;
   acceptedById: string;
   acceptedByName: string;
@@ -196,9 +203,20 @@ const MAX_CENTS = 2_000_000_000; // what a Postgres integer holds, near enough
 
 function checkPlan(input: AcceptedPlanInput) {
   const whole = (n: number, min: number) => Number.isInteger(n) && n >= min && n <= MAX_CENTS;
-  if (!whole(input.surgeonSeats, 1)) throw new BillingRefusedError("A plan needs at least one surgeon seat.");
-  if (!whole(input.perSeatCents, 0) || !whole(input.totalCents, 0)) throw new BillingRefusedError("The plan's amounts are not whole cents.");
-  if (input.totalCents !== input.perSeatCents * input.surgeonSeats) throw new BillingRefusedError("The plan's total is not its per-seat amount times its seats.");
+  if (!whole(input.surgeonSeats, 1)) throw new BillingRefusedError("A plan needs at least one seat.");
+  const extraSeatCents = input.extraSeatCents ?? null;
+  if (!whole(input.perSeatCents, 0) || !whole(input.totalCents, 0) || (extraSeatCents !== null && !whole(extraSeatCents, 0))) {
+    throw new BillingRefusedError("The plan's amounts are not whole cents.");
+  }
+  // The total must be exactly what Stripe's lines come to (chargeLines in lib/pricing.ts): the per-seat amount times the
+  // seats on the old shape, or the first-seat amount plus the extra-seat amount for each further seat on the seat price shape.
+  if (input.totalCents !== chargeTotalCents({ perSeatCents: input.perSeatCents, extraSeatCents, seats: input.surgeonSeats })) {
+    throw new BillingRefusedError(
+      extraSeatCents === null
+        ? "The plan's total is not its per-seat amount times its seats."
+        : "The plan's total is not its first-seat amount plus its extra-seat amount for each further seat.",
+    );
+  }
   if (input.categories.length === 0) throw new BillingRefusedError("A plan needs at least one category.");
   if (new Set(input.categories).size !== input.categories.length) throw new BillingRefusedError("A category is on the plan twice.");
   if (new Set(input.entitledCategories).size !== input.entitledCategories.length) throw new BillingRefusedError("A category is included twice.");
@@ -221,7 +239,7 @@ async function checkPlanCategories(input: AcceptedPlanInput) {
 }
 
 /**
- * A plan may not be accepted with fewer surgeon seats than people hold right
+ * A plan may not be accepted with fewer seats than people hold right
  * now (a clinic Pulse opened by hand can have surgeons seated before it ever
  * pays by card). This is the "when it is scheduled" half of the rule in
  * lib/seats.ts; the count is read under the clinic's lock, which the caller
@@ -380,7 +398,7 @@ export async function acceptPlanForCheckout(
     if (facts.pendingPlanId && !options.forceNew) {
       const waiting = await tx.billingPlan.findUnique({
         where: { id: facts.pendingPlanId },
-        select: { id: true, clinicId: true, createdAt: true, pricingVersionId: true, categories: true, entitledCategories: true, surgeonSeats: true, interval: true, perSeatCents: true, totalCents: true, fullLibrary: true },
+        select: { id: true, clinicId: true, createdAt: true, pricingVersionId: true, categories: true, entitledCategories: true, surgeonSeats: true, interval: true, perSeatCents: true, extraSeatCents: true, totalCents: true, fullLibrary: true },
       });
       if (waiting && waiting.clinicId === clinicId && samePlanShape(waiting, input) && attemptIsReusable(waiting.createdAt, now)) {
         return { planId: waiting.id, createdAt: waiting.createdAt, reused: true };
@@ -522,7 +540,7 @@ export async function withPlanChangeLock<T>(
 export async function getPlanShape(clinicId: string, planId: string) {
   const plan = await prisma.billingPlan.findUnique({
     where: { id: planId },
-    select: { clinicId: true, pricingVersionId: true, categories: true, entitledCategories: true, surgeonSeats: true, interval: true, perSeatCents: true, totalCents: true },
+    select: { clinicId: true, pricingVersionId: true, categories: true, entitledCategories: true, surgeonSeats: true, interval: true, perSeatCents: true, extraSeatCents: true, totalCents: true },
   });
   if (!plan || plan.clinicId !== clinicId) return null;
   return plan;

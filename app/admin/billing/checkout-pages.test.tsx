@@ -8,7 +8,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 import { prisma } from "@/lib/db/client";
 import { getCategoryAvailability } from "@/lib/db/category-config";
 import { createPricingVersion, getActivePricing } from "@/lib/db/pricing";
-import { DEFAULT_PRICING_CONFIG } from "@/lib/pricing";
+import { OLD_SHAPE_PRICING } from "@/lib/pricing.fixtures";
 import { checkoutIsOpen, readBillingRecord } from "@/lib/stripe";
 import BillingPage from "./page";
 import ReturnPage from "./return/page";
@@ -77,7 +77,7 @@ type ClinicSetup = {
   categories?: Category[];
   surgeonSeats?: number;
   /** A billing record, with an accepted plan that is either waiting or in force. */
-  billing?: { status: BillingStatus; plan: "pending" | "current" };
+  billing?: { status: BillingStatus; plan: "pending" | "current"; seatPrice?: boolean };
   /** Make the person the tests sign in as (user_vitest) this clinic's account owner. */
   owner?: boolean;
 };
@@ -110,7 +110,8 @@ async function makeClinic(setup: ClinicSetup = {}) {
         surgeonSeats: 3,
         interval: "MONTH",
         perSeatCents: 8900,
-        totalCents: 26700,
+        // `seatPrice`: the seat price shape, $89 for the first seat and $20 for each of the other two.
+        ...(setup.billing.seatPrice ? { extraSeatCents: 2000, totalCents: 12900 } : { totalCents: 26700 }),
         acceptedById: "user_vitest",
         acceptedByName: "Jane Smith",
       },
@@ -156,7 +157,7 @@ function showsAnAmount(html: string) {
 }
 
 beforeAll(async () => {
-  versionId = (await createPricingVersion(DEFAULT_PRICING_CONFIG, "Vitest checkout page fixtures. Never active.", { userId: "user_vitest", name: "Vitest" })).id;
+  versionId = (await createPricingVersion(OLD_SHAPE_PRICING, "Vitest checkout page fixtures. Never active.", { userId: "user_vitest", name: "Vitest" })).id;
 });
 
 beforeEach(() => {
@@ -170,7 +171,7 @@ beforeEach(() => {
   });
   vi.mocked(getActivePricing).mockResolvedValue({
     source: { kind: "version", pinned: false, version: { id: versionId, version: 7, note: "", createdAt: new Date(), createdBy: "", createdByName: "", active: true } },
-    config: { ...DEFAULT_PRICING_CONFIG, foundingDiscountBp: 2500 },
+    config: { ...OLD_SHAPE_PRICING, foundingDiscountBp: 2500 },
   });
   vi.mocked(getCategoryAvailability).mockResolvedValue({ SPINE: "sellable", COMPLEX_SPINE: "coming-soon", KNEE: "sellable", SHOULDER: "sellable", HIP: "sellable", FOOT_ANKLE: "not-for-sale" });
 });
@@ -281,7 +282,7 @@ describe("/admin/billing: who is offered the plan picker", () => {
     expect(shut).toContain(">Schedule a call with Pulse 3D</a>");
 
     vi.mocked(checkoutIsOpen).mockReturnValue(true);
-    vi.mocked(getActivePricing).mockResolvedValue({ source: { kind: "estimate" }, config: DEFAULT_PRICING_CONFIG });
+    vi.mocked(getActivePricing).mockResolvedValue({ source: { kind: "estimate" }, config: OLD_SHAPE_PRICING });
     const noPrices = await renderBilling();
     expect(noPrices).toContain("not open yet");
     expect(noPrices).toContain(">Schedule a call with Pulse 3D</a>");
@@ -307,7 +308,7 @@ describe("/admin/billing: a clinic that already has a subscription", () => {
 
     expect(html).toContain("Your plan");
     expect(html).toContain("$267.00");
-    expect(html).toContain("$89.00 per surgeon seat per month, times 3 seats");
+    expect(html).toContain("Knee, Hip: $89.00 per seat a month, times 3 seats. In US dollars.");
     expect(html).toContain("Knee, Hip");
     expect(html).toContain("Accepted by Jane Smith");
     expect(html).toContain("Next payment");
@@ -321,6 +322,14 @@ describe("/admin/billing: a clinic that already has a subscription", () => {
     // The change form opens from "Change plan"; until then the page stays short.
     expect(html).toContain('href="/admin/billing?change=1#change"');
     expect(html).not.toContain("Review change");
+  });
+
+  it("a seat price shape plan: the card names the categories with the first seat, then the extra seats, and the total they make", async () => {
+    signInAs(await makeClinic({ status: "ACTIVE", categories: ["KNEE", "HIP"], surgeonSeats: 3, billing: { status: "ACTIVE", plan: "current", seatPrice: true } }), "admin");
+    const html = await renderBilling();
+    expect(html).toContain("Knee, Hip, first seat: $89.00 a month. 2 extra seats at $20.00 each: $40.00 a month. In US dollars.");
+    expect(html).toContain("$129.00");
+    expect(html).not.toContain("per seat a month");
   });
 
   it("past due: the same plan, and that the payment did not go through", async () => {
@@ -506,7 +515,7 @@ describe("/admin/billing: a clinic that is paying, whose billing any office admi
 
     expect(html).toContain("A change that is waiting");
     expect(html).toContain("Starts on November 1, 2026:");
-    expect(html).toContain("Knee; 2 surgeon seats; $118.00 per month");
+    expect(html).toContain("Knee; 2 seats; $118.00 per month");
     expect(html).toContain("Until that day your plan and what you pay stay as they are above. Nothing has been charged for this change.");
     expect(html).toContain("Because it lowers your seats to 2, nobody can be given a seat past that number until then.");
     expect(html).toContain("Cancel this change");
@@ -526,7 +535,7 @@ describe("/admin/billing: a clinic that is paying, whose billing any office admi
     const html = await renderBilling({ change: "1" });
 
     expect(html).toContain("Waiting for its payment:");
-    expect(html).toContain("5 surgeon seats; $445.00 per month");
+    expect(html).toContain("5 seats; $445.00 per month");
     expect(html).toContain("so nothing has changed: your plan is still the one above");
     expect(html.indexOf('id="plan-heading"')).toBeLessThan(html.indexOf('id="waiting-heading"'));
     expect(html).toContain("Pay now on Stripe’s page");
@@ -591,7 +600,7 @@ describe("/admin/billing: a clinic that is paying, whose billing any office admi
 
     vi.mocked(getActivePricing).mockResolvedValue({
       source: { kind: "version", pinned: false, version: { id: "cmversionnewer00000000001", version: 8, note: "", createdAt: new Date(), createdBy: "", createdByName: "", active: true } },
-      config: { ...DEFAULT_PRICING_CONFIG, perSeatByCountCents: [6400, 9400, 11400, 13000, 14400, 14400] },
+      config: { ...OLD_SHAPE_PRICING, perSeatByCountCents: [6400, 9400, 11400, 13000, 14400, 14400] },
     });
     const html = await renderBilling({ change: "1" });
     expect(html).toContain("Move to current pricing");
@@ -693,7 +702,7 @@ describe("/admin/billing: the running total, kept in view and headed Total", () 
     expect(bar).toContain("Total");
     // Two categories at $89 a seat, three seats.
     expect(bar).toContain("$267.00");
-    expect(bar).toContain("$89.00 per surgeon seat per month, times 3 seats.");
+    expect(bar).toContain("Knee, Hip: $89.00 per seat a month, times 3 seats.");
     expect(bar).not.toContain("until you pay on Stripe’s page");
     // The words Evan took off on 2026-11-30, and the box under the total.
     expect(html).not.toContain("Pick what you need, check the total");
@@ -714,7 +723,7 @@ describe("/admin/billing: the running total, kept in view and headed Total", () 
     expect(bar).not.toContain("Estimate");
     expect(bar).toContain("New total");
     expect(bar).toContain("$327.00");
-    expect(bar).toContain("$109.00 per surgeon seat per month, times 3 seats.");
+    expect(bar).toContain("Knee, Shoulder, Hip: $109.00 per seat a month, times 3 seats.");
     expect(bar).not.toContain("until you review the change");
     expect(bar).toContain("Your plan now: $267.00 per month.");
   });
@@ -722,7 +731,7 @@ describe("/admin/billing: the running total, kept in view and headed Total", () 
   it("with nothing picked, or more seats than a card plan covers, it says so instead of an amount", async () => {
     signInAs(await makeClinic({ categories: [], surgeonSeats: 0 }), "admin");
     const bar = runningTotal(await renderBilling());
-    expect(bar).toContain("Pick at least one category and one surgeon seat to see the total.");
+    expect(bar).toContain("Pick at least one category and one seat to see the total.");
     expect(showsAnAmount(bar)).toBe(false);
   });
 });

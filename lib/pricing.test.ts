@@ -3,6 +3,11 @@ import {
   CATEGORY_VALUES,
   DEFAULT_PRICING_CONFIG,
   bandFor,
+  chargeLines,
+  chargeTotalCents,
+  priceBreakdown,
+  priceBreakdownWords,
+  extraSeatWords,
   bpToPercentText,
   centsToDollarsText,
   formatBp,
@@ -40,7 +45,25 @@ import {
  * the ladder never goes down. Each rung is at least the rung before it, so
  * more categories can never cost less per seat; equal rungs are allowed. A
  * $0 rung is still allowed. The validator enforces this (see below).
+ *
+ * A third decision, by Evan and Van at the huddle of 2026-11-23: the seat price
+ * shape. The ladder price for the number of categories now covers the FIRST
+ * seat, and each extra seat adds one flat amount, $20 to start (editable on
+ * /pulse/pricing as extraSeatCents), flat all the way to 20 seats with no
+ * tiers. Example: 2 categories and 10 seats was $890 a month and is
+ * $89 + 9 x $20 = $269. The self-serve limit goes from 10 to 20. A seat is a
+ * seat. Yearly is ten months for both parts. A version saved before that date
+ * has no extraSeatCents and prices exactly as before, to the cent: most
+ * fixtures below use such a version (OLD_SHAPE) on purpose, and the new shape
+ * has its own block at the end.
  */
+
+/**
+ * The ladder as every version saved before 2026-11-23 has it: no extra-seat price, so every seat is charged the
+ * ladder price, and the self-serve limit at 10. Most fixtures below use it, which is also the proof that an old
+ * version prices exactly as it always did. The seat price shape has its own block at the end.
+ */
+const OLD_SHAPE: PricingConfig = { currency: "usd", perSeatByCountCents: [5900, 8900, 10900, 12500, 13900, 13900], fullLibraryFrom: 5, yearlyMonths: 10, foundingDiscountBp: 0, seats: { soloMax: 1, clinicMax: 10 } };
 
 /** All six categories are for sale unless a test says otherwise. */
 const ALL_SELLABLE = [...CATEGORY_VALUES];
@@ -90,7 +113,7 @@ describe("the price fixtures at the defaults (per seat, per month, exact cents)"
 
   for (const count of [1, 2, 3, 4, 5]) {
     it(`${count} ${count === 1 ? "category" : "categories"} is ${formatCents(expected[count])}`, () => {
-      const { quote: q, amounts } = amountsFor(DEFAULT_PRICING_CONFIG, { categories: firstCategories(count) });
+      const { quote: q, amounts } = amountsFor(OLD_SHAPE, { categories: firstCategories(count) });
       expect(q.chargedCount).toBe(count);
       expect(amounts.perSeatCents).toBe(expected[count]);
       expect(amounts.totalCents).toBe(expected[count]);
@@ -100,7 +123,7 @@ describe("the price fixtures at the defaults (per seat, per month, exact cents)"
   }
 
   it("five categories buys the full library: charged as five, entitled to all six", () => {
-    const { quote: q, amounts } = amountsFor(DEFAULT_PRICING_CONFIG, { categories: firstCategories(5) });
+    const { quote: q, amounts } = amountsFor(OLD_SHAPE, { categories: firstCategories(5) });
     expect(q.fullLibrary).toBe(true);
     expect(q.chargedCount).toBe(5);
     expect(q.chargedCategories).toEqual([]);
@@ -110,7 +133,7 @@ describe("the price fixtures at the defaults (per seat, per month, exact cents)"
   });
 
   it("all six categories is the full library too, at the five-category price, never a sixth charge", () => {
-    const { quote: q, amounts } = amountsFor(DEFAULT_PRICING_CONFIG, { categories: CATEGORY_VALUES });
+    const { quote: q, amounts } = amountsFor(OLD_SHAPE, { categories: CATEGORY_VALUES });
     expect(q.fullLibrary).toBe(true);
     expect(q.selectedCategories).toEqual(CATEGORY_VALUES);
     expect(q.chargedCount).toBe(5);
@@ -119,17 +142,17 @@ describe("the price fixtures at the defaults (per seat, per month, exact cents)"
   });
 
   it("multiplies the per-seat amount by the seats, never rounds a total", () => {
-    const three = amountsFor(DEFAULT_PRICING_CONFIG, { seats: 3, categories: firstCategories(2) }).amounts;
+    const three = amountsFor(OLD_SHAPE, { seats: 3, categories: firstCategories(2) }).amounts;
     expect(three.perSeatCents).toBe(8900);
     expect(three.totalCents).toBe(3 * 8900);
     expect(three.savingsCents).toBe(0);
 
-    const ten = amountsFor(DEFAULT_PRICING_CONFIG, { seats: 10, categories: firstCategories(5) }).amounts;
+    const ten = amountsFor(OLD_SHAPE, { seats: 10, categories: firstCategories(5) }).amounts;
     expect(ten.totalCents).toBe(139000);
   });
 
   it("puts the categories taken on one exact receipt line at the ladder price", () => {
-    const { amounts } = amountsFor(DEFAULT_PRICING_CONFIG, { categories: ["HIP", "KNEE"] });
+    const { amounts } = amountsFor(OLD_SHAPE, { categories: ["HIP", "KNEE"] });
     expect(amounts.lines).toEqual([{ label: "2 categories: Knee, Hip", cents: 8900 }]);
     expect(amounts.perSeatListCents).toBe(8900);
     expect(amounts.foundingDiscountBp).toBe(0);
@@ -137,8 +160,8 @@ describe("the price fixtures at the defaults (per seat, per month, exact cents)"
   });
 
   it("charges the same for any two categories: which ones they are does not change the price", () => {
-    const a = amountsFor(DEFAULT_PRICING_CONFIG, { categories: ["SPINE", "KNEE"] }).amounts;
-    const b = amountsFor(DEFAULT_PRICING_CONFIG, { categories: ["HIP", "FOOT_ANKLE"] }).amounts;
+    const a = amountsFor(OLD_SHAPE, { categories: ["SPINE", "KNEE"] }).amounts;
+    const b = amountsFor(OLD_SHAPE, { categories: ["HIP", "FOOT_ANKLE"] }).amounts;
     expect(a.perSeatCents).toBe(b.perSeatCents);
     expect(a.perSeatCents).toBe(8900);
   });
@@ -146,30 +169,30 @@ describe("the price fixtures at the defaults (per seat, per month, exact cents)"
 
 describe("yearly billing", () => {
   it("charges the configured number of months, per seat", () => {
-    const one = amountsFor(DEFAULT_PRICING_CONFIG, { interval: "year" }).amounts;
+    const one = amountsFor(OLD_SHAPE, { interval: "year" }).amounts;
     expect(one.lines).toEqual([{ label: "1 category: Knee", cents: 59000 }]);
     expect(one.perSeatCents).toBe(59000);
 
-    const two = amountsFor(DEFAULT_PRICING_CONFIG, { interval: "year", categories: firstCategories(2) }).amounts;
+    const two = amountsFor(OLD_SHAPE, { interval: "year", categories: firstCategories(2) }).amounts;
     expect(two.perSeatCents).toBe(89000);
 
-    const twoThreeSeats = amountsFor(DEFAULT_PRICING_CONFIG, { interval: "year", seats: 3, categories: firstCategories(2) }).amounts;
+    const twoThreeSeats = amountsFor(OLD_SHAPE, { interval: "year", seats: 3, categories: firstCategories(2) }).amounts;
     expect(twoThreeSeats.totalCents).toBe(3 * 89000);
   });
 
   it("gives a monthly equivalent for display only, and it is not the charged amount", () => {
-    const { amounts } = amountsFor(DEFAULT_PRICING_CONFIG, { interval: "year", categories: firstCategories(2) });
+    const { amounts } = amountsFor(OLD_SHAPE, { interval: "year", categories: firstCategories(2) });
     expect(amounts.monthlyEquivalentCents).toBe(7417); // 89000 / 12 = 7416.67
     expect(amounts.totalCents).toBe(89000);
   });
 });
 
 describe("the founding offer", () => {
-  const withFounding: PricingConfig = { ...DEFAULT_PRICING_CONFIG, foundingDiscountBp: 1000 };
+  const withFounding: PricingConfig = { ...OLD_SHAPE, foundingDiscountBp: 1000 };
 
   it("is zero by default, so asking for it changes nothing", () => {
-    const without = amountsFor(DEFAULT_PRICING_CONFIG, { categories: firstCategories(2) }).amounts;
-    const asked = amountsFor(DEFAULT_PRICING_CONFIG, { categories: firstCategories(2), founding: true }).amounts;
+    const without = amountsFor(OLD_SHAPE, { categories: firstCategories(2) }).amounts;
+    const asked = amountsFor(OLD_SHAPE, { categories: firstCategories(2), founding: true }).amounts;
     expect(asked.foundingDiscountBp).toBe(0);
     expect(asked.perSeatCents).toBe(without.perSeatCents);
   });
@@ -186,7 +209,7 @@ describe("the founding offer", () => {
     expect(yearly.perSeatCents).toBe(80100);
 
     // A rounding case: three categories for a year is 109000 cents; 12.55% off is 95320.5, rounded half up to 95321.
-    const odd: PricingConfig = { ...DEFAULT_PRICING_CONFIG, foundingDiscountBp: 1255 };
+    const odd: PricingConfig = { ...OLD_SHAPE, foundingDiscountBp: 1255 };
     expect(amountsFor(odd, { categories: firstCategories(3), founding: true, interval: "year" }).amounts.perSeatCents).toBe(95321);
   });
 
@@ -199,8 +222,8 @@ describe("the founding offer", () => {
 
 describe("what is selected, charged and entitled", () => {
   it("counts a category ticked twice once, so duplicates cannot alter a price", () => {
-    const once = amountsFor(DEFAULT_PRICING_CONFIG, { categories: ["KNEE", "HIP"] });
-    const twice = amountsFor(DEFAULT_PRICING_CONFIG, { categories: ["HIP", "KNEE", "KNEE", "HIP", "KNEE"] });
+    const once = amountsFor(OLD_SHAPE, { categories: ["KNEE", "HIP"] });
+    const twice = amountsFor(OLD_SHAPE, { categories: ["HIP", "KNEE", "KNEE", "HIP", "KNEE"] });
     expect(twice.quote.selectedCategories).toEqual(["KNEE", "HIP"]);
     expect(twice.quote.chargedCount).toBe(2);
     expect(twice.quote.chargedCategories).toEqual(["KNEE", "HIP"]);
@@ -210,9 +233,9 @@ describe("what is selected, charged and entitled", () => {
 
   it("does not offer the full library while any category is not for sale", () => {
     const fiveForSale = CATEGORY_VALUES.filter((category) => category !== "FOOT_ANKLE");
-    expect(fullLibraryOffered(DEFAULT_PRICING_CONFIG, fiveForSale)).toBe(false);
+    expect(fullLibraryOffered(OLD_SHAPE, fiveForSale)).toBe(false);
 
-    const { quote: q, amounts } = amountsFor(DEFAULT_PRICING_CONFIG, { categories: fiveForSale, sellable: fiveForSale });
+    const { quote: q, amounts } = amountsFor(OLD_SHAPE, { categories: fiveForSale, sellable: fiveForSale });
     expect(q.fullLibrary).toBe(false);
     expect(q.chargedCount).toBe(5);
     expect(q.chargedCategories).toEqual(fiveForSale);
@@ -224,12 +247,12 @@ describe("what is selected, charged and entitled", () => {
 
   it("refuses a category that is not for sale, by name", () => {
     const fiveForSale = CATEGORY_VALUES.filter((category) => category !== "FOOT_ANKLE");
-    const result = quote(DEFAULT_PRICING_CONFIG, input({ categories: ["FOOT_ANKLE"], sellable: fiveForSale }));
+    const result = quote(OLD_SHAPE, input({ categories: ["FOOT_ANKLE"], sellable: fiveForSale }));
     expect(result).toEqual({ ok: false, error: "Not for sale right now: Foot & Ankle." });
   });
 
   it("charges the six-category price when there is no full-library offer", () => {
-    const noBundle: PricingConfig = { ...DEFAULT_PRICING_CONFIG, fullLibraryFrom: null, perSeatByCountCents: [5900, 8900, 10900, 12500, 13900, 15900] };
+    const noBundle: PricingConfig = { ...OLD_SHAPE, fullLibraryFrom: null, perSeatByCountCents: [5900, 8900, 10900, 12500, 13900, 15900] };
     const { quote: q, amounts } = amountsFor(noBundle, { categories: CATEGORY_VALUES });
     expect(q.fullLibrary).toBe(false);
     expect(q.chargedCount).toBe(6);
@@ -238,7 +261,7 @@ describe("what is selected, charged and entitled", () => {
   });
 
   it("uses the edited ladder, not fixed numbers", () => {
-    const dearer: PricingConfig = { ...DEFAULT_PRICING_CONFIG, perSeatByCountCents: [6500, 9500, 11500, 13000, 14500, 14500] };
+    const dearer: PricingConfig = { ...OLD_SHAPE, perSeatByCountCents: [6500, 9500, 11500, 13000, 14500, 14500] };
     expect(amountsFor(dearer, { categories: firstCategories(1) }).amounts.perSeatCents).toBe(6500);
     expect(amountsFor(dearer, { categories: firstCategories(3) }).amounts.perSeatCents).toBe(11500);
     expect(amountsFor(dearer, { categories: CATEGORY_VALUES }).amounts.perSeatCents).toBe(14500);
@@ -247,14 +270,14 @@ describe("what is selected, charged and entitled", () => {
 
 describe("bands", () => {
   it("is Solo up to the Solo limit, Clinic up to the Clinic limit, then Enterprise", () => {
-    expect(bandFor(DEFAULT_PRICING_CONFIG, 1, "clinic")).toBe("solo");
-    expect(bandFor(DEFAULT_PRICING_CONFIG, 2, "clinic")).toBe("clinic");
-    expect(bandFor(DEFAULT_PRICING_CONFIG, 10, "clinic")).toBe("clinic");
-    expect(bandFor(DEFAULT_PRICING_CONFIG, 11, "clinic")).toBe("enterprise");
+    expect(bandFor(OLD_SHAPE, 1, "clinic")).toBe("solo");
+    expect(bandFor(OLD_SHAPE, 2, "clinic")).toBe("clinic");
+    expect(bandFor(OLD_SHAPE, 10, "clinic")).toBe("clinic");
+    expect(bandFor(OLD_SHAPE, 11, "clinic")).toBe("enterprise");
   });
 
   it("gives a hospital with one surgeon Enterprise, with no amount", () => {
-    const result = quote(DEFAULT_PRICING_CONFIG, input({ practiceType: "hospital" }));
+    const result = quote(OLD_SHAPE, input({ practiceType: "hospital" }));
     expect(result.ok).toBe(true);
     if (!result.ok) return;
     expect(result.quote.band).toBe("enterprise");
@@ -266,7 +289,7 @@ describe("bands", () => {
   });
 
   it("gives a clinic past the self-serve seat limit Enterprise, with no amount", () => {
-    const result = quote(DEFAULT_PRICING_CONFIG, input({ seats: 11, categories: firstCategories(3) }));
+    const result = quote(OLD_SHAPE, input({ seats: 11, categories: firstCategories(3) }));
     expect(result.ok).toBe(true);
     if (!result.ok) return;
     expect(result.quote.band).toBe("enterprise");
@@ -274,7 +297,7 @@ describe("bands", () => {
   });
 
   it("uses the edited limits, not fixed ones", () => {
-    const wider: PricingConfig = { ...DEFAULT_PRICING_CONFIG, seats: { soloMax: 2, clinicMax: 25 } };
+    const wider: PricingConfig = { ...OLD_SHAPE, seats: { soloMax: 2, clinicMax: 25 } };
     expect(bandFor(wider, 2, "clinic")).toBe("solo");
     expect(bandFor(wider, 25, "clinic")).toBe("clinic");
     expect(bandFor(wider, 26, "clinic")).toBe("enterprise");
@@ -283,32 +306,32 @@ describe("bands", () => {
 
 describe("input that cannot be quoted", () => {
   it("needs at least one category", () => {
-    expect(quote(DEFAULT_PRICING_CONFIG, input({ categories: [] }))).toEqual({ ok: false, error: "Choose at least one category." });
+    expect(quote(OLD_SHAPE, input({ categories: [] }))).toEqual({ ok: false, error: "Choose at least one category." });
   });
 
   it("refuses a category that is not ours", () => {
-    const result = quote(DEFAULT_PRICING_CONFIG, input({ categories: ["HAND" as never] }));
+    const result = quote(OLD_SHAPE, input({ categories: ["HAND" as never] }));
     expect(result.ok).toBe(false);
     if (!result.ok) expect(result.error).toContain("HAND");
   });
 
   it("needs seats to be a whole number, at least one", () => {
     for (const seats of [0, -1, 1.5, Number.NaN, Number.POSITIVE_INFINITY, 10_001]) {
-      const result = quote(DEFAULT_PRICING_CONFIG, input({ seats }));
+      const result = quote(OLD_SHAPE, input({ seats }));
       expect(result.ok, `seats ${seats}`).toBe(false);
     }
   });
 
   it("refuses an interval or practice type it does not know", () => {
-    expect(quote(DEFAULT_PRICING_CONFIG, input({ interval: "week" as never })).ok).toBe(false);
-    expect(quote(DEFAULT_PRICING_CONFIG, input({ practiceType: "school" as never })).ok).toBe(false);
+    expect(quote(OLD_SHAPE, input({ interval: "week" as never })).ok).toBe(false);
+    expect(quote(OLD_SHAPE, input({ practiceType: "school" as never })).ok).toBe(false);
   });
 });
 
 describe("validatePricingConfig", () => {
   /** A copy of the defaults with one thing wrong, as plain data. */
   function broken(change: (config: Record<string, unknown> & { perSeatByCountCents: unknown[]; seats: Record<string, unknown> }) => void) {
-    const config = JSON.parse(JSON.stringify(DEFAULT_PRICING_CONFIG));
+    const config = JSON.parse(JSON.stringify(OLD_SHAPE));
     change(config);
     return validatePricingConfig(config);
   }
@@ -464,14 +487,14 @@ describe("a library with a category added (Option A)", () => {
   const library = { all, comingSoon: [] as string[] };
 
   it("sells the full library from 5 categories at the 5-category price, and it includes the added one", () => {
-    const { quote: q, amounts } = amountsFor(DEFAULT_PRICING_CONFIG, { seats: 3, categories: firstCategories(5), sellable: all, library });
+    const { quote: q, amounts } = amountsFor(OLD_SHAPE, { seats: 3, categories: firstCategories(5), sellable: all, library });
     expect(q.fullLibrary).toBe(true);
     expect(q.entitledCategories).toEqual(all);
     expect(amounts.totalCents).toBe(3 * 13_900);
   });
 
   it("lets the added category be bought on its own like any other, counted on the ladder", () => {
-    const { quote: q, amounts } = amountsFor(DEFAULT_PRICING_CONFIG, { seats: 3, categories: ["KNEE", "HIP", "ELBOW"], sellable: all, library });
+    const { quote: q, amounts } = amountsFor(OLD_SHAPE, { seats: 3, categories: ["KNEE", "HIP", "ELBOW"], sellable: all, library });
     expect(q.fullLibrary).toBe(false);
     expect(q.entitledCategories).toEqual(["KNEE", "HIP", "ELBOW"]);
     expect(amounts.totalCents).toBe(3 * 10_900);
@@ -479,29 +502,29 @@ describe("a library with a category added (Option A)", () => {
 
   it("keeps the full library on sale while the added category is Coming soon, and includes it", () => {
     const comingSoon = { all, comingSoon: ["ELBOW"] };
-    expect(fullLibraryOffered(DEFAULT_PRICING_CONFIG, CATEGORY_VALUES, comingSoon)).toBe(true);
-    const { quote: q } = amountsFor(DEFAULT_PRICING_CONFIG, { categories: firstCategories(5), sellable: CATEGORY_VALUES, library: comingSoon });
+    expect(fullLibraryOffered(OLD_SHAPE, CATEGORY_VALUES, comingSoon)).toBe(true);
+    const { quote: q } = amountsFor(OLD_SHAPE, { categories: firstCategories(5), sellable: CATEGORY_VALUES, library: comingSoon });
     expect(q.fullLibrary).toBe(true);
     expect(q.entitledCategories).toContain("ELBOW");
     // It cannot be picked on its own while nothing is in it.
-    expect(quote(DEFAULT_PRICING_CONFIG, input({ categories: ["ELBOW"], sellable: CATEGORY_VALUES, library: comingSoon }))).toMatchObject({ ok: false });
+    expect(quote(OLD_SHAPE, input({ categories: ["ELBOW"], sellable: CATEGORY_VALUES, library: comingSoon }))).toMatchObject({ ok: false });
   });
 
   it("does not sell the full library while a category is switched off sale on purpose", () => {
-    expect(fullLibraryOffered(DEFAULT_PRICING_CONFIG, CATEGORY_VALUES, library)).toBe(false);
-    const { quote: q } = amountsFor(DEFAULT_PRICING_CONFIG, { categories: firstCategories(5), sellable: CATEGORY_VALUES, library });
+    expect(fullLibraryOffered(OLD_SHAPE, CATEGORY_VALUES, library)).toBe(false);
+    const { quote: q } = amountsFor(OLD_SHAPE, { categories: firstCategories(5), sellable: CATEGORY_VALUES, library });
     expect(q.fullLibrary).toBe(false);
     expect(q.entitledCategories).toEqual(firstCategories(5));
   });
 
   it("charges a count past the end of the ladder the top price when no full-library count is set", () => {
-    const noFull: PricingConfig = { ...DEFAULT_PRICING_CONFIG, fullLibraryFrom: null };
+    const noFull: PricingConfig = { ...OLD_SHAPE, fullLibraryFrom: null };
     const { amounts } = amountsFor(noFull, { categories: all, sellable: all, library });
     expect(amounts.perSeatCents).toBe(noFull.perSeatByCountCents[noFull.perSeatByCountCents.length - 1]);
   });
 
   it("refuses the added category when the engine is not told about it, as before", () => {
-    expect(quote(DEFAULT_PRICING_CONFIG, input({ categories: ["ELBOW"], sellable: all }))).toMatchObject({ ok: false, error: expect.stringContaining("Not one of our categories") });
+    expect(quote(OLD_SHAPE, input({ categories: ["ELBOW"], sellable: all }))).toMatchObject({ ok: false, error: expect.stringContaining("Not one of our categories") });
   });
 });
 
@@ -514,7 +537,7 @@ describe("fullLibraryBlockers: what keeps the full library off sale (audit findi
   ];
 
   it("names a category that is not for sale, and none that is for sale or Coming soon", () => {
-    const blockers = fullLibraryBlockers(DEFAULT_PRICING_CONFIG, { KNEE: "sellable", HIP: "coming-soon", HAND: "not-for-sale", ELBOW: "sellable" }, list);
+    const blockers = fullLibraryBlockers(OLD_SHAPE, { KNEE: "sellable", HIP: "coming-soon", HAND: "not-for-sale", ELBOW: "sellable" }, list);
     expect(blockers).toEqual(["Hand & Wrist"]);
     expect(fullLibraryOffSaleWords(blockers)).toBe(
       "The full library is off sale because Hand & Wrist is not for sale. New buyers cannot pick the full library until it is switched For sale in the Categories panel on Videos. Plans already bought are not affected.",
@@ -522,10 +545,10 @@ describe("fullLibraryBlockers: what keeps the full library off sale (audit findi
   });
 
   it("names two together, and says nothing when every category is for sale or there is no full library", () => {
-    expect(fullLibraryOffSaleWords(fullLibraryBlockers(DEFAULT_PRICING_CONFIG, { KNEE: "sellable", HIP: "sellable" }, list))).toContain("because Hand & Wrist and Elbow are not for sale");
-    expect(fullLibraryBlockers(DEFAULT_PRICING_CONFIG, { KNEE: "sellable", HIP: "sellable", HAND: "sellable", ELBOW: "coming-soon" }, list)).toEqual([]);
+    expect(fullLibraryOffSaleWords(fullLibraryBlockers(OLD_SHAPE, { KNEE: "sellable", HIP: "sellable" }, list))).toContain("because Hand & Wrist and Elbow are not for sale");
+    expect(fullLibraryBlockers(OLD_SHAPE, { KNEE: "sellable", HIP: "sellable", HAND: "sellable", ELBOW: "coming-soon" }, list)).toEqual([]);
     expect(fullLibraryOffSaleWords([])).toBeNull();
-    expect(fullLibraryBlockers({ ...DEFAULT_PRICING_CONFIG, fullLibraryFrom: null }, { KNEE: "not-for-sale" }, list)).toEqual([]);
+    expect(fullLibraryBlockers({ ...OLD_SHAPE, fullLibraryFrom: null }, { KNEE: "not-for-sale" }, list)).toEqual([]);
   });
 
   it("agrees with fullLibraryOffered: blocked exactly when it is not offered", () => {
@@ -533,7 +556,167 @@ describe("fullLibraryBlockers: what keeps the full library off sale (audit findi
     const all = list.map((entry) => entry.value);
     const sellable = all.filter((category) => availability[category as keyof typeof availability] === "sellable");
     const comingSoon = all.filter((category) => availability[category as keyof typeof availability] === "coming-soon");
-    expect(fullLibraryOffered(DEFAULT_PRICING_CONFIG, sellable, { all, comingSoon })).toBe(false);
-    expect(fullLibraryBlockers(DEFAULT_PRICING_CONFIG, availability, list).length > 0).toBe(true);
+    expect(fullLibraryOffered(OLD_SHAPE, sellable, { all, comingSoon })).toBe(false);
+    expect(fullLibraryBlockers(OLD_SHAPE, availability, list).length > 0).toBe(true);
+  });
+});
+
+describe("the seat price shape (decided 2026-11-23)", () => {
+  /** The ladder as it is today, with the extra-seat price on: the first seat at the ladder price, each extra seat $20. */
+  const NEW: PricingConfig = { ...OLD_SHAPE, extraSeatCents: 2000, seats: { soloMax: 1, clinicMax: 20 } };
+  /** The same ladder saved before that date: no extra-seat field at all, so every seat is the ladder price. */
+  const OLD: PricingConfig = { currency: "usd", perSeatByCountCents: [5900, 8900, 10900, 12500, 13900, 13900], fullLibraryFrom: 5, yearlyMonths: 10, foundingDiscountBp: 0, seats: { soloMax: 1, clinicMax: 10 } };
+
+  it("is the shape of the built-in defaults: $20 an extra seat, self-serve to 20 seats", () => {
+    expect(DEFAULT_PRICING_CONFIG.extraSeatCents).toBe(2000);
+    expect(DEFAULT_PRICING_CONFIG.seats.clinicMax).toBe(20);
+    expect(amountsFor(DEFAULT_PRICING_CONFIG, { seats: 10, categories: firstCategories(2) }).amounts.totalCents).toBe(26900);
+  });
+
+  it("prices the worked example: 2 categories and 10 seats is $89 + 9 x $20 = $269 a month", () => {
+    const { amounts } = amountsFor(NEW, { seats: 10, categories: firstCategories(2) });
+    expect(amounts.perSeatCents).toBe(8900);
+    expect(amounts.extraSeatCents).toBe(2000);
+    expect(amounts.totalCents).toBe(26900);
+  });
+
+  it("charges one seat the ladder price alone", () => {
+    const { amounts } = amountsFor(NEW, { seats: 1, categories: firstCategories(2) });
+    expect(amounts.totalCents).toBe(8900);
+    expect(chargeLines({ ...amounts, extraSeatCents: amounts.extraSeatCents })).toEqual([{ kind: "plan", unitCents: 8900, quantity: 1 }]);
+  });
+
+  it("prices 20 seats self-serve and makes 21 a conversation with Pulse", () => {
+    expect(amountsFor(NEW, { seats: 20, categories: firstCategories(2) }).amounts.totalCents).toBe(8900 + 19 * 2000);
+    const over = quote(NEW, input({ seats: 21, categories: firstCategories(2) }));
+    expect(over.ok && over.quote.band).toBe("enterprise");
+    expect(over.ok && over.quote.amounts).toBeNull();
+  });
+
+  it("charges a year as ten months for both parts", () => {
+    const { amounts } = amountsFor(NEW, { seats: 10, categories: firstCategories(2), interval: "year" });
+    expect(amounts.perSeatCents).toBe(89000);
+    expect(amounts.extraSeatCents).toBe(20000);
+    expect(amounts.totalCents).toBe(269000);
+  });
+
+  it("leaves an old version exactly as it was, to the cent", () => {
+    const { amounts } = amountsFor(OLD, { seats: 10, categories: firstCategories(2) });
+    expect(amounts.extraSeatCents).toBeNull();
+    expect(amounts.totalCents).toBe(89000);
+    expect(amountsFor(OLD, { seats: 7, categories: firstCategories(5), interval: "year" }).amounts.totalCents).toBe(13900 * 10 * 7);
+    // An old stored config reads back without the new field, so nothing about it changes.
+    const checked = validatePricingConfig(OLD);
+    expect(checked.ok && checked.config).toEqual(OLD);
+    expect(checked.ok && "extraSeatCents" in checked.config).toBe(false);
+  });
+
+  it("refuses a bad extra-seat price at the edge", () => {
+    for (const bad of [Number.NaN, Number.POSITIVE_INFINITY, -1, 12.5, "20"]) {
+      const checked = validatePricingConfig({ ...NEW, extraSeatCents: bad });
+      expect(checked.ok).toBe(false);
+      if (!checked.ok) expect(checked.errors.map((e) => e.field)).toContain("extraSeatCents");
+    }
+    expect(validatePricingConfig({ ...NEW, extraSeatCents: null }).ok).toBe(true);
+  });
+
+  it("is charged as the lines Stripe is given, which add up to the engine's total to the cent", () => {
+    for (const seats of [1, 2, 3, 10, 20]) {
+      for (const interval of ["month", "year"] as const) {
+        const { amounts } = amountsFor(NEW, { seats, categories: firstCategories(2), interval });
+        const charge = { perSeatCents: amounts.perSeatCents, extraSeatCents: amounts.extraSeatCents, seats };
+        expect(chargeTotalCents(charge)).toBe(amounts.totalCents);
+        const old = amountsFor({ ...OLD, seats: { soloMax: 1, clinicMax: 20 } }, { seats, categories: firstCategories(2), interval }).amounts;
+        expect(chargeTotalCents({ perSeatCents: old.perSeatCents, extraSeatCents: old.extraSeatCents, seats })).toBe(old.totalCents);
+      }
+    }
+    expect(chargeLines({ perSeatCents: 8900, extraSeatCents: 2000, seats: 10 })).toEqual([
+      { kind: "plan", unitCents: 8900, quantity: 1 },
+      { kind: "extra", unitCents: 2000, quantity: 9 },
+    ]);
+    expect(chargeLines({ perSeatCents: 8900, extraSeatCents: null, seats: 10 })).toEqual([{ kind: "plan", unitCents: 8900, quantity: 10 }]);
+    // An extra-seat price of 0 still lists the seats, at $0.00.
+    expect(chargeLines({ perSeatCents: 8900, extraSeatCents: 0, seats: 3 })).toEqual([
+      { kind: "plan", unitCents: 8900, quantity: 1 },
+      { kind: "extra", unitCents: 0, quantity: 2 },
+    ]);
+  });
+
+  it("the founding offer on the seat price shape takes the same share off both parts, each rounded once", () => {
+    const founding: PricingConfig = { ...NEW, foundingDiscountBp: 1250 };
+    const q = quote(founding, input({ seats: 3, categories: firstCategories(1), founding: true }));
+    if (!q.ok || !q.quote.amounts) throw new Error("no quote");
+    const amounts = q.quote.amounts;
+    // 12.5% off $59 is $51.625, rounded half up once to $51.63; 12.5% off $20 is $17.50.
+    expect(amounts.perSeatCents).toBe(5163);
+    expect(amounts.extraSeatCents).toBe(1750);
+    expect(amounts.totalCents).toBe(5163 + 2 * 1750);
+    expect(chargeTotalCents({ perSeatCents: amounts.perSeatCents, extraSeatCents: amounts.extraSeatCents, seats: 3 })).toBe(amounts.totalCents);
+    expect(amounts.savingsCents).toBe(5900 - 5163 + 2 * (2000 - 1750));
+  });
+
+  describe("extraSeatWords", () => {
+    it("says what each seat after the first costs, from the version, monthly and yearly", () => {
+      expect(extraSeatWords({ extraSeatCents: 2000, yearlyMonths: 10, foundingDiscountBp: 0 }, "MONTH")).toBe("Each seat after the first is $20.00 a month.");
+      expect(extraSeatWords({ extraSeatCents: 2000, yearlyMonths: 10, foundingDiscountBp: 0 }, "year")).toBe("Each seat after the first is $200.00 a year.");
+      expect(extraSeatWords({ extraSeatCents: 3500, yearlyMonths: 12, foundingDiscountBp: 0 }, "YEAR")).toBe("Each seat after the first is $420.00 a year.");
+    });
+    it("with the founding offer, names the same discounted amount the quote charges", () => {
+      const config = { ...DEFAULT_PRICING_CONFIG, extraSeatCents: 2000, foundingDiscountBp: 1250 };
+      for (const interval of ["month", "year"] as const) {
+        const result = quote(config, { seats: 3, categories: ["KNEE"], interval, founding: true, practiceType: "clinic", sellable: ["KNEE"] });
+        if (!result.ok || !result.quote.amounts) throw new Error("should quote");
+        const charged = result.quote.amounts.extraSeatCents as number;
+        expect(extraSeatWords(config, interval, true)).toBe(`Each seat after the first is ${formatCents(charged)} ${interval === "year" ? "a year" : "a month"}.`);
+      }
+      expect(extraSeatWords(config, "month", true)).toBe("Each seat after the first is $17.50 a month.");
+      expect(extraSeatWords(config, "month")).toBe("Each seat after the first is $20.00 a month.");
+    });
+    it("says nothing on a version with no extra-seat price, either interval", () => {
+      expect(extraSeatWords({ extraSeatCents: null, yearlyMonths: 10, foundingDiscountBp: 0 }, "MONTH")).toBe("");
+      expect(extraSeatWords({ yearlyMonths: 10, foundingDiscountBp: 0 }, "YEAR")).toBe("");
+    });
+  });
+
+  describe("priceBreakdown", () => {
+    const knee = { fullLibrary: false, names: ["Knee"] };
+    it("one seat, one category, monthly: the first seat line only", () => {
+      expect(priceBreakdown({ perSeatCents: 5900, extraSeatCents: 2000, seats: 1 }, "month", knee)).toEqual(["Knee, first seat: $59.00 a month"]);
+    });
+    it("several seats: the extra seats line with the count, the price each and the line total", () => {
+      expect(priceBreakdown({ perSeatCents: 5900, extraSeatCents: 2000, seats: 3 }, "MONTH", knee)).toEqual([
+        "Knee, first seat: $59.00 a month",
+        "2 extra seats at $20.00 each: $40.00 a month",
+      ]);
+      expect(priceBreakdown({ perSeatCents: 5900, extraSeatCents: 2000, seats: 2 }, "month", knee)[1]).toBe("1 extra seat at $20.00 each: $20.00 a month");
+    });
+    it("several categories are named with the one ladder price", () => {
+      expect(priceBreakdown({ perSeatCents: 8900, extraSeatCents: 2000, seats: 1 }, "month", { fullLibrary: false, names: ["Knee", "Hip"] })).toEqual([
+        "Knee, Hip, first seat: $89.00 a month",
+      ]);
+    });
+    it("the full library is called that", () => {
+      expect(priceBreakdown({ perSeatCents: 12900, extraSeatCents: 2000, seats: 2 }, "month", { fullLibrary: true, names: ["Knee", "Hip"] })[0]).toBe(
+        "Full library (every category), first seat: $129.00 a month",
+      );
+    });
+    it("yearly shows the yearly amounts", () => {
+      expect(priceBreakdown({ perSeatCents: 59000, extraSeatCents: 20000, seats: 3 }, "YEAR", knee)).toEqual([
+        "Knee, first seat: $590.00 a year",
+        "2 extra seats at $200.00 each: $400.00 a year",
+      ]);
+    });
+    it("follows whatever extra-seat price the version sets", () => {
+      expect(priceBreakdown({ perSeatCents: 5900, extraSeatCents: 3500, seats: 4 }, "month", knee)[1]).toBe("3 extra seats at $35.00 each: $105.00 a month");
+    });
+    it("a version without an extra-seat price keeps price per seat times seats", () => {
+      expect(priceBreakdown({ perSeatCents: 5900, extraSeatCents: null, seats: 3 }, "MONTH", knee)).toEqual(["Knee: $59.00 per seat a month, times 3 seats"]);
+      expect(priceBreakdown({ perSeatCents: 5900, seats: 1 }, "year", knee)).toEqual(["Knee: $59.00 per seat a year, times 1 seat"]);
+    });
+    it("runs the lines together as one sentence", () => {
+      expect(priceBreakdownWords({ perSeatCents: 5900, extraSeatCents: 2000, seats: 3 }, "month", knee)).toBe(
+        "Knee, first seat: $59.00 a month. 2 extra seats at $20.00 each: $40.00 a month",
+      );
+    });
   });
 });

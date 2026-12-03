@@ -15,7 +15,7 @@ import { seatCountWords, seatsFullMessage, type SeatSummary } from "@/lib/seats"
 import { AdminFrame } from "../AdminFrame";
 import { DetailHeader, Rule, WithPreview, daysAgo, longDate } from "../DetailParts";
 import { SplitView, type SplitItem } from "../SplitView";
-import { AdminSwitch, InviteForm, OwnerHandoff, PatientNameEditor, RemoveButton, ResendButton, RevokeButton, SeatButton, TakeSeatAwayButton } from "./PeopleControls";
+import { AdminSwitch, InviteForm, OwnerHandoff, PatientNameEditor, RemoveButton, ResendButton, RevokeButton, SeatButton } from "./PeopleControls";
 
 /**
  * The People section of the clinic admin area, at /admin/people (the
@@ -316,7 +316,7 @@ function PersonDetail({
         ? "You hold no seat, so you cannot open the library. You can still use these admin pages."
         : "Waiting for a seat. They cannot open the library until they hold one.";
   // Give a seat for anyone without one when a seat is free; on your own row it reads Take a seat. No "give up my seat":
-  // everyone needs one (2026-12-02). An admin frees someone else's seat with Take seat away (they stay in the clinic) or Remove.
+  // everyone needs one (2026-12-02), and a seat is freed by removing someone.
   const showSeatButton = person.seat === "waiting" && summary.free > 0;
   const seatMode = me ? "take" : "give";
   return (
@@ -354,11 +354,6 @@ function PersonDetail({
         {!person.isOwner && !me && (
           <>
             <Rule />
-            {person.seat === "held" && (
-              <div className="mb-3">
-                <TakeSeatAwayButton userId={person.userId} name={person.name} />
-              </div>
-            )}
             <RemoveButton userId={person.userId} name={person.name} holdsSeat={person.seat === "held"} label="Remove from clinic" />
           </>
         )}

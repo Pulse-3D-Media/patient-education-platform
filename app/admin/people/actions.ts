@@ -8,7 +8,6 @@ import { isClinicAdmin } from "@/lib/roles";
 import { pickTrustedOrigin } from "@/lib/trusted-origin";
 import {
   giveSeat,
-  takeSeatAway,
   handOffOwner,
   inviteSomeone,
   removePerson,
@@ -110,14 +109,6 @@ export async function setAdminAction(userId: unknown, on: unknown): Promise<Acti
 export async function removePersonAction(userId: unknown): Promise<ActionResult> {
   // The one People action that works while the clinic is closed (see the top of this file).
   return run(({ clinicId, actor }) => removePerson({ clinicId, targetUserId: userId, actor }), { evenIfClosed: true });
-}
-
-/** An admin takes someone's seat away; they stay in the clinic (takeSeatAway() in lib/seat-changes.ts). */
-export async function takeSeatAwayAction(userId: unknown): Promise<ActionResult> {
-  const result = await run(({ clinicId, actor }) => takeSeatAway({ clinicId, targetUserId: userId, actor }));
-  // The library pages check the seat on every request; this only makes sure no cached page is shown.
-  if (!result.error) revalidatePath("/library", "layout");
-  return result;
 }
 
 export async function giveSeatAction(userId: unknown): Promise<ActionResult> {

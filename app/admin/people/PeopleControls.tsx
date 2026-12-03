@@ -9,7 +9,6 @@ import {
   handOffOwnerAction,
   inviteAction,
   removePersonAction,
-  takeSeatAwayAction,
   resendInvitationAction,
   revokeInvitationAction,
   setAdminAction,
@@ -155,25 +154,6 @@ export function SeatButton({ userId, mode }: { userId: string; mode: "give" | "t
       </button>
       <Note pending={pending} result={result} />
     </div>
-  );
-}
-
-/** "Take seat away", with a popup first. The person stays in the clinic. Not offered for the owner or yourself (both refused on the server too). */
-export function TakeSeatAwayButton({ userId, name }: { userId: string; name: string }) {
-  return (
-    <ConfirmButton
-      label="Take seat away"
-      title={`Take ${name}'s seat away?`}
-      body={
-        <p>
-          {name} stays in your clinic but can no longer open the library or send videos, from their next click. The seat becomes free for someone else. Links they
-          already sent to patients keep working.
-        </p>
-      }
-      yes="Yes, take it away"
-      danger
-      action={() => takeSeatAwayAction(userId)}
-    />
   );
 }
 

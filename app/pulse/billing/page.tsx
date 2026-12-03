@@ -107,6 +107,11 @@ export default async function PulseBillingPage({ searchParams }: PageProps<"/pul
                           {look.label}
                         </span>
                         {event.outcome && <p className="mt-1 max-w-md text-sm text-[#bfbfbf]">{event.outcome}</p>}
+                        {event.lookedAt && (
+                          <p className="mt-1 text-sm text-[#5fb8d4]">
+                            Dealt with{event.lookedByName ? ` by ${event.lookedByName}` : ""}, {formatDateTime(event.lookedAt)}
+                          </p>
+                        )}
                         {event.lastErrorCode && <p className="mt-1 text-sm text-[#bfbfbf]">Kind of error: {event.lastErrorCode}</p>}
                       </td>
                       <td className="px-4 py-3 text-[#bfbfbf]">{event.attempts}</td>

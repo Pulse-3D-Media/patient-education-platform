@@ -5,7 +5,7 @@ import { usePathname } from "next/navigation";
 import type { ReactNode } from "react";
 import { LOGO_HEIGHT, LOGO_URL, LOGO_WIDTH } from "@/lib/brand";
 import { ConsoleShell } from "./ConsoleShell";
-import { AlertIcon, CardIcon, ChartIcon, DotsIcon, HomeIcon, VideoIcon } from "./icons";
+import { AlertIcon, BellIcon, CardIcon, ChartIcon, DotsIcon, HomeIcon, VideoIcon } from "./icons";
 
 /**
  * The frame around every page of the Pulse 3D master dashboard (/pulse).
@@ -27,6 +27,7 @@ import { AlertIcon, CardIcon, ChartIcon, DotsIcon, HomeIcon, VideoIcon } from ".
  */
 
 const SECTIONS: { href: string; label: string; icon: ReactNode; matches: (path: string) => boolean }[] = [
+  { href: "/pulse/attention", label: "Needs attention", icon: <BellIcon className="h-5 w-5" />, matches: (p) => p.startsWith("/pulse/attention") },
   { href: "/pulse", label: "Clinics", icon: <HomeIcon className="h-5 w-5" />, matches: (p) => p === "/pulse" || p.startsWith("/pulse/clinics") },
   { href: "/pulse/videos", label: "Videos", icon: <VideoIcon className="h-5 w-5" />, matches: (p) => p.startsWith("/pulse/videos") },
   { href: "/pulse/pricing", label: "Pricing", icon: <CardIcon className="h-5 w-5" />, matches: (p) => p.startsWith("/pulse/pricing") },
@@ -40,7 +41,7 @@ const SECTIONS: { href: string; label: string; icon: ReactNode; matches: (path: 
  * demoSiteUrl() in lib/demo-site.ts, or null, and then there is no link. It
  * opens in a new tab, so a sales call keeps this dashboard open beside it.
  */
-export function PulseShell({ children, demoSiteUrl }: { children: ReactNode; demoSiteUrl: string | null }) {
+export function PulseShell({ children, demoSiteUrl, attentionCount = 0 }: { children: ReactNode; demoSiteUrl: string | null; attentionCount?: number }) {
   const pathname = usePathname();
 
   return (
@@ -71,7 +72,7 @@ export function PulseShell({ children, demoSiteUrl }: { children: ReactNode; dem
           </a>
         )
       }
-      sections={SECTIONS.map((section) => ({ href: section.href, label: section.label, icon: section.icon, active: section.matches(pathname) }))}
+      sections={SECTIONS.map((section) => ({ href: section.href, label: section.label, icon: section.icon, active: section.matches(pathname), badge: section.href === "/pulse/attention" ? attentionCount : undefined }))}
       // Not in the phone's top bar, as in the design: there it holds the mark, "Staff", the demo site and the avatar, and no more fits.
       library={{ href: "/library", label: "Library", inPhoneBar: false }}
     >

@@ -82,7 +82,7 @@ describe("asking, from the library", () => {
     expect((await askOfficeAction(video)).ok).toBe(false);
     fakeClerk.signIn(a.noSeat, a.org);
     const refused = await askOfficeAction(video);
-    expect(refused).toEqual({ ok: false, error: expect.stringContaining("surgeon seat") });
+    expect(refused).toEqual({ ok: false, error: expect.stringContaining("needs a seat") });
     expect(await openFor(a.clinic)).toHaveLength(0);
   });
 

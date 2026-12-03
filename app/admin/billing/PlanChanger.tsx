@@ -8,7 +8,7 @@ import { PRIMARY_BUTTON, SECONDARY_BUTTON } from "@/components/ui/styles";
 import { PULSE_CONTACT_URL } from "@/lib/brand";
 import { engineInterval } from "@/lib/checkout-rules";
 import { classifyPlanChange, planLibraryGap, RENEWAL_REASON_WORDS } from "@/lib/plan-change";
-import { formatCents, quote, type Quote } from "@/lib/pricing";
+import { formatCents, quote, seatPriceWords, type Quote } from "@/lib/pricing";
 import { stripeInvoicePage } from "@/lib/stripe-pages";
 import { confirmPlanChangeAction, reviewPlanChangeAction, type ChangeReview } from "./actions";
 import type { ChangeOffer } from "./checkout-view";
@@ -228,8 +228,9 @@ export function PlanChanger({ offer, suggested = null }: { offer: Changer; sugge
         <section aria-label="Review this change" className="rounded-xl border border-brand bg-brand/10 p-5">
           <h3 className="text-base font-semibold text-ink">Check this, then confirm</h3>
           <p className="mt-2 text-[15px] text-ink-soft">
-            {review.summary.fullLibrary ? "The full library (every category)" : labels(review.summary.included).join(", ")}, {review.summary.seats}{" "}
-            {review.summary.seats === 1 ? "surgeon seat" : "surgeon seats"}: {formatCents(review.summary.totalCents)} per {review.summary.interval === "YEAR" ? "year" : "month"}.
+            {/* The price in the words every screen uses (seatPriceWords), then the total it makes. */}
+            {review.summary.fullLibrary ? "The full library (every category)" : labels(review.summary.included).join(", ")}: {seatPriceWords(review.summary, review.summary.interval)}.{" "}
+            That is {formatCents(review.summary.totalCents)} per {review.summary.interval === "YEAR" ? "year" : "month"}.
           </p>
           {review.now ? (
             <>

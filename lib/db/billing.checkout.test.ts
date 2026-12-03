@@ -195,6 +195,18 @@ describe("acceptPlanForCheckout", () => {
     expect(await countPlans(clinicId)).toBe(0);
   });
 
+  it("on the seat price shape, refuses a total that is not the first seat plus the extra seats, and accepts the one that is", async () => {
+    const clinicId = await makeClinic("seat price sums");
+    // $89 + 2 x $20 = $129. Three times $89 ($267), or one $89 with nothing for the extras, is not it.
+    await expect(acceptPlanForCheckout(clinicId, planInput({ extraSeatCents: 2000, totalCents: 26700 }))).rejects.toThrow("first-seat amount plus its extra-seat amount");
+    await expect(acceptPlanForCheckout(clinicId, planInput({ extraSeatCents: 2000, totalCents: 8900 }))).rejects.toBeInstanceOf(BillingRefusedError);
+    await expect(acceptPlanForCheckout(clinicId, planInput({ extraSeatCents: 20.5, totalCents: 12900 }))).rejects.toThrow("not whole cents");
+    expect(await countPlans(clinicId)).toBe(0);
+    const accepted = await acceptPlanForCheckout(clinicId, planInput({ extraSeatCents: 2000, totalCents: 12900 }));
+    expect(accepted.planId).toBeTruthy();
+    expect(await countPlans(clinicId)).toBe(1);
+  });
+
   it("refuses a plan naming a category that is not one of ours (categories are text since K2)", async () => {
     const clinicId = await makeClinic("made-up category");
     await expect(acceptPlanForCheckout(clinicId, planInput({ categories: ["ELBOW"], entitledCategories: ["ELBOW"] }))).rejects.toThrow("not one of ours");

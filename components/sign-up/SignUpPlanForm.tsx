@@ -83,11 +83,13 @@ export function SignUpPlanForm({
   const stepButton = "grid h-12 w-12 place-items-center text-xl text-ink hover:bg-wash disabled:opacity-40";
 
   return (
-    <div className="mx-auto grid max-w-[884px] gap-8 lg:grid-cols-[minmax(0,1fr)_280px] lg:gap-12">
-      <div>
-        <h1 className="text-[2.25rem] font-semibold leading-tight tracking-[-0.02em] text-ink sm:text-[2.5rem]">Choose your plan</h1>
+    // The heading has a row of its own, as on the payment step, so on a wide screen the "Your plan" card starts level
+    // with the Categories boxes' label, not with the heading. Stacked on a phone, the order is unchanged.
+    <div className="mx-auto grid max-w-[884px] gap-y-7 lg:grid-cols-[minmax(0,1fr)_280px] lg:gap-x-12">
+      <h1 className="text-[2.25rem] font-semibold leading-tight tracking-[-0.02em] text-ink sm:text-[2.5rem]">Choose your plan</h1>
 
-        <fieldset className="mt-7">
+      <div className="lg:col-start-1">
+        <fieldset>
           <legend className="text-sm font-semibold text-ink">Categories</legend>
           <div className="mt-2.5 grid gap-3 sm:grid-cols-2">
             {options.map((option) => {
@@ -173,11 +175,11 @@ export function SignUpPlanForm({
         )}
       </div>
 
-      <div className="flex flex-col gap-8">
+      <div className="mt-1 flex flex-col gap-8 lg:col-start-2 lg:mt-0">
         <PlanSummary names={categoryNames(options, plan.categories)} seats={seats} interval={every} totalCents={totalCents} freeMonths={freeMonths} />
       </div>
 
-      <div className="flex flex-col-reverse gap-3 sm:flex-row sm:justify-end lg:col-span-2">
+      <div className="mt-1 flex flex-col-reverse gap-3 sm:flex-row sm:justify-end lg:col-span-2 lg:mt-5">
         <button
           type="button"
           onClick={onContinue}

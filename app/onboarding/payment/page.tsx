@@ -60,7 +60,9 @@ export default async function SignUpPaymentPage({ searchParams }: { searchParams
 
   return (
     <SignUpFrame step="payment" backToPlan={planHref(plan, "plan")}>
-      <div className="mx-auto grid max-w-[884px] gap-8 lg:grid-cols-[minmax(0,1fr)_280px] lg:gap-12">
+      {/* The heading (and the stopped notice) sit in a row of their own, so on a wide screen the "Your plan" card starts
+          level with the card form's box, not with the heading. Stacked on a phone, the order is unchanged. */}
+      <div className="mx-auto grid max-w-[884px] gap-y-6 lg:grid-cols-[minmax(0,1fr)_280px] lg:gap-x-12">
         <div>
           <h1 className="text-[2.25rem] font-semibold leading-tight tracking-[-0.02em] text-ink sm:text-[2.5rem]">Payment method</h1>
 
@@ -74,13 +76,13 @@ export default async function SignUpPaymentPage({ searchParams }: { searchParams
               </p>
             </div>
           )}
+        </div>
 
+        <div className="lg:col-start-1">
           {cardHere ? (
-            <div className="mt-6">
-              <CardForm plan={plan} versionId={offer.versionId} totalCents={amounts.totalCents} publishableKey={publishableKey} />
-            </div>
+            <CardForm plan={plan} versionId={offer.versionId} totalCents={amounts.totalCents} publishableKey={publishableKey} />
           ) : (
-            <div className="mt-6 rounded-xl border border-line-strong bg-surface px-5 py-5">
+            <div className="rounded-xl border border-line-strong bg-surface px-5 py-5">
               <p className="text-[15px] font-semibold text-ink">You enter your card on Stripe&rsquo;s secure page.</p>
               <p className="mt-1 text-sm text-ink-soft">
                 Your card details go to Stripe, never to Pulse 3D. Stripe charges {formatCents(amounts.totalCents)} every {per}, starting today, and the library opens once Stripe
@@ -98,13 +100,13 @@ export default async function SignUpPaymentPage({ searchParams }: { searchParams
           </p>
         </div>
 
-        <div>
+        <div className="mt-2 lg:col-start-2 lg:mt-0">
           <PlanSummary names={categoryNames(offer.options, priced.selectedCategories)} seats={plan.seats} interval={plan.interval} totalCents={amounts.totalCents} freeMonths={freeMonths} />
         </div>
 
         {cardHere ? (
           // Stripe's frame has its own Pay button, so only Back is ours.
-          <div className="flex justify-end lg:col-span-2">
+          <div className="mt-2 flex justify-end lg:col-span-2 lg:mt-6">
             <a
               href={planHref(plan, "plan")}
               className="inline-flex min-h-[48px] items-center justify-center rounded-xl border border-line-strong bg-surface px-5 text-base font-semibold text-ink hover:bg-wash"
@@ -113,7 +115,9 @@ export default async function SignUpPaymentPage({ searchParams }: { searchParams
             </a>
           </div>
         ) : (
-          <PayForm plan={plan} versionId={offer.versionId} totalCents={amounts.totalCents} retry={stopped} />
+          <div className="mt-2 lg:col-span-2 lg:mt-6">
+            <PayForm plan={plan} versionId={offer.versionId} totalCents={amounts.totalCents} retry={stopped} />
+          </div>
         )}
       </div>
     </SignUpFrame>

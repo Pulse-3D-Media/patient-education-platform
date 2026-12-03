@@ -57,7 +57,7 @@ Every setup save redraws the library's frame (`revalidatePath("/library", "layou
 It is drawn from the clinic row the shell already reads (`Clinic.setupStep`, `setupDone`), so it costs no extra request and adds nothing to playing a video.
 **The side rail** (Evan, 2026-11-20; `components/ui/SideRail.tsx`, the rules in `lib/rail.ts`) is the same on the library and the admin pages.
 At rest it is a narrow rail of icons at every width from a tablet up: the three lines at its top, then Home, Library and Admin (Admin for office admins only), the setup clock, "Take the tour", and the signed-in person's picture at the foot.
-Open, it is the full menu, laid over the page: the three lines and the clinic's logo, Home, Library with the plan's categories under it (the "Orthopedic Surgery" line under Library came off on 2026-11-30, Evan), Admin with Overview, Shared links, People, Clinic branding and Billing, the setup card, "Take the tour", the picture with the person's name, and "Powered by Pulse 3D"; the page you are on is marked.
+Open, it is the full menu, laid over the page: the three lines and the clinic's logo, Home, Library with the plan's categories under it (the "Orthopedic Surgery" line under Library came off on 2026-11-30, Evan), Admin as one link to the admin overview (the admin pages are a row of pills at the top of every admin page since 2026-12-03, Evan), the setup card, "Take the tour", the picture with the person's name, and "Powered by Pulse 3D"; the page you are on is marked.
 Home is the library home on both surfaces, and the clinic's logo in the top bar leads there too.
 **With a mouse** it opens when the pointer rests on it for 150ms and closes 300ms after the pointer leaves, so a pointer passing across does not make it flap; a click on the three lines opens it until a click outside (and, when the pointer resting on the way there has already opened it, keeps it open rather than closing it), and closes it when it was opened by a click.
 After it is closed on purpose (the three lines, Escape, a link) while the mouse is on it, it stays shut until the pointer leaves; closed by a tap or by Escape with the mouse elsewhere, the next hover opens it as usual.
@@ -68,7 +68,7 @@ Mouse or touch is told apart by what the pointer reports each time (a touch on a
 **It never opens on hover while a video on the page is playing**, so it never covers the player's controls; the three lines still open it.
 Choosing a link closes it, and a new page starts with it closed.
 It replaced the menu that folded between a full sidebar and a rail and was remembered in the browser (2026-11-19): with hover there is nothing to remember, so the rail always starts closed and nothing is stored.
-A phone has no rail: the three lines in its top bar slide the full menu out from the left, and the admin pages also keep their row of pills under the top bar.
+A phone has no rail: the three lines in its top bar slide the full menu out from the left.
 Its width transition is switched off for anyone whose device asks for reduced motion.
 
 ## Ways to send a new link (Evan, 2026-11-20)
@@ -110,10 +110,12 @@ The numbers are in `lib/office-request-rules.ts`.
 **The tour** (the approved design, screens 07-tour-1 to 3; `lib/tour.ts` for the rules, `components/tour/` for the code) is two stops for everyone and a third for office admins.
 Stop 1, "Navigate by specialty", on the library home: the side rail opened for the stop, with its Library block (the heading and the categories) and the search box highlighted together, title only (on a phone, which has no rail, the three lines that hold the categories and the search magnifier).
 Stop 2, "Send it or save it", on an open video's watch page: the row with Favorite, Send to patient and Show QR on screen.
-Stop 3, "Your admin pages", on the admin overview: the side rail opened for the stop, with Admin and its pages highlighted (on a phone, the row of admin pills), for office admins only.
-The tour asks the shell to open the rail (`RAIL_OPEN_EVENT` in `lib/rail.ts`) and waits for it; a press anywhere outside the rail, Escape, or the next stop's page closes it again.
+Stop 3, "Your admin pages", on the admin overview: the Admin icon on the closed side rail highlighted (on a phone, the row of admin pills), for office admins only.
+It used to open the rail and highlight the Admin block, and it showed two ways: if the rail closed while the stop was up (its own three lines pressed, for one), the ring and the caption moved to the shrunken block, which is what Evan saw on 2026-12-03.
+Now it never opens the rail, and at any stop, if the rail opens or closes while the stop is showing, the tour ends, so each stop has one look.
+For stop 1 the tour asks the shell to open the rail (`RAIL_OPEN_EVENT` in `lib/rail.ts`) and waits for it; a press anywhere outside the rail and the caption, Escape, or the next stop's page closes it again (a press on the caption's Next or Back leaves it open until the next page).
 While the tour is on screen the rail never opens on hover or keyboard focus (`tourIsRunning()` in `lib/tour.ts`, Evan, 2026-11-30); only the tour opens it.
-At a stop that points into the rail, a press on the page outside the caption and the rail ends the tour, because it closes the rail the stop points at; the caption used to stay and jump to the closed rail, which read as "3 of 3" showing a second time on the admin overview (Evan, 2026-11-30), and choosing an item on an admin list never carries the tour's address along.
+At stop 1, a press on the page outside the caption and the rail ends the tour, because it closes the rail the stop points at (Evan, 2026-11-30), and choosing an item on an admin list never carries the tour's address along.
 The video at stop 2 is the first card on the library home, so one the clinic's plan allows (the home page names it in a hidden attribute, from lists it already read through the access rule); a clinic with no video it can open skips that stop, and the count says "1 of 2".
 The tour only points at what the page already drew for this person; hiding or showing something in it decides nothing about who may do what.
 **How it starts:** from the welcome dialog's "Take a quick tour" (after the first payment, and again after the last setup step, unless nothing is left undone and this browser has already started the tour, when the dialog is not shown at all and the library is; Evan, 2026-11-30, `nothingLeftToChoose()` in `app/library/WelcomeDialog.tsx`), from "Take the tour" in the account menu (Clerk's user button, on every library and admin page) at any time, and from the "Take the tour" notice.

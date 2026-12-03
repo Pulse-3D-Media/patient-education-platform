@@ -2,7 +2,6 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState, type MouseEvent, type PointerEvent, type ReactNode, type RefObject, type FocusEvent } from "react";
-import { ADMIN_SECTIONS, activeAdminSection, type AdminSection } from "@/lib/admin-nav";
 import { type Category } from "@/lib/categories";
 import { LOGO_HEIGHT, LOGO_URL, LOGO_WIDTH } from "@/lib/brand";
 import { tourIsRunning } from "@/lib/tour";
@@ -22,7 +21,7 @@ import {
 import type { SetupReminder } from "@/lib/setup";
 import { TourNotice } from "@/components/tour/TourNotice";
 import { AccountButton } from "./AccountButton";
-import { AdminIcon, BooksIcon, CardIcon, ClockIcon, HomeIcon, LinkIcon, MenuIcon, PaletteIcon, PeopleIcon } from "./icons";
+import { AdminIcon, BooksIcon, ClockIcon, HomeIcon, MenuIcon } from "./icons";
 
 /**
  * THE SIDE RAIL (Evan, 2026-11-20): one rail, the same on the library and on
@@ -37,8 +36,9 @@ import { AdminIcon, BooksIcon, CardIcon, ClockIcon, HomeIcon, LinkIcon, MenuIcon
  *
  * OPEN, it is the full menu, laid OVER the page, so nothing underneath moves:
  * the three lines and the clinic's logo; Home; Library with the clinic's
- * categories under it; Admin with
- * the admin pages, for office admins; the setup card; "Take the tour"; the
+ * categories under it; one Admin link to the admin overview, for office
+ * admins (the admin pages are pills at the top of every admin page,
+ * AdminPills, since Evan's decision of 2026-12-03); the setup card; "Take the tour"; the
  * person's picture and name; and "Powered by Pulse 3D" at the foot.
  *
  * HOW IT OPENS AND CLOSES is in lib/rail.ts (nextRailMode): with a mouse it
@@ -49,8 +49,8 @@ import { AdminIcon, BooksIcon, CardIcon, ClockIcon, HomeIcon, LinkIcon, MenuIcon
  *
  * ONE ELEMENT, TWO LOOKS: the narrow strip and the full menu are the same
  * links and buttons, restyled, so the keyboard's focus stays put when it
- * opens. What only the full menu has (the logo, the categories, the admin
- * pages) is added when it opens; the server draws the strip, so the first
+ * opens. What only the full menu has (the logo, the categories) is added
+ * when it opens; the server draws the strip, so the first
  * paint is already right and nothing shifts while the page wakes.
  *
  * NAVIGATION ONLY. Which links are listed is a courtesy: the plan's
@@ -58,10 +58,11 @@ import { AdminIcon, BooksIcon, CardIcon, ClockIcon, HomeIcon, LinkIcon, MenuIcon
  * may see it; a link shown here grants nothing, and a link left out protects
  * nothing.
  *
- * THE TOUR (components/tour) finds the categories and the admin pages by
- * their data-tour attributes. It asks for the rail to be opened at the stops
- * that point into it (RAIL_OPEN_EVENT); the strip's Library icon stands in
- * for the categories while the rail is closed.
+ * THE TOUR (components/tour) finds the categories and the Admin link by
+ * their data-tour attributes. It asks for the rail to be opened at the stop
+ * that points into it (the first, RAIL_OPEN_EVENT); the strip's Library icon
+ * stands in for the categories while the rail is closed. The admin stop
+ * points at the Admin icon on the closed rail.
  */
 
 /** A category as the navigation lists it: its current name and address, from the server (getCategoryList()). */
@@ -106,15 +107,6 @@ function focusedByKeyboard(element: Element) {
 function accountMenuIsOpen() {
   return document.querySelector(".cl-userButtonPopoverCard") !== null;
 }
-
-/** Each admin page's icon. */
-const ADMIN_ICONS: Record<AdminSection["href"], ReactNode> = {
-  "/admin": <HomeIcon className="h-5 w-5" />,
-  "/admin/links": <LinkIcon className="h-5 w-5" />,
-  "/admin/people": <PeopleIcon className="h-5 w-5" />,
-  "/admin/branding": <PaletteIcon className="h-5 w-5" />,
-  "/admin/billing": <CardIcon className="h-5 w-5" />,
-};
 
 export function SideRail({
   rail,
@@ -183,11 +175,13 @@ export function SideRail({
     return () => window.removeEventListener("keydown", onKey);
   }, [open, dismiss]);
 
-  // Opened by the keyboard or the tour: a press anywhere outside it closes it (the tour's own buttons included).
+  // Opened by the keyboard or the tour: a press anywhere outside it closes it, except on the tour's own caption (its
+  // Next and Back move to the next page, which closes the rail anyway; closing it first would change the stop's look).
   useEffect(() => {
     if (!closesOnPressOutside(mode)) return;
     const onPress = (event: Event) => {
       if (event.target instanceof Node && nav.current?.contains(event.target)) return;
+      if (event.target instanceof Element && event.target.closest("[data-tour-caption]")) return;
       send({ kind: "dismissed" });
     };
     document.addEventListener("pointerdown", onPress, true);
@@ -266,7 +260,6 @@ export function SideRail({
   const onHome = pathname === "/library";
   const inLibrary = pathname.startsWith("/library/");
   const onAdmin = pathname === "/admin" || pathname.startsWith("/admin/");
-  const currentAdmin = activeAdminSection(pathname);
 
   return (
     <>
@@ -352,25 +345,18 @@ export function SideRail({
                 )}
               </div>
 
-              {/* ADMIN, for office admins: the header and the admin pages. The tour's admin stop points at this block, with the rail opened. */}
+              {/* ADMIN, for office admins: one link, to the admin overview, whose pills lead to the other admin pages (Evan, 2026-12-03). The tour's admin stop points at it on the closed rail. */}
               {showAdmin && (
-                <div
-                  data-tour={open ? "admin-sections" : undefined}
-                  data-tour-name={open ? `Admin: ${ADMIN_SECTIONS.map((section) => section.label).join(", ")}` : undefined}
-                  className={open ? "mt-3 border-t border-line pt-3" : ""}
-                >
-                  <Item href="/admin" open={open} active={!open && onAdmin} current={false} header icon={<AdminIcon className="h-6 w-6" />} label="Admin" />
-                  {open && (
-                    <ul className="mt-0.5 flex flex-col gap-0.5">
-                      {ADMIN_SECTIONS.map((section) => (
-                        <li key={section.href}>
-                          <SubLink href={section.href} active={section.href === currentAdmin} icon={ADMIN_ICONS[section.href]}>
-                            {section.label}
-                          </SubLink>
-                        </li>
-                      ))}
-                    </ul>
-                  )}
+                <div className={open ? "mt-3 border-t border-line pt-3" : ""}>
+                  <Item
+                    href="/admin"
+                    open={open}
+                    active={onAdmin}
+                    current={pathname === "/admin"}
+                    icon={<AdminIcon className="h-6 w-6" />}
+                    label="Admin"
+                    tour={{ name: "admin-link", label: "Admin" }}
+                  />
                 </div>
               )}
             </div>
@@ -436,6 +422,7 @@ function Item({
   header = false,
   icon,
   label,
+  tour,
 }: {
   href: string;
   open: boolean;
@@ -447,16 +434,24 @@ function Item({
   header?: boolean;
   icon: ReactNode;
   label: string;
+  /** What the quick tour finds this link by (data-tour), and the name a screen reader hears for it there. */
+  tour?: { name: string; label: string };
 }) {
   return (
-    <Link href={href} aria-current={current ? "page" : undefined} className={itemClass(open, active, header && open)}>
+    <Link
+      href={href}
+      aria-current={current ? "page" : undefined}
+      data-tour={tour?.name}
+      data-tour-name={tour?.label}
+      className={itemClass(open, active, header && open)}
+    >
       <ItemIcon open={open}>{icon}</ItemIcon>
       <ItemLabel open={open}>{label}</ItemLabel>
     </Link>
   );
 }
 
-/** A line under a heading in the open menu: a category, or an admin page. */
+/** A line under a heading in the open menu: a category. */
 function SubLink({ href, active, icon, children }: { href: string; active: boolean; icon: ReactNode; children: ReactNode }) {
   return (
     <Link

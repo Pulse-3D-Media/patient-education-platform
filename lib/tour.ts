@@ -10,8 +10,8 @@
  *              for the stop) and the search box.
  *   2. "video" on an open video's page: Favorite, Send to patient, Show QR.
  *              Skipped when the clinic has no video it can open.
- *   3. "admin" on the admin overview: Admin and the admin pages in the side
- *              rail, opened for the stop. Office admins only.
+ *   3. "admin" on the admin overview: the Admin link on the closed side
+ *              rail (on a phone, the row of admin pills). Office admins only.
  *
  * WHERE THE TOUR IS kept in the address, as ?tour=<stop> (and ?tv=<video id>
  * once a video has been picked, so Back from the admin pages can find it
@@ -62,6 +62,29 @@ export const TOUR_COPY = {
   videoSave: { title: "Save it", body: "Keep the video as a favorite, at the top of your library." },
   admin: { title: "Your admin pages", body: "Links, people, clinic branding and billing. Admins only." },
 } as const;
+
+/**
+ * Which controls each stop points at, by their data-tour names. For each slot
+ * the first one shown at this width is used.
+ *   - nav:   the categories (the opened side rail's Library block, or on a
+ *            phone the three lines that hold them), and the search.
+ *   - video: the watch page's row of buttons.
+ *   - admin: the Admin link on the closed side rail, or on a phone (no rail)
+ *            the row of admin pills.
+ */
+export const TOUR_TARGETS: Record<TourStop, string[][]> = {
+  nav: [["categories", "menu"], ["search"]],
+  video: [["video-actions"]],
+  admin: [["admin-link", "admin-sections"]],
+};
+
+/**
+ * The stops that point into the opened side rail, which the tour opens for
+ * them. Only the first: the admin stop points at the Admin icon on the closed
+ * rail, so it looks the same every time (Evan, 2026-12-03, who saw it two ways
+ * when it opened the rail).
+ */
+export const TOUR_STOPS_IN_THE_RAIL: TourStop[] = ["nav"];
 
 /** What the address asks the tour to do: nothing, or show one stop. */
 export type TourRequest = { kind: "stop"; stop: TourStop; videoId: string | null } | null;

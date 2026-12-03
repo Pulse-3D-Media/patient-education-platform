@@ -6,15 +6,16 @@ import type { CurrentClinic } from "@/lib/clinic";
 /**
  * The frame every clinic admin page draws itself inside: the same frame as
  * the library (ClinicShell and its side rail, Evan, 2026-11-20: Home,
- * Library and Admin, with the admin pages under Admin when the rail opens;
- * on a phone the admin pages as a row of pills under the top bar) in the
- * clinic's own branding, then the page's own title and content.
+ * Library and one Admin link to the overview) in the clinic's own branding,
+ * then the row of admin pills at the top of the page on every screen size
+ * (AdminPills, Evan, 2026-12-03), then the page's own title and content.
  *
  * Only the page decides whether the person may see it: this frame is
  * drawn AFTER the page has checked that they are an admin (a member gets
  * <AdminsOnly /> with no frame and no navigation). A closed clinic's admin
- * does get the frame, so the rail (or the row of pills on a phone) is how
- * they reach Billing, the page that stays open when the rest is closed.
+ * does get the frame, so the row of pills is how they reach Billing, the
+ * page that stays open when the rest is closed (the other pages say calmly
+ * that the clinic is closed, with a button to Billing).
  * (The rail also lists the library, whose pages say for themselves that the
  * clinic is closed: a link shown grants nothing.)
  *
@@ -49,13 +50,13 @@ export function AdminFrame({
 }) {
   if (bare) {
     return (
-      <ClinicShell clinic={clinic} showAdmin={clinic.isAdmin} phoneNav={<AdminPills />}>
+      <ClinicShell clinic={clinic} showAdmin={clinic.isAdmin} pageNav={<AdminPills />}>
         <main>{children}</main>
       </ClinicShell>
     );
   }
   return (
-    <ClinicShell clinic={clinic} showAdmin={clinic.isAdmin} phoneNav={<AdminPills />}>
+    <ClinicShell clinic={clinic} showAdmin={clinic.isAdmin} pageNav={<AdminPills />}>
       <main className="px-4 py-6 sm:px-8 sm:py-8">
         <div className={`mx-auto ${wide ? "max-w-6xl" : "max-w-4xl"}`}>
           <header>

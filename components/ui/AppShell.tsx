@@ -32,8 +32,9 @@ export type { NavCategory } from "./SideRail";
  *     pointer rests on it, with touch from the three lines, with the keyboard
  *     when the focus moves in. A phone has no rail: the three lines and the
  *     person's avatar ride in the top bar there, and the menu slides out.
- *   - `phoneNav`, under the top bar on a phone only: the admin pages draw
- *     their row of section pills there, so every admin page is one thumb away.
+ *   - `pageNav`, at the top of the page at every width, clear of the rail:
+ *     the admin pages draw their row of section pills there (AdminPills), so
+ *     every admin page is one tap away (Evan, 2026-12-03).
  *
  * The clinic's logo sits on the bar as it is (no chip behind it; Van,
  * 2026-09-21), in a box of fixed size, with the clinic's name standing in
@@ -55,9 +56,10 @@ export type { NavCategory } from "./SideRail";
  * so it works before the page has woken up; the results page decides on the
  * server what the clinic may see.
  *
- * The Admin heading and its pages are shown only when showAdmin is true,
- * which the server sets for clinic admins. That is a courtesy so members are
- * not offered pages they cannot use; the admin pages check for themselves.
+ * The rail's one Admin link (to the admin overview) is shown only when
+ * showAdmin is true, which the server sets for clinic admins. That is a
+ * courtesy so members are not offered pages they cannot use; the admin pages
+ * check for themselves.
  *
  * THE CLINIC'S BRANDING arrives as `brand`, already worked out and checked
  * on the server (ClinicShell, app/brand-look.ts): the colours as CSS
@@ -73,7 +75,7 @@ export type { NavCategory } from "./SideRail";
  * a dark value and a light one. The server writes the attribute, so there
  * is no flash of the wrong mode.
  *
- * THE QUICK TOUR (components/tour): the rail's categories and admin pages,
+ * THE QUICK TOUR (components/tour): the rail's categories and Admin link,
  * the phone's three lines and the search carry data-tour attributes so its
  * stops can find them, the account menu has "Take the tour", and TourHost at
  * the end draws nothing (and loads none of the tour's code) unless the
@@ -101,7 +103,7 @@ export function AppShell({
   brand,
   categories,
   setup = null,
-  phoneNav,
+  pageNav,
 }: {
   children: ReactNode;
   showAdmin?: boolean;
@@ -110,8 +112,8 @@ export function AppShell({
   setup?: SetupReminder | null;
   /** The categories on the clinic's plan, for the navigation, in list order with their current names. Left out, none is listed. */
   categories?: NavCategory[];
-  /** Drawn under the top bar on a phone only (the admin pages' row of section pills). */
-  phoneNav?: ReactNode;
+  /** Drawn at the top of the page at every width (the admin pages' row of section pills). */
+  pageNav?: ReactNode;
 }) {
   const pathname = usePathname();
   const rail = useRail(pathname);
@@ -211,8 +213,6 @@ export function AppShell({
         )}
       </header>
 
-      {phoneNav && <div className="md:hidden">{phoneNav}</div>}
-
       <SideRail
         rail={rail}
         pathname={pathname}
@@ -225,7 +225,10 @@ export function AppShell({
       />
 
       {/* The page, with room kept for the rail from a tablet up. */}
-      <div ref={page} className="min-w-0 flex-1 md:pl-16">{children}</div>
+      <div ref={page} className="min-w-0 flex-1 md:pl-16">
+        {pageNav}
+        {children}
+      </div>
 
       {/* The quick tour: draws nothing, and loads none of its code, unless the address asks for it (components/tour). */}
       <TourHost isAdmin={showAdmin} />

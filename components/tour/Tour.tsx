@@ -4,6 +4,8 @@ import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   TOUR_COPY,
+  TOUR_STOPS_IN_THE_RAIL as STOPS_IN_THE_RAIL,
+  TOUR_TARGETS as TARGETS,
   joinNames,
   markTourSeen,
   tourStopHref,
@@ -37,11 +39,18 @@ import { RAIL_OPEN_EVENT, RAIL_QUERY } from "@/lib/rail";
  *     stop needs it scrolled into view, so reduced motion is honoured.
  *
  * WHAT IT POINTS AT is found by data-tour attributes on the real controls
- * (the side rail's Library and Admin blocks and the search, the watch page's
- * row of buttons), whichever of them is visible at this width. The first and
- * the admin stop point INTO the side rail, so they ask the shell to open it
- * first (RAIL_OPEN_EVENT, lib/rail.ts); a phone has no rail, and there they
- * point at the top bar's three lines and the row of admin pills instead. It shows
+ * (the side rail's Library block and Admin link and the search, the watch
+ * page's row of buttons), whichever of them is visible at this width. The
+ * first stop points INTO the side rail, so it asks the shell to open it first
+ * (RAIL_OPEN_EVENT, lib/rail.ts); the admin stop points at the Admin icon on
+ * the CLOSED rail. A phone has no rail, and there they point at the top bar's
+ * three lines and the row of admin pills instead.
+ *
+ * ONE LOOK PER STOP (Evan, 2026-12-03): the rail opening or closing while a
+ * stop is on screen (for example the rail's own three lines pressed) would
+ * leave the ring and the caption around a block that has changed shape, so
+ * the same stop showed two different ways. Any such change ends the tour
+ * instead, as a press outside the opened rail already did (2026-11-30). It shows
  * only what the page drew for this person, so someone without a seat, whose
  * page has no Send or Show QR, has only Favorite pointed at, with words that
  * say nothing about seats or plans. None of it decides who may do what.
@@ -82,21 +91,16 @@ export function Tour({ request, isAdmin }: { request: Exclude<TourRequest, null>
 // One stop.
 // ---------------------------------------------------------------------------
 
-/** Which controls each stop points at, by their data-tour names. The first one found visible at this width is used for each slot. */
-const TARGETS: Record<TourStop, string[][]> = {
-  // The categories (the opened side rail's Library block, or on a phone the three lines that hold them), and the search.
-  nav: [["categories", "menu"], ["search"]],
-  video: [["video-actions"]],
-  // The opened side rail's Admin block (the heading and the admin pages), or on a phone the row of admin pills.
-  admin: [["admin-sections"]],
-};
-
-/** The stops that point into the side rail, which is opened for them. */
-const STOPS_IN_THE_RAIL: TourStop[] = ["nav", "admin"];
+/** Which controls each stop points at (TOUR_TARGETS) and which stops open the side rail (TOUR_STOPS_IN_THE_RAIL) are in lib/tour.ts. */
 
 /** True while this screen has a side rail and it is still closed: a stop that points into it waits for it to open. */
 function railStillClosed(): boolean {
   return window.matchMedia(RAIL_QUERY).matches && document.querySelector('[data-rail="closed"]') !== null;
+}
+
+/** True while this screen has a side rail and it is open. */
+function railIsOpen(): boolean {
+  return window.matchMedia(RAIL_QUERY).matches && document.querySelector('#side-rail[data-rail="open"]') !== null;
 }
 
 /** An element is usable when the page actually shows it at this width (a hidden copy has no size). */
@@ -135,6 +139,8 @@ function highlightedNames(targets: HTMLElement[]): string[] {
  */
 function pageIsDrawn(stop: TourStop): boolean {
   if (STOPS_IN_THE_RAIL.includes(stop) && railStillClosed()) return false;
+  // A stop that points at the closed rail waits for it to be closed (a new page always starts with it closed).
+  if (!STOPS_IN_THE_RAIL.includes(stop) && railIsOpen()) return false;
   if (stop === "nav") return document.querySelector("[data-tour-home]") !== null;
   if (stop === "video") return document.querySelector('[data-tour="video-actions"]') !== null;
   return true;
@@ -320,7 +326,19 @@ function TourStopView({ stop, videoId: addressVideoId, isAdmin }: { stop: TourSt
     document.addEventListener("play", onPlay, true);
     document.addEventListener("pointerdown", onPressOutside, true);
 
+    // One look per stop: if the side rail opens or closes while the stop is showing, what it points at has changed shape
+    // (the opened rail's Library block shrinks to an icon, or the Admin icon grows into a line), so the tour ends rather
+    // than show the stop a second way (Evan, 2026-12-03). A phone's slide-out menu is left alone: there the first stop
+    // points at the three lines that open it.
+    const railAtStart = railIsOpen();
+    const railWatch = new MutationObserver(() => {
+      if (window.matchMedia(RAIL_QUERY).matches && railIsOpen() !== railAtStart) leaveTour();
+    });
+    const railElement = document.getElementById("side-rail");
+    if (railElement) railWatch.observe(railElement, { attributes: true, attributeFilter: ["data-rail"] });
+
     return () => {
+      railWatch.disconnect();
       cancelAnimationFrame(frame);
       observer.disconnect();
       window.removeEventListener("resize", schedule);
@@ -345,6 +363,8 @@ function TourStopView({ stop, videoId: addressVideoId, isAdmin }: { stop: TourSt
       <div
         ref={caption}
         role="dialog"
+        // The side rail leaves itself open when this caption is pressed (Next, Back), so the stop does not change shape under it.
+        data-tour-caption=""
         aria-modal="false"
         aria-labelledby="tour-title"
         aria-describedby={plan.body ? "tour-body tour-names" : "tour-names"}

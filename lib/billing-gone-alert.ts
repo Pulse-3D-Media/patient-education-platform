@@ -1,6 +1,7 @@
 import "server-only";
 import { after } from "next/server";
-import { reconcileSubscription, type GoneClosure, type ReconcileResult } from "./db/billing";
+import { reconcileSubscription, type GoneClosure, type PaymentFailure, type ReconcileResult } from "./db/billing";
+import { notifyClinicOfFailedPayment } from "./payment-failed-email";
 import { emailIsConfigured, sendEmail, type EmailEnv, type EmailMessage } from "./email";
 import { alertRecipients, type ReportEnv } from "./error-report";
 import { errorKind } from "./error-kind";
@@ -102,7 +103,8 @@ export async function notifyPulseOfGoneSubscription(
 
 /**
  * reconcileSubscription (lib/db/billing.ts), then, when that look ended a
- * paying clinic's vanished subscription, the email to Pulse staff, started
+ * paying clinic's vanished subscription, the email to Pulse staff (and, when a renewal payment
+ * first failed, the email to the clinic's admins), started
  * after the commit and handed to after() so nobody waits for it. Every caller
  * outside lib/db uses this rather than reconcileSubscription directly.
  *
@@ -111,20 +113,23 @@ export async function notifyPulseOfGoneSubscription(
 export async function reconcileAndTellPulse(
   args: Parameters<typeof reconcileSubscription>[0],
   tell: (closure: GoneClosure) => Promise<unknown> = notifyPulseOfGoneSubscription,
+  tellClinic: (failure: PaymentFailure) => Promise<unknown> = notifyClinicOfFailedPayment,
 ): Promise<ReconcileResult> {
   const result = await reconcileSubscription(args);
   if (result.goneClosure) tellLater(result.goneClosure, tell);
+  // A renewal payment just failed for the first time: the clinic's admins get one email (lib/payment-failed-email.ts).
+  if (result.paymentFailure) tellLater(result.paymentFailure, tellClinic);
   return result;
 }
 
-function tellLater(closure: GoneClosure, tell: (closure: GoneClosure) => Promise<unknown>) {
+function tellLater<T>(closure: T, tell: (closure: T) => Promise<unknown>) {
   let sending: Promise<unknown>;
   try {
     sending = tell(closure).catch((error) => {
-      console.error("Billing: the email about a vanished subscription was not sent.", errorKind(error));
+      console.error("Billing: an email after a billing change was not sent.", errorKind(error));
     });
   } catch (error) {
-    console.error("Billing: the email about a vanished subscription was not sent.", errorKind(error));
+    console.error("Billing: an email after a billing change was not sent.", errorKind(error));
     return;
   }
   try {

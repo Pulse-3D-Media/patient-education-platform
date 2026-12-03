@@ -26,6 +26,9 @@ import { seatCountWords, seatSummary } from "@/lib/seats";
 import { saveBrandingAction } from "../../actions";
 import { Pager, Section, StatusBadge, formatDate, formatDateTime } from "../../ui";
 import { ClinicTabs } from "./ClinicTabs";
+import { SetupChecklist } from "./setup/SetupChecklist";
+import { setupGaps } from "@/lib/clinic-setup";
+import { clinicIsOpen } from "@/lib/clinic-status";
 import { SeatRoster } from "./SeatRoster";
 import { DetailsForm, ManagedForm, NoteForm, OwnerForm, PlanForm, PracticeTypeForm, ResetBillingForm, StatusForm } from "./forms";
 
@@ -420,6 +423,24 @@ export default async function PulseClinicPage({ params, searchParams }: PageProp
             {clinic.phone && <> · {formatUsPhone(clinic.phone)}</>}
             {!clinic.clerkOrgId && <> · Not linked to a Clerk organization yet</>}
           </p>
+          {/* A clinic that is not open: what the guided set-up still needs, and the way in. */}
+          {!clinicIsOpen(clinic, now) && clinic.staffAccess !== "PAUSED" && clinic.staffAccess !== "CANCELED" && (
+            <div className="mt-3 rounded-lg border border-white/15 p-4">
+              <SetupChecklist
+                open={false}
+                gaps={setupGaps({
+                  categories: clinic.categories,
+                  surgeonSeats: clinic.surgeonSeats,
+                  managedByPulse: clinic.managedByPulse,
+                  hasOwner: !ownerMissing,
+                  ownerInvited: board?.invitations ? board.invitations.some((invitation) => invitation.role === "admin") : null,
+                })}
+              />
+              <Link href={`/pulse/clinics/${clinic.id}/setup`} className="mt-3 inline-block text-[15px] font-medium text-[#5fb8d4] hover:text-white">
+                Set up by hand
+              </Link>
+            </div>
+          )}
         </header>
 
         <ClinicTabs

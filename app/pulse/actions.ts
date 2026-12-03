@@ -16,6 +16,8 @@ import {
   getClinicForPulse,
   setClinicManagedByPulse,
   includeInFullLibraries,
+  SetupIncompleteError,
+  openClinicAfterSetup,
   setClinicPlan,
   setClinicPracticeType,
   setClinicStatusByStaff,
@@ -42,7 +44,7 @@ import { validatePricingConfig, type FieldError } from "@/lib/pricing";
 import { requirePulseStaff } from "@/lib/pulse";
 import { checkStripeIds } from "@/lib/stripe";
 import { qrDailyProblem } from "@/lib/qr-code";
-import { setOwnerByStaff } from "@/lib/seat-changes";
+import { inviteOwnerByStaff, ownerInvitationOpen, setOwnerByStaff } from "@/lib/seat-changes";
 import { pickTrustedOrigin } from "@/lib/trusted-origin";
 import { MAX_VIDEO_SECONDS, hasPlayableSource } from "@/lib/video";
 import { isAllowedPictureUrl, pictureHostRefusal } from "@/lib/picture-hosts";
@@ -279,6 +281,59 @@ export async function setOwnerAction(_previous: FormState, formData: FormData): 
   } catch (error) {
     console.error("Pulse: the account owner could not be set", error instanceof Error ? error.name : "unknown error");
     return { error: "That could not be saved just now. Nothing was changed. Try again in a moment." };
+  }
+}
+
+/**
+ * The guided set-up's owner step: invite the person who will run the clinic's
+ * account, with admin, holding a seat. lib/seat-changes.ts holds the seat
+ * first and is refused, with nothing sent, when the plan has no free seat (so
+ * the plan comes first). Pressed twice, the second finds the open invitation
+ * and sends nothing.
+ */
+export async function inviteOwnerAction(_previous: FormState, formData: FormData): Promise<FormState> {
+  const staff = await requirePulseStaff();
+
+  const clinic = await clinicFromForm(formData);
+  if (!clinic) return { error: "That clinic no longer exists." };
+  if (!clinic.clerkOrgId) return { error: "This clinic has no Clerk organization yet, so nobody can be invited to it." };
+
+  try {
+    const origin = pickTrustedOrigin((await headers()).get("host"), process.env);
+    const outcome = await inviteOwnerByStaff({ clinicId: clinic.id, email: formData.get("email"), staffName: staff.name, acceptUrl: origin ? `${origin}/sign-up` : null });
+    refreshClinic(clinic.id);
+    return outcome.ok ? { ok: `${outcome.message ?? "Invitation sent."} Once they have joined, make them the account owner here.` } : { error: outcome.message };
+  } catch (error) {
+    console.error(`Pulse: the owner invitation failed (${errorKind(error)}).`);
+    return { error: "We could not confirm the invitation went out. Reload this page: if it is not listed, send it again." };
+  }
+}
+
+/**
+ * The guided set-up's last step: open the clinic. The plan, managed by Pulse
+ * and an account owner (or an invitation with admin) are checked again on the
+ * server, under the clinic's lock (openClinicAfterSetup), whatever the page
+ * showed. Pressed twice, the second writes nothing.
+ */
+export async function openAfterSetupAction(_previous: FormState, formData: FormData): Promise<FormState> {
+  const staff = await requirePulseStaff();
+
+  const clinic = await clinicFromForm(formData);
+  if (!clinic) return { error: "That clinic no longer exists." };
+
+  // Clerk is asked only when there is no owner on record, and before the lock: a call to Clerk cannot be part of a transaction.
+  const ownerInvited = clinic.ownerClerkUserId ? null : await ownerInvitationOpen(clinic.id);
+  try {
+    const change = await openClinicAfterSetup(clinic.id, ownerInvited, staff.name);
+    refreshClinic(clinic.id);
+    refreshClinicScreens();
+    if (!change.logged) return { ok: "Already open. Nothing more to do." };
+    return { ok: "The clinic is open. Its people can use the library once they hold a seat." };
+  } catch (error) {
+    if (error instanceof SetupIncompleteError) {
+      return { error: ownerInvited === null && !clinic.ownerClerkUserId ? `${error.message} Clerk could not be asked about invitations just now; try again in a moment.` : error.message };
+    }
+    throw error;
   }
 }
 

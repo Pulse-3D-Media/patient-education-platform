@@ -34,6 +34,21 @@ When Clerk cannot be read, the page still loads and says that names could not be
 There is no button in it: seats are given and taken by the clinic's own admins on `/admin/people`, never from `/pulse`.
 
 
+### Setting up a clinic by hand (the guided set-up)
+
+A clinic Pulse staff set up by hand (anything above the self-serve seat limit, and every hospital) is set up from one page, `/pulse/clinics/[id]/setup`, in five numbered steps: Name, Plan, Payment (practice type and managed by Pulse), Account owner, Open (audit finding D6, 2026-12-03).
+It is reached from "Set up by hand" on the clinic's page, shown with what is still missing whenever the clinic is not open and not paused or cancelled by hand, and from "Not open: set up" beside every pending clinic in the clinics table.
+Each step is the clinic page's own form and Server Action, so the rules are written once; each saves and logs on its own, so leaving half way loses nothing and coming back shows what is still missing.
+The rule for what must come first is `setupGaps()` in `lib/clinic-setup.ts`: the plan (at least one category and one seat, any number of seats), managed by Pulse, and an account owner on record or an open invitation with admin.
+**Open is refused until all three are in place**, checked again on the server under the clinic's row lock (`openClinicAfterSetup()` in `lib/db/clinics.ts`), which sets access to Open by hand with the set-up's own reason; a second press, or two staff at once, writes nothing more.
+The owner step can invite someone by email with admin (`inviteOwnerByStaff()` in `lib/seat-changes.ts`, the same invitation code as `/admin/people`, holding a seat, so it is refused until the plan has a free seat); Clerk is not told who invited, and the log says "(Pulse 3D staff)".
+Once they have joined, staff make them the account owner with the same "Make account owner" as the People tab; they are not made owner by themselves.
+Opening seats the owner when nobody else holds or is invited to a seat, as any opening by staff does.
+**Nothing on our side makes a Clerk organization**, so the clinic must exist first: someone from it signs up (which makes the organization and the PENDING clinic, with them as owner), or an organization made in Clerk's dashboard is linked with `npm run db:link-clinic`.
+The Status form on the Overview is unchanged and can still open a clinic by hand without these checks (comped clinics and previews use it).
+A card-paying clinic is never opened from here: it opens itself when its payment goes through.
+The plan form records no agreed price; what a managed clinic pays is agreed and invoiced outside the app.
+
 ## The Pulse reports
 
 `/pulse/reports` shows Pulse staff, in totals, how links are made and played across every clinic, and `/pulse/reports/clinics/<id>` one clinic's.

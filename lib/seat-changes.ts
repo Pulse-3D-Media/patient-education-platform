@@ -194,6 +194,42 @@ async function underAdminLock<T extends { ok: true }>(clinicId: string, work: (s
  * first; refused, with nothing sent, when none is free.
  */
 export async function inviteSomeone(args: { clinicId: string; email: unknown; role: unknown; actor: Actor; acceptUrl?: string | null }): Promise<Outcome> {
+  return invite(args, { userId: args.actor.userId, authorName: byAdmin(args.actor) });
+}
+
+/**
+ * Pulse staff invite a clinic's account owner from the guided set-up on
+ * /pulse: always with admin, holding a seat like any invitation. The staff
+ * member is not in the clinic, so Clerk is not told who invited, and the log
+ * says "(Pulse 3D staff)". Once the person has joined, staff make them the
+ * account owner (setOwnerByStaff). Safe to press twice: a second press finds
+ * the open invitation and sends nothing.
+ */
+export async function inviteOwnerByStaff(args: { clinicId: string; email: unknown; staffName: string; acceptUrl?: string | null }): Promise<Outcome> {
+  return invite({ ...args, role: "admin" }, { userId: null, authorName: `${args.staffName} (Pulse 3D staff)` });
+}
+
+/**
+ * Whether the clinic's organization has an open invitation with admin: the
+ * owner step of the guided set-up when nobody is owner yet. Asked of Clerk,
+ * which is where invitations live. Null when Clerk cannot be asked.
+ */
+export async function ownerInvitationOpen(clinicId: string): Promise<boolean | null> {
+  const clinic = await clinicFor(clinicId);
+  if (!clinic) return false;
+  try {
+    return (await listOpenInvitations(clinic.orgId)).some((invitation) => invitation.role === "admin");
+  } catch (error) {
+    logFailure("could not read the clinic's open invitations", error);
+    return null;
+  }
+}
+
+/** The one way an invitation is sent: by a clinic admin, or by Pulse staff (inviter.userId null). */
+async function invite(
+  args: { clinicId: string; email: unknown; role: unknown; acceptUrl?: string | null },
+  inviter: { userId: string | null; authorName: string },
+): Promise<Outcome> {
   const email = parseEmail(args.email);
   if (!email) return { ok: false, message: "Enter an email address, like name@clinic.com." };
   const role = parseRole(args.role);
@@ -228,7 +264,7 @@ export async function inviteSomeone(args: { clinicId: string; email: unknown; ro
 
   let invitationId: string;
   try {
-    invitationId = await sendInvitationFromClerk(clinic.orgId, { email, role, inviterUserId: args.actor.userId, seatHoldId: hold.holdId,
+    invitationId = await sendInvitationFromClerk(clinic.orgId, { email, role, inviterUserId: inviter.userId, seatHoldId: hold.holdId,
       // The clinic's name rides in the accept address, as words for the invited person's heading only (lib/invitation-name.ts).
       acceptUrl: args.acceptUrl ? invitationAcceptUrl(args.acceptUrl, clinic.name) : null,
     });
@@ -244,7 +280,7 @@ export async function inviteSomeone(args: { clinicId: string; email: unknown; ro
   }
 
   const log: SeatLog = {
-    authorName: byAdmin(args.actor),
+    authorName: inviter.authorName,
     describe: (summary) => `Invitation sent as ${ROLE_WORDS[role]}, holding a seat until it is accepted, revoked or expires. Now ${seatCountWords(summary)}.`,
   };
   await linkSeatHold(args.clinicId, hold.holdId, invitationId, log).catch((error) =>

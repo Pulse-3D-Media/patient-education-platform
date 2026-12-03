@@ -230,7 +230,7 @@ export function parseEmail(value: unknown): string | null {
  */
 export async function sendInvitationFromClerk(
   clerkOrgId: string,
-  args: { email: string; role: Role; inviterUserId: string; seatHoldId: string; acceptUrl: string | null },
+  args: { email: string; role: Role; inviterUserId: string | null; seatHoldId: string; acceptUrl: string | null },
 ) {
   const client = await clerkClient();
   const invitation = await askClerk(
@@ -238,7 +238,8 @@ export async function sendInvitationFromClerk(
       organizationId: clerkOrgId,
       emailAddress: args.email,
       role: clerkRole(args.role),
-      inviterUserId: args.inviterUserId,
+      // Null when Pulse staff invite from /pulse: they are not in the clinic, so Clerk is not told who invited.
+      ...(args.inviterUserId ? { inviterUserId: args.inviterUserId } : {}),
       // Clerk copies this onto the membership when the invitation is accepted,
       // which is how the seat check knows whose seat the hold was.
       publicMetadata: { [SEAT_HOLD_KEY]: args.seatHoldId },

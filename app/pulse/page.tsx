@@ -135,6 +135,11 @@ export default async function PulseClinicsPage({ searchParams }: PageProps<"/pul
                       </Link>
                       {/* Made before owners existed, or its owner left without handing over. Set one on the clinic's People tab. */}
                       {!clinic.hasOwner && clinic.clerkOrgId && <span className="ml-2 whitespace-nowrap text-xs text-[#f3b94d]">No account owner</span>}
+                      {clinic.status === "PENDING" && clinic.clerkOrgId && (
+                        <Link href={`/pulse/clinics/${clinic.id}/setup`} className="ml-2 whitespace-nowrap text-xs text-[#5fb8d4] hover:text-white">
+                          Not open: set up
+                        </Link>
+                      )}
                     </td>
                     <td className="px-4 py-3">
                       <StatusBadge status={clinic.status} />

@@ -3,6 +3,8 @@ import type { Category } from "@/lib/categories";
 import Link from "next/link";
 import { Suspense, type ReactNode } from "react";
 import { AdminsOnly } from "@/components/ui/AdminsOnly";
+import { PastDueReturnCheck } from "@/components/ui/PastDueReturnCheck";
+import { checkWithStripeAction } from "./actions";
 import { ClinicShell } from "@/components/ui/ClinicShell";
 import { PRIMARY_BUTTON } from "@/components/ui/styles";
 import { ADD_ANCHOR, ADD_PARAM, readSuggestedCategory } from "@/lib/add-to-plan";
@@ -128,7 +130,9 @@ export default async function BillingPage(props: BillingPageProps = {}) {
   const plainlyOpen = open && clinic.status === "ACTIVE";
 
   return (
-    <AdminFrame clinic={clinic} title="Billing" bare>
+    <AdminFrame clinic={clinic} title="Billing" bare paymentNotice={false}>
+      {/* Past due: look at Stripe again when the admin comes back (from Stripe's invoice page, say), so the page is never stale. */}
+      {clinic.status === "PAST_DUE" && <PastDueReturnCheck check={checkWithStripeAction} />}
       <div className="px-4 py-6 md:px-9 md:py-8">
         <DetailHeader
           as="h1"

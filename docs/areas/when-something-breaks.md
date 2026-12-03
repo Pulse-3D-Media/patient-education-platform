@@ -88,6 +88,15 @@ Vercel does not retry a failed call; the next day's run catches up, inside each 
 A failed send names one word (refused, unreachable): check Resend's dashboard and the two email settings.
 To run it by hand, call the address with the header (`curl -H "Authorization: Bearer <secret>" https://<site>/api/cron/setup-reminders`): it is safe to repeat.
 
+## The failed-payment email
+
+When a clinic's renewal card payment first fails, its office admins get one email pointing them to Billing (see "Grace" and the line after it in `docs/areas/billing.md`).
+It is sent after the billing change commits, from whatever look at Stripe recorded the failure (usually the `invoice.payment_failed` notification), never from a scheduled job, and it is one per failed renewal, so none of the daily email limits applies.
+If one does not arrive, the billing change still went through: the clinic log on `/pulse` says "A renewal payment failed", and the admin pages show the notice.
+Then look in the server log for a line starting `Billing: the failed-payment email`, which names the reason in one word (refused, unreachable) or that Clerk could not be read, and Resend's dashboard.
+Nothing is sent without `RESEND_API_KEY`, `EMAIL_FROM` and a known address for the app, or for a clinic with no Clerk organization or no admins.
+There is no resend button.
+
 ## The owner email
 
 When the account owner changes by a handover on `/admin/people` or by Pulse staff on `/pulse`, the new owner gets an email, and on `/pulse` the old owner too when still in the clinic (see "The owner email" under "Roles" in `docs/areas/auth-and-roles.md`).

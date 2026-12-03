@@ -154,7 +154,8 @@ async function checkoutFor(formData: FormData, flow: CheckoutFlow): Promise<Chec
  * It cannot open anything by itself; it runs the same rules the webhook
  * runs, on what Stripe says. Safe to press any number of times.
  */
-export type CheckPaymentState = { message?: string; error?: string } | null;
+/** confirmed: the record now says the payment went through (the confirming screen's quick checks stop on it). */
+export type CheckPaymentState = { message?: string; error?: string; confirmed?: boolean } | null;
 
 export async function checkPaymentAction(): Promise<CheckPaymentState> {
   const clinicId = await getBillingClinicId();
@@ -164,7 +165,7 @@ export async function checkPaymentAction(): Promise<CheckPaymentState> {
     const result = await checkPayment({ clinicId, gateway: stripeGateway, fetchSubscription: fetchSubscriptionSnapshot });
     revalidatePath("/admin/billing");
     revalidatePath("/admin/billing/return");
-    return { message: result.message };
+    return { message: result.message, confirmed: result.status === "ACTIVE" };
   } catch (error) {
     console.error(`Checking a payment failed: ${errorKind(error)}`);
     return { error: "We could not reach Stripe just now. Nothing has changed. Try again in a moment." };

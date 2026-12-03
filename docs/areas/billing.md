@@ -150,7 +150,9 @@ The flow is `startCheckout()` in `lib/checkout.ts` (server only); its pure rules
 - **The return page grants nothing.**
   `/admin/billing/return` reads the clinic's billing record and says confirmed, confirming, failed or nothing to confirm.
   Anybody can type its address; it changes no state.
-  While confirming it looks again a fixed number of times and stops; then "Check again" (`checkPayment()`) finds the clinic's own subscription through its own customer id and runs the same `reconcileSubscription()` the webhook runs, which activates only on an active subscription with a paid invoice.
+  While confirming it first checks with Stripe directly, at once and then about every two seconds, six checks in all (`runQuickChecks()` in `app/admin/billing/return/confirming-flow.ts`, through `checkPaymentAction()`), so a preview Stripe's notification cannot reach does not wait.
+  The quick checks never overlap, stop when the tab is hidden or the screen goes, show nothing when one fails, and do not use up the person's Check again presses.
+  Then it looks again a fixed number of times and stops; then "Check again" (`checkPayment()`) finds the clinic's own subscription through its own customer id and runs the same `reconcileSubscription()` the webhook runs, which activates only on an active subscription with a paid invoice.
   It exists because a notification can be late, or unable to reach a deployment at all (a preview behind Vercel's sign-in).
   It is bounded too, harmless to repeat, and never starts another checkout.
   An admin who pays and closes the browser loses nothing: the webhook does the work.

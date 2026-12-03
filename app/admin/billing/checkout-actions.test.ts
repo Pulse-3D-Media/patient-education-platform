@@ -221,7 +221,7 @@ describe("checkPaymentAction", () => {
     const { clinicId, orgId } = await makeClinic("PENDING");
     signInAs(orgId, "admin");
 
-    expect(await checkPaymentAction()).toEqual({ message: "Payment confirmed." });
+    expect(await checkPaymentAction()).toEqual({ message: "Payment confirmed.", confirmed: true });
     expect(vi.mocked(checkPayment).mock.lastCall?.[0].clinicId).toBe(clinicId);
   });
 

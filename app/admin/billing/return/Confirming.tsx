@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState, useTransition } from "react";
 import { SECONDARY_BUTTON } from "@/components/ui/styles";
 import { checkPaymentAction } from "../actions";
+import { runQuickChecks } from "./confirming-flow";
 
 /**
  * What the return page shows while a payment is not confirmed yet.
@@ -13,6 +14,12 @@ import { checkPaymentAction } from "../actions";
  * and the server reads the clinic's billing record. When Stripe's
  * notification has arrived and been applied, the page that comes back is
  * the "confirmed" one and this component is gone.
+ *
+ * First, quick checks (confirming-flow.ts): at once, then about every two
+ * seconds for ten seconds, it asks the server to check with Stripe directly
+ * (the same path as Check again), so a preview, which Stripe's notification
+ * cannot reach, does not wait. Those do not use up the person's Check again
+ * presses. Then the slower reloads below.
  *
  * Bounded on purpose. It looks a fixed number of times and then stops, so a
  * tab left open does not ask for ever. After that there is a Check again
@@ -33,15 +40,29 @@ export function Confirming() {
   const [checks, setChecks] = useState(0);
   const [note, setNote] = useState<{ text: string; problem: boolean } | null>(null);
   const [checking, startCheck] = useTransition();
+  // The quick checks run first; the slower reloads start only once they are over.
+  const [quickOver, setQuickOver] = useState(false);
+
+  useEffect(
+    () =>
+      runQuickChecks({
+        check: async () => (await checkPaymentAction())?.confirmed === true,
+        refresh: () => router.refresh(),
+        hidden: () => document.visibilityState === "hidden",
+        done: () => setQuickOver(true),
+        timers: { set: (run, ms) => window.setTimeout(run, ms), clear: (handle) => window.clearTimeout(handle as number) },
+      }),
+    [router],
+  );
 
   useEffect(() => {
-    if (looks >= AUTO_LOOKS) return;
+    if (!quickOver || looks >= AUTO_LOOKS) return;
     const timer = window.setTimeout(() => {
       router.refresh();
       setLooks((count) => count + 1);
     }, LOOK_EVERY_MS);
     return () => window.clearTimeout(timer);
-  }, [looks, router]);
+  }, [looks, quickOver, router]);
 
   const looking = looks < AUTO_LOOKS;
 

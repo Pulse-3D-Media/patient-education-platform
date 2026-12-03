@@ -548,6 +548,45 @@ describe("what opens the clinic", () => {
     expect((await clinicOf(clinicId)).status).toBe("ACTIVE");
   });
 
+  it("the confirming screen's quick check and the webhook at the same moment: both run, the clinic opens once, with one log entry", async () => {
+    // The control: the webhook alone, to count the log entries one opening makes.
+    const alone = fakeStripe();
+    const controlId = await makeClinic("overlap control");
+    await startCheckout({ clinicId: controlId, selection: pick(["KNEE"], 1, "MONTH", 5900), actor, origin: ORIGIN, deps: depsFor(alone) });
+    const before = await prisma.clinicNote.count({ where: { clinicId: controlId } });
+    const controlSub = alone.pay(alone.sessions[0].id);
+    const controlEvent = `evt_vitest${tag}overlapcontrol`;
+    createdEventIds.push(controlEvent);
+    await handleStripeEvent(
+      { id: controlEvent, type: "checkout.session.completed", livemode: false, data: { object: { customer: alone.sessions[0].customerId, subscription: controlSub } } },
+      { fetchSubscription: alone.fetchSubscription },
+    );
+    const oneOpening = (await prisma.clinicNote.count({ where: { clinicId: controlId } })) - before;
+    expect(oneOpening).toBeGreaterThan(0);
+
+    const fake = fakeStripe();
+    const clinicId = await makeClinic("overlap");
+    await startCheckout({ clinicId, selection: pick(["KNEE"], 1, "MONTH", 5900), actor, origin: ORIGIN, deps: depsFor(fake) });
+    const notesBefore = await prisma.clinicNote.count({ where: { clinicId } });
+    const subscriptionId = fake.pay(fake.sessions[0].id);
+    const eventId = `evt_vitest${tag}overlap`;
+    createdEventIds.push(eventId);
+
+    const [checked, handled] = await Promise.all([
+      checkPayment({ clinicId, gateway: fake.gateway, fetchSubscription: fake.fetchSubscription }),
+      handleStripeEvent(
+        { id: eventId, type: "checkout.session.completed", livemode: false, data: { object: { customer: fake.sessions[0].customerId, subscription: subscriptionId } } },
+        { fetchSubscription: fake.fetchSubscription },
+      ),
+    ]);
+
+    expect(checked.status).toBe("ACTIVE");
+    expect(handled.status).toBe("processed");
+    expect((await clinicOf(clinicId)).status).toBe("ACTIVE");
+    expect(await plansOf(clinicId)).toHaveLength(1);
+    expect((await prisma.clinicNote.count({ where: { clinicId } })) - notesBefore).toBe(oneOpening);
+  });
+
   it("a payment Stripe has NOT confirmed opens nothing, however often it is checked", async () => {
     const fake = fakeStripe();
     const clinicId = await makeClinic("unconfirmed");

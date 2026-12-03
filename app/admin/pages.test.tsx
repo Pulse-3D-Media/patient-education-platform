@@ -248,7 +248,7 @@ describe("an admin or owner holding no seat (2026-12-02: shut out of the library
     } finally {
       quiet.mockRestore();
       await prisma.clinic.update({ where: { id: activeClinic }, data: { ownerClerkUserId: null } });
-      // People runs the seat check, which hands a free seat to whoever waits (planSeatCheck adopt); put the clinic back.
+      // Put the clinic back as it was.
       await prisma.seatAllocation.deleteMany({ where: { clinicId: activeClinic } });
       await prisma.clinicNote.deleteMany({ where: { clinicId: activeClinic } });
     }
@@ -711,6 +711,10 @@ describe("who a link is from, on People and on the pamphlet", () => {
       expect(html).toContain("Olive Owner");
       expect(html).toContain("Remove from clinic");
       expect(html).toContain("Holds a seat, so can use the library and send videos to patients");
+      // A seat is free and the owner waits: seats never fill themselves (2026-12-02), so the page names who is waiting.
+      expect(html).toContain("1 seat is free");
+      expect(html).toContain("Olive Owner");
+      expect(html).toContain("Seats are never given out by themselves");
       // The owner's detail, opened, has no name for patients: the owner holds no seat, so is waiting for one.
       const owner = await renderWith(PeoplePage, "/admin/people", { person: `person-${HIP_OWNER.userId}` });
       expect(owner).toContain("Waiting for a seat. They cannot open the library until they hold one.");

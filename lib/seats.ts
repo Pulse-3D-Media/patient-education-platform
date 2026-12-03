@@ -347,8 +347,6 @@ export type SeatCheckPlan = {
   link: { holdId: string; invitationId: string }[];
   /** Holds to let go, and why. */
   dropHolds: { holdId: string; reason: HoldReleaseReason }[];
-  /** People waiting who get a free seat now, in the order to give them (oldest member first). */
-  adopt: string[];
   /** The account owner is no longer in the clinic: clear the owner. */
   ownerLeft: boolean;
 };
@@ -378,7 +376,7 @@ export function planSeatCheck(input: {
   now: Date;
 }): SeatCheckPlan {
   const { members, rows, holds, invitations, now, ownerUserId } = input;
-  const plan: SeatCheckPlan = { confirm: [], release: [], convert: [], link: [], dropHolds: [], adopt: [], ownerLeft: false };
+  const plan: SeatCheckPlan = { confirm: [], release: [], convert: [], link: [], dropHolds: [], ownerLeft: false };
   if (members.length === 0) return plan;
 
   const memberIds = new Set(members.map((member) => member.userId));
@@ -431,12 +429,10 @@ export function planSeatCheck(input: {
     }
   }
 
-  const free = Math.max(0, wholeSeats(input.seats) - seated.size - openHolds);
-  plan.adopt = members
-    .filter((member) => !seated.has(member.userId))
-    .sort((a, b) => a.joinedAt - b.joinedAt || a.userId.localeCompare(b.userId))
-    .slice(0, free)
-    .map((member) => member.userId);
+  // Nobody waiting is given a free seat here (Evan, 2026-12-02: "seats never fill themselves"): a free seat stays
+  // free until an office admin gives it, or the owner takes it on opening the library. `openHolds` is still
+  // counted above, so the check's answer about holds stays the same.
+  void openHolds;
 
   plan.ownerLeft = ownerUserId !== null && !memberIds.has(ownerUserId);
   return plan;
@@ -450,7 +446,6 @@ export function seatCheckIsEmpty(plan: SeatCheckPlan): boolean {
     plan.convert.length === 0 &&
     plan.link.length === 0 &&
     plan.dropHolds.length === 0 &&
-    plan.adopt.length === 0 &&
     !plan.ownerLeft
   );
 }

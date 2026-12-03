@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { auth } from "@clerk/nextjs/server";
 import { headers } from "next/headers";
 import { errorKind } from "@/lib/error-kind";
+import { freeSeatsNote } from "@/lib/seat-changes";
 import { checkPayment, startCheckout } from "@/lib/checkout";
 import { readPlanSelection } from "@/lib/checkout-rules";
 import { getCategoryList } from "@/lib/db/category-config";
@@ -255,7 +256,8 @@ export async function confirmPlanChangeAction(formData: FormData): Promise<Confi
     if (!live.ok) return { error: liveRefusal(live.reason, ADMINS_ONLY) };
     const result = await confirmPlanChange({ clinicId, request: read.request, seen: read.seen, actor: { id: live.userId, name: live.name }, deps: planDeps() });
     revalidatePath("/admin/billing");
-    if (result.kind === "changed" || result.kind === "scheduled") return { done: result.message };
+    if (result.kind === "changed") return { done: result.message + (await seatsNoteOrNothing(clinicId)) };
+    if (result.kind === "scheduled") return { done: result.message };
     if (result.kind === "payment-needed") return { unpaid: result.message, payUrl: result.payUrl };
     if (result.kind === "stale") return { stale: result.message };
     return { error: result.message };
@@ -270,6 +272,20 @@ export async function confirmPlanChangeAction(formData: FormData): Promise<Confi
 // ---------------------------------------------------------------------------
 // One more seat, from setup's team step ("Add another")
 // ---------------------------------------------------------------------------
+
+/**
+ * After a change that went through, the sentence saying which seats are free
+ * (freeSeatsNote in lib/seat-changes.ts). The change has already happened, so
+ * a failed read only drops the sentence, never the confirmation.
+ */
+async function seatsNoteOrNothing(clinicId: string): Promise<string> {
+  try {
+    return await freeSeatsNote(clinicId);
+  } catch (error) {
+    console.error(`Billing: the free seats could not be read after a change: ${errorKind(error)}`);
+    return "";
+  }
+}
 
 /** What the "Add a seat?" confirmation shows: the seats now and after, the new total, and what Stripe charges today. Plain values only. */
 export type AddSeatReview = {
@@ -340,7 +356,8 @@ export async function confirmAddSeatAction(formData: FormData): Promise<AddSeatS
     const result = await confirmAddSeat({ clinicId, seen: read.seen, actor: { id: live.userId, name: live.name }, deps: planDeps() });
     revalidatePath("/admin/billing");
     revalidatePath("/onboarding/setup/team");
-    if (result.kind === "changed" || result.kind === "scheduled") return { done: result.message };
+    if (result.kind === "changed") return { done: result.message + (await seatsNoteOrNothing(clinicId)) };
+    if (result.kind === "scheduled") return { done: result.message };
     if (result.kind === "payment-needed") return { unpaid: result.message, payUrl: result.payUrl };
     if (result.kind === "stale") return { stale: result.message };
     return { error: result.message };

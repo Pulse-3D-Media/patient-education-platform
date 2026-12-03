@@ -15,7 +15,7 @@ import { seatCountWords, seatsFullMessage, type SeatSummary } from "@/lib/seats"
 import { AdminFrame } from "../AdminFrame";
 import { DetailHeader, Rule, WithPreview, daysAgo, longDate } from "../DetailParts";
 import { SplitView, type SplitItem } from "../SplitView";
-import { AdminSwitch, InviteForm, OwnerHandoff, PatientNameEditor, RemoveButton, ResendButton, RevokeButton, SeatButton } from "./PeopleControls";
+import { AdminSwitch, InviteForm, OwnerHandoff, PatientNameEditor, RemoveButton, ResendButton, RevokeButton, SeatButton, TakeSeatAwayButton } from "./PeopleControls";
 
 /**
  * The People section of the clinic admin area, at /admin/people (the
@@ -260,7 +260,7 @@ export default async function PeoplePage(props: PeopleProps = {}) {
 }
 
 /** "Seats ▬▬▬ 4 of 4", and, in plain words, anything about the seats or the owner that needs settling. */
-function SeatsBar({ summary, board, invitationsUnread }: { summary: SeatSummary; board: { ownerUserId: string | null; ownerNotAdmin: boolean; waiting: number }; invitationsUnread: boolean }) {
+function SeatsBar({ summary, board, invitationsUnread }: { summary: SeatSummary; board: { ownerUserId: string | null; ownerNotAdmin: boolean; waiting: number; people: { name: string; seat: string }[] }; invitationsUnread: boolean }) {
   const share = summary.seats > 0 ? Math.min(1, summary.inUse / summary.seats) : 0;
   const warn = "mt-3 rounded-xl border border-warn/40 bg-warn/10 px-3 py-2 text-sm text-ink";
   return (
@@ -283,9 +283,20 @@ function SeatsBar({ summary, board, invitationsUnread }: { summary: SeatSummary;
           removed, an invitation is revoked, or seats are added.
         </p>
       )}
-      {board.waiting > 0 && (
+      {board.waiting > 0 && summary.free > 0 && (
         <p className={warn}>
-          {board.waiting} {board.waiting === 1 ? "person is" : "people are"} waiting for a seat. To settle it, remove someone, revoke an invitation, or add seats on the Billing page.
+          {summary.free === 1 ? "1 seat is free" : `${summary.free} seats are free`}, and {board.waiting === 1 ? "1 person is" : `${board.waiting} people are`} waiting for one:{" "}
+          {board.people
+            .filter((person) => person.seat === "waiting")
+            .map((person) => person.name)
+            .join(", ")}
+          . Seats are never given out by themselves: open a name below and press Give a seat.
+        </p>
+      )}
+      {board.waiting > 0 && summary.free <= 0 && (
+        <p className={warn}>
+          {board.waiting} {board.waiting === 1 ? "person is" : "people are"} waiting for a seat. To settle it, take a seat away from someone, remove someone, revoke an invitation, or add seats on
+          the Billing page.
         </p>
       )}
       {invitationsUnread && <p className="mt-3 text-sm text-ink-soft">We could not read your open invitations just now. Reload this page in a moment.</p>}
@@ -316,7 +327,7 @@ function PersonDetail({
         ? "You hold no seat, so you cannot open the library. You can still use these admin pages."
         : "Waiting for a seat. They cannot open the library until they hold one.";
   // Give a seat for anyone without one when a seat is free; on your own row it reads Take a seat. No "give up my seat":
-  // everyone needs one (2026-12-02), and a seat is freed by removing someone.
+  // everyone needs one (2026-12-02). An admin frees someone else's seat with Take seat away (they stay in the clinic) or Remove.
   const showSeatButton = person.seat === "waiting" && summary.free > 0;
   const seatMode = me ? "take" : "give";
   return (
@@ -354,6 +365,11 @@ function PersonDetail({
         {!person.isOwner && !me && (
           <>
             <Rule />
+            {person.seat === "held" && (
+              <div className="mb-3">
+                <TakeSeatAwayButton userId={person.userId} name={person.name} />
+              </div>
+            )}
             <RemoveButton userId={person.userId} name={person.name} holdsSeat={person.seat === "held"} label="Remove from clinic" />
           </>
         )}

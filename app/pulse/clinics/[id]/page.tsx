@@ -239,8 +239,7 @@ export default async function PulseClinicPage({ params, searchParams }: PageProp
       )}
       {board && board.waiting > 0 && (
         <p className="mb-4 rounded-lg border border-white/15 p-3 text-[15px] text-[#bfbfbf]">
-          {board.waiting} {board.waiting === 1 ? "person has" : "people have"} no seat, because none is free. They can watch videos in the library but cannot send links. They get a
-          seat, oldest member first, as soon as one is free.
+          {board.waiting} {board.waiting === 1 ? "person has" : "people have"} no seat, so cannot open the library. Seats never fill themselves: a clinic admin gives each one on People.
         </p>
       )}
       {people && people.length > 0 ? <PeopleTable people={people} /> : <p className="text-sm text-[#667085]">Nobody yet.</p>}

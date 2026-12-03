@@ -18,7 +18,7 @@ import {
 } from "../seats";
 import { readClinicLocked } from "./clinic-lock";
 import { prisma } from "./client";
-import { readScheduledSeats, readSeatsLocked } from "./seat-lock";
+import { readSeatsLocked } from "./seat-lock";
 
 /**
  * Every query on who holds a seat at a clinic: the SeatAllocation table (a
@@ -412,7 +412,6 @@ export async function releaseSeatHold(clinicId: string, holdId: string, log?: Se
 export type SeatCheckResult = {
   released: number;
   converted: number;
-  adopted: number;
   ownerCleared: boolean;
   summary: SeatSummary;
 };
@@ -429,8 +428,8 @@ const plural = (count: number, one: string, many: string) => `${count} ${count =
  *   - a hold is only turned into a seat, or let go, if it is still there;
  *   - a hold that was "never made" is only let go if it still has no
  *     invitation id and is still older than the window;
- *   - a seat is only given while the count, read again here under the lock,
- *     is below the seats on the plan. So this can never put a clinic over;
+ *   - nobody waiting is given a seat here (2026-12-02: seats never fill
+ *     themselves); an accepted invitation only turns its own hold into a seat;
  *   - the owner is only cleared if the owner is still the person the plan saw.
  *
  * Safe to run twice: the second run finds nothing to do.
@@ -441,7 +440,7 @@ export async function applySeatCheck(
   expectedOwner: string | null,
   now: Date = new Date(),
 ): Promise<SeatCheckResult> {
-  for (const userId of [...plan.confirm, ...plan.release, ...plan.adopt, ...plan.convert.map((entry) => entry.userId)]) checkUserId(userId);
+  for (const userId of [...plan.confirm, ...plan.release, ...plan.convert.map((entry) => entry.userId)]) checkUserId(userId);
   for (const holdId of [...plan.dropHolds.map((entry) => entry.holdId), ...plan.convert.map((entry) => entry.holdId), ...plan.link.map((entry) => entry.holdId)]) {
     checkHoldId(holdId);
   }
@@ -452,7 +451,6 @@ export async function applySeatCheck(
 
     let released = 0;
     let converted = 0;
-    let adopted = 0;
     let ownerCleared = false;
     const because: string[] = [];
 
@@ -497,26 +495,6 @@ export async function applySeatCheck(
       // A hold whose invitation was never made was never really anyone's seat, so it is counted but not written up.
       if (closedHolds > 0) because.push(`${plural(closedHolds, "seat", "seats")} let go because ${closedHolds === 1 ? "its invitation was" : "their invitations were"} revoked or expired`);
 
-      // Someone in the plan may have been given a seat by another request since
-      // the snapshot. Every writer holds this lock, so reading who has one now
-      // is enough: nobody can be added between this read and the inserts below.
-      // (Inserting and catching the duplicate would not do: in Postgres a
-      // failed insert spoils the rest of its transaction.)
-      const alreadySeated = new Set(
-        plan.adopt.length > 0
-          ? (await tx.seatAllocation.findMany({ where: { clinicId, clerkUserId: { in: plan.adopt } }, select: { clerkUserId: true } })).map((row) => row.clerkUserId)
-          : [],
-      );
-      // A seat reduction scheduled for the next renewal limits these too.
-      const scheduledSeats = plan.adopt.length > 0 ? await readScheduledSeats(tx, clinicId) : null;
-      for (const userId of plan.adopt) {
-        if (alreadySeated.has(userId) || userId === clinic.ownerClerkUserId) continue;
-        const summary = await summaryIn(tx, clinicId, clinic.surgeonSeats);
-        if (!hasFreeSeat(summary) || scheduledReductionBlocks(summary, scheduledSeats)) break;
-        await tx.seatAllocation.create({ data: { clinicId, clerkUserId: userId, syncState: "SYNCED", reservedAt: now }, select: { id: true } });
-        adopted += 1;
-      }
-      if (adopted > 0) because.push(`${plural(adopted, "person who was waiting was", "people who were waiting were")} given a seat`);
 
       if (plan.ownerLeft && expectedOwner !== null && clinic.ownerClerkUserId === expectedOwner) {
         await tx.clinic.update({ where: { id: clinicId }, data: { ownerClerkUserId: null }, select: { id: true } });
@@ -530,6 +508,6 @@ export async function applySeatCheck(
       const body = `Seats checked against the clinic's people: ${because.join("; ")}. Now ${seatCountWords(summary)}.`;
       await tx.clinicNote.create({ data: { clinicId, kind: "STATUS", body, authorName: SEATS_AUTHOR }, select: { id: true } });
     }
-    return { released, converted, adopted, ownerCleared, summary };
+    return { released, converted, ownerCleared, summary };
   });
 }

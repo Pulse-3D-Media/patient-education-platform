@@ -501,6 +501,53 @@ export async function removePerson(args: { clinicId: string; targetUserId: unkno
 }
 
 /**
+ * An office admin takes a seat away from someone, who stays in the clinic
+ * (2026-12-02: with everyone needing a seat, removing someone was the only
+ * way to free one). From their next request they cannot open the library or
+ * send anything; the seat is free for someone else.
+ *
+ * Not the account owner's seat (the owner is given any free seat the moment
+ * they open the library, so taking it would only hand it straight back), and
+ * not your own (nobody but the owner could ever give up their own seat).
+ *
+ * Links the person already sent keep working: a link carries the clinic and
+ * the name it was made with, never a live seat. A printed QR code in their
+ * name keeps working too, and its new links name only the clinic (the rule
+ * for a surgeon who loses their seat; see "Printed QR codes").
+ *
+ * The admin check and the clinic come from the server (the action), and are
+ * asked again under the admin-change lock, like removePerson. The seat is
+ * let go under the clinic's row lock with its log entry in the same
+ * transaction (releaseSeat). Safe to repeat: a second press finds no seat,
+ * changes nothing, logs nothing, and says so. Clerk is only read.
+ */
+export async function takeSeatAway(args: { clinicId: string; targetUserId: unknown; actor: Actor }): Promise<Outcome> {
+  const clinic = await clinicFor(args.clinicId);
+  if (!clinic) return { ok: false, message: "Your clinic could not be found. Sign in again and try once more." };
+  const targetUserId = typeof args.targetUserId === "string" ? args.targetUserId : "";
+
+  return underAdminLock(args.clinicId, async () => {
+    const refusal = await actorStillAdmin(clinic.orgId, args.actor);
+    if (refusal) return refusal;
+
+    const member = await memberOf(clinic.orgId, targetUserId);
+    if (member === null) return { ok: false, message: NOT_SAVED };
+    if (member === "not-a-member") return { ok: false, message: NOT_IN_CLINIC };
+    if (member.userId === clinic.ownerClerkUserId) {
+      return { ok: false, message: "The account owner's seat cannot be taken away. Make someone else the account owner first." };
+    }
+    if (member.userId === args.actor.userId) return { ok: false, message: "You cannot take away your own seat. Ask another admin to do it." };
+
+    const { released } = await releaseSeat(args.clinicId, member.userId, {
+      authorName: byAdmin(args.actor),
+      describe: (summary) => `Seat taken away from ${member.name}, who stays in the clinic. Now ${seatCountWords(summary)}.`,
+    });
+    if (!released) return { ok: true, message: `${member.name} holds no seat, so nothing was changed.` };
+    return { ok: true, message: `${member.name} no longer holds a seat, so they can no longer open the library. They stay in your clinic, and their seat is free.` };
+  });
+}
+
+/**
  * The clinic's open invitations, newest first, for the overview's
  * "Invitation not accepted yet". A read only: nothing is checked, changed or
  * let go here (the People page's seat check does that). Empty for a clinic
@@ -563,6 +610,20 @@ export async function giveSeat(args: { clinicId: string; targetUserId: unknown; 
   }
   if (!result.held) return { ok: false, message: result.scheduledSeats !== undefined ? scheduledSeatsMessage(result.scheduledSeats) : seatsFullMessage(result.summary) };
   return { ok: true };
+}
+
+/**
+ * The sentence Billing adds after a plan change has gone through, when seats
+ * are free: seats never fill themselves (Evan, 2026-12-02), so someone
+ * waiting is not seated until an admin gives them one on People (the People
+ * page names who is waiting). Empty when no seat is free. A plain read of
+ * our own seat table: no lock, no Clerk.
+ */
+export async function freeSeatsNote(clinicId: string): Promise<string> {
+  const summary = await getSeatSummary(clinicId);
+  if (!summary || summary.free <= 0) return "";
+  const seats = summary.free === 1 ? "1 seat is free" : `${summary.free} seats are free`;
+  return ` ${seats}. Nobody is given one by themselves: give each to someone on the People page, where you can see who is waiting.`;
 }
 
 /** The first words of the log entry when the account owner is given a free seat on opening the library. */

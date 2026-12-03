@@ -27,7 +27,7 @@ A person with no row is **waiting for a seat**, and is **shut out of the library
   Each library page (home, a category, search, a video's watch page) already read the person's seat in the same `Promise.all` as its videos; it now draws `NoSeatPage` (`app/library/NoSeatPage.tsx`) when there is none, before anything playable is drawn (`librarySeat()` in `app/library/seat-help.ts`).
   So someone holding a seat makes no extra database read and no Clerk call on the way to a playing video.
   The library's actions (favourite, counting a play, refreshing a playing video's address) ask `requireLibrarySeat()` in `lib/library-seat.ts`, one indexed read of our own seat row at that clinic; Send and Show QR were already refused without a seat by `createShare()` under a lock, and the Send panel's name change by `setOwnPatientName()`.
-  A seat let go (someone removed, or a seat row gone) shuts that person out at their very next request; a video already loaded on their screen plays on until its signed address runs out, and is not renewed.
+  A seat let go (someone removed, a seat taken away, or a seat row gone) shuts that person out at their very next request; a video already loaded on their screen plays on until its signed address runs out, and is not renewed.
   The page's words come from `noSeatHelp()` in `lib/seats.ts`: a member is told to ask their office admin, an office admin (or the owner with no seat free) gets Go to People and Go to Billing, and every version has Sign out.
   An invitation made outside our page (Clerk's dashboard) holds no seat, so its person lands on that page until someone gives them one.
   Pulse staff have no way into a clinic's library of their own: they see it as members of whichever clinic is active for them, and need a seat there like anyone else; `/pulse` itself is unchanged.
@@ -47,7 +47,10 @@ A person with no row is **waiting for a seat**, and is **shut out of the library
   It runs only on the no-seat path, never for someone who holds a seat, and never asks Clerk.
   A seat someone holds or was invited to is never taken, and nothing is ever bought on the owner's behalf: when every seat is taken the owner is shut out of the library like anyone else, and the no-seat page points them at People (free a seat) and Billing (add one, with the price shown before it is bought).
   Any office admin may give the owner a seat on People, and the owner may take one with **Take a seat** on their own row or on the no-seat page (`takeMySeatAction()`, which is Give a seat on People for themselves, with the same checks).
-  There is no "give up my seat" any more (only the owner ever could), and no way yet to take a seat from someone without removing them: today a seat is freed only by removing someone from the clinic (whether to add a way is waiting on a decision).
+  There is no "give up my seat" any more (only the owner ever could).
+  An office admin frees someone else's seat with **Take seat away** on `/admin/people` (`takeSeatAway()` in `lib/seat-changes.ts`, 2026-12-02): the person stays in the clinic, is shut out of the library at their next request, the seat is free, and the change is logged; not the owner's seat and not your own, under the admin-change lock and the clinic's row lock, safe to repeat.
+  Links the person already sent keep working (a link carries the clinic and the name it was made with, not a live seat), and a printed QR code in their name keeps working with new links naming only the clinic (see "Printed QR codes").
+  Or an admin removes someone from the clinic, which frees their seat too.
 - **Invitations are sent from `/admin/people`, or from setup's team step, never before the clinic is paid for.**
   Setup's team step (`/onboarding/setup/team`) has one email box per seat nobody holds and no invitation holds, and sends each address through People's own invite action, always as a member (nothing about admins is asked in setup); each address is answered on its own, so a bad, repeated or already-invited address keeps its box with the reason under it.
   One press tries no more addresses than there are free seats (at least one, so People's own check against Clerk still runs when none is free), and any address past that gets People's "all seats are taken" sentence without a call to Clerk.
@@ -73,11 +76,14 @@ A person with no row is **waiting for a seat**, and is **shut out of the library
   Every function there looks the clinic's own organization up from the clinic's row and checks with Clerk that the person is a member of **that** organization (or, for an invitation, that it is open in that organization) before anything is written, so an id sent by the browser can never reach into another clinic.
 - **Nobody is removed or relabelled to make the numbers fit.**
   Removing someone is an admin's choice on `/admin/people` (never the owner, never yourself); it frees their seat, and the admin is told they can no longer open the library.
-  People in the clinic before this model (including anyone once marked "staff") are shown as waiting for a seat, and are given one only when one is free.
+  People in the clinic before this model (including anyone once marked "staff") are shown as waiting for a seat, and are given one only by an office admin (or, for the owner, on opening the library with one free).
   The Clerk `kind` label those people may still carry is ignored.
-- **`checkSeats(clinicId)` brings the tables back into line with Clerk** (`planSeatCheck()` decides, `applySeatCheck()` does it under the lock and counts again before each seat it gives).
-  It turns accepted invitations into seats, records invitation ids a failed request left out, lets go the seat of someone who has left, lets go holds whose invitation Clerk says was revoked or expired (asked one by one before any hold is let go; a hold is kept whenever Clerk cannot be asked), gives free seats to people waiting (oldest member first, the account owner included since 2026-12-02), and clears the owner when the owner has left.
-  It never removes anyone, never gives more seats than the plan has, and writes nothing (and logs nothing) when there is nothing to put right.
+- **`checkSeats(clinicId)` brings the tables back into line with Clerk** (`planSeatCheck()` decides, `applySeatCheck()` does it under the lock).
+  It turns accepted invitations into seats, records invitation ids a failed request left out, lets go the seat of someone who has left, lets go holds whose invitation Clerk says was revoked or expired (asked one by one before any hold is let go; a hold is kept whenever Clerk cannot be asked), and clears the owner when the owner has left.
+  **It never gives a free seat to anyone waiting** (Evan, 2026-12-02: seats never fill themselves; it used to, oldest member first, which would have handed a seat taken away straight back): a free seat stays free until an office admin presses Give a seat on People, or the owner opens the library with one free.
+  So after a seat is bought on Billing, nobody is seated by themselves: Billing's confirmation says how many seats are free and to give them on People, and People names who is waiting next to how many seats are free.
+  A person who joins through an invitation from our form still arrives with the seat their invitation held; one invited from Clerk's own dashboard arrives waiting, even with a seat free.
+  It never removes anyone, never gives anyone a seat except an invitation's own, and writes nothing (and logs nothing) when there is nothing to put right.
   An empty member list from Clerk is treated as "could not say".
   There are no background jobs, so it runs when the Clerk webhook reports a membership change or a deleted organization (see "Roles"), when `/admin/people` or a clinic's `/pulse` page is opened, after a handoff, and **before anyone is told a clinic is full**.
 - **Seats cannot be lowered below the number taken without saying so.**

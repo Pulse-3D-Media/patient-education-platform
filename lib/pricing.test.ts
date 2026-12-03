@@ -657,13 +657,24 @@ describe("the seat price shape (decided 2026-11-23)", () => {
 
   describe("extraSeatWords", () => {
     it("says what each seat after the first costs, from the version, monthly and yearly", () => {
-      expect(extraSeatWords({ extraSeatCents: 2000, yearlyMonths: 10 }, "MONTH")).toBe("Each seat after the first is $20.00 a month.");
-      expect(extraSeatWords({ extraSeatCents: 2000, yearlyMonths: 10 }, "year")).toBe("Each seat after the first is $200.00 a year.");
-      expect(extraSeatWords({ extraSeatCents: 3500, yearlyMonths: 12 }, "YEAR")).toBe("Each seat after the first is $420.00 a year.");
+      expect(extraSeatWords({ extraSeatCents: 2000, yearlyMonths: 10, foundingDiscountBp: 0 }, "MONTH")).toBe("Each seat after the first is $20.00 a month.");
+      expect(extraSeatWords({ extraSeatCents: 2000, yearlyMonths: 10, foundingDiscountBp: 0 }, "year")).toBe("Each seat after the first is $200.00 a year.");
+      expect(extraSeatWords({ extraSeatCents: 3500, yearlyMonths: 12, foundingDiscountBp: 0 }, "YEAR")).toBe("Each seat after the first is $420.00 a year.");
+    });
+    it("with the founding offer, names the same discounted amount the quote charges", () => {
+      const config = { ...DEFAULT_PRICING_CONFIG, extraSeatCents: 2000, foundingDiscountBp: 1250 };
+      for (const interval of ["month", "year"] as const) {
+        const result = quote(config, { seats: 3, categories: ["KNEE"], interval, founding: true, practiceType: "clinic", sellable: ["KNEE"] });
+        if (!result.ok || !result.quote.amounts) throw new Error("should quote");
+        const charged = result.quote.amounts.extraSeatCents as number;
+        expect(extraSeatWords(config, interval, true)).toBe(`Each seat after the first is ${formatCents(charged)} ${interval === "year" ? "a year" : "a month"}.`);
+      }
+      expect(extraSeatWords(config, "month", true)).toBe("Each seat after the first is $17.50 a month.");
+      expect(extraSeatWords(config, "month")).toBe("Each seat after the first is $20.00 a month.");
     });
     it("says nothing on a version with no extra-seat price, either interval", () => {
-      expect(extraSeatWords({ extraSeatCents: null, yearlyMonths: 10 }, "MONTH")).toBe("");
-      expect(extraSeatWords({ yearlyMonths: 10 }, "YEAR")).toBe("");
+      expect(extraSeatWords({ extraSeatCents: null, yearlyMonths: 10, foundingDiscountBp: 0 }, "MONTH")).toBe("");
+      expect(extraSeatWords({ yearlyMonths: 10, foundingDiscountBp: 0 }, "YEAR")).toBe("");
     });
   });
 

@@ -512,9 +512,8 @@ export function quote(config: PricingConfig, input: QuoteInput): QuoteResult {
   // The seat price shape: the ladder price above covers the first seat, and each seat after it adds the extra-seat
   // price for the interval (a year is the same number of months), rounded once the same way. The old shape charges
   // every seat the ladder price.
-  const extraSeat = typeof config.extraSeatCents === "number";
-  const extraSeatListCents = extraSeat ? (config.extraSeatCents as number) * months : 0;
-  const extraSeatCents = extraSeat ? roundedDivide(extraSeatListCents * (MAX_BP - foundingDiscountBp), MAX_BP) : null;
+  const extraSeatListCents = typeof config.extraSeatCents === "number" ? config.extraSeatCents * months : 0;
+  const extraSeatCents = extraSeatChargeCents(config, input.interval, input.founding);
   const totalCents = extraSeatCents === null ? perSeatCents * input.seats : perSeatCents + extraSeatCents * (input.seats - 1);
   const savingsCents =
     extraSeatCents === null
@@ -622,10 +621,31 @@ export function priceBreakdown(
  * "Each seat after the first is $20.00 a month." (a yearly plan: the yearly amount, "a year"). Empty on a version with
  * no extra-seat price, where every seat costs the same and the total already says it.
  */
-export function extraSeatWords(config: Pick<PricingConfig, "extraSeatCents" | "yearlyMonths">, interval: Interval | "MONTH" | "YEAR"): string {
-  if (typeof config.extraSeatCents !== "number") return "";
+export function extraSeatWords(
+  config: Pick<PricingConfig, "extraSeatCents" | "yearlyMonths" | "foundingDiscountBp">,
+  interval: Interval | "MONTH" | "YEAR",
+  founding = false,
+): string {
+  const cents = extraSeatChargeCents(config, interval, founding);
+  if (cents === null) return "";
   const yearly = interval === "year" || interval === "YEAR";
-  return `Each seat after the first is ${formatCents(config.extraSeatCents * (yearly ? config.yearlyMonths : 1))} ${yearly ? "a year" : "a month"}.`;
+  return `Each seat after the first is ${formatCents(cents)} ${yearly ? "a year" : "a month"}.`;
+}
+
+/**
+ * What one seat after the first is charged for the interval: the version's extra-seat price times the months, less the
+ * founding offer when it applies, rounded once. Null on a version with no extra-seat price. quote() uses this very
+ * function, so the Seats sentence and the total can never disagree.
+ */
+export function extraSeatChargeCents(
+  config: Pick<PricingConfig, "extraSeatCents" | "yearlyMonths" | "foundingDiscountBp">,
+  interval: Interval | "MONTH" | "YEAR",
+  founding: boolean,
+): number | null {
+  if (typeof config.extraSeatCents !== "number") return null;
+  const months = interval === "year" || interval === "YEAR" ? config.yearlyMonths : 1;
+  const discountBp = founding ? config.foundingDiscountBp : 0;
+  return roundedDivide(config.extraSeatCents * months * (MAX_BP - discountBp), MAX_BP);
 }
 
 /** The same lines run together as one sentence, for places with room for a single line of text. */

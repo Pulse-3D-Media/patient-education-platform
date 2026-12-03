@@ -267,7 +267,7 @@ Keep them separate from the start, because each is gated by a different role and
 | Surface | Who | Device | Access |
 |---|---|---|---|
 | `app/watch/[code]` | **The patient** | Their own phone | Public, no login, ever |
-| `app/library` | **The surgeon**, in the room | Tablet or phone | Clerk sign-in, any member of an open clinic; Send only for someone holding a seat |
+| `app/library` | **The surgeon**, in the room | Tablet or phone | Clerk sign-in, a member of an open clinic who holds a seat; anyone without one gets the no-seat page, the account owner and admins included |
 | `app/admin` | **The office manager** | Desktop | Clerk sign-in, `org:admin` of the clinic (see Roles). Every page but `/admin/billing` also needs the clinic to be open (see the billing exception below) |
 | `app/pulse` | **Pulse 3D staff** (Evan and Van) | Desktop | Clerk sign-in plus `isPulseStaff()`. Anyone else gets not-found. |
 
@@ -277,7 +277,7 @@ Its words are fixed and are not changed without asking.
 Read `docs/areas/patient-page.md` before touching it (the box and its record, the deadline line, paused links, expiry), and `docs/areas/printed-qr-codes.md` for `app/q`.
 
 **`app/library` is the exam-room surface:** tablet-first, rows of videos, a card opens the video's watch page paused, Play and Send are separate one-tap actions, and it shows only what the clinic's plan allows.
-Only someone holding a seat gets Send.
+Everyone needs a seat to use it (Evan, 2026-12-02: "Everyone needs a seat"; without one, "Shut out"): every page and action checks the seat on the server, and someone without one sees only the no-seat page.
 No number about hearts or plays is ever shown on the clinic side, and no price is ever shown in the library.
 Read `docs/areas/library.md`.
 

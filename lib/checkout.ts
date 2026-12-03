@@ -158,7 +158,7 @@ export async function startCheckout(args: {
   if (result.quote.band === "enterprise" || !amounts) {
     return {
       kind: "refused",
-      message: `More than ${pricing.config.seats.clinicMax} surgeon seats is set up by Pulse 3D by agreement, so there is no card payment for it here. ${PULSE_CONTACT_WORDS}`,
+      message: `More than ${pricing.config.seats.clinicMax} seats is set up by Pulse 3D by agreement, so there is no card payment for it here. ${PULSE_CONTACT_WORDS}`,
     };
   }
 
@@ -195,6 +195,8 @@ export async function startCheckout(args: {
     surgeonSeats: selection.seats,
     interval: selection.interval,
     perSeatCents: amounts.perSeatCents,
+    // The seat price shape's extra-seat amount, or null on the old shape. Stripe charges it as a second line (chargeLines).
+    extraSeatCents: amounts.extraSeatCents,
     totalCents: amounts.totalCents,
     acceptedById: actor.id,
     acceptedByName: actor.name,
@@ -225,6 +227,7 @@ export async function startCheckout(args: {
       clinicId,
       planId,
       perSeatCents: input.perSeatCents,
+      extraSeatCents: input.extraSeatCents ?? null,
       seats: input.surgeonSeats,
       interval: input.interval,
       description,

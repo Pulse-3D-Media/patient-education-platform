@@ -12,7 +12,6 @@ import { refreshPlaybackAction } from "../../[category]/actions";
 import { recordLibraryPlayAction } from "../../actions";
 import { useLibrary } from "../../LibraryBrowser";
 import type { LibraryItem } from "../../library-item";
-import { NoSeatNote } from "../../NoSeatNote";
 import { Thumbnail } from "../../VideoCard";
 
 /** The video's category, as the channel line under the title shows it. */
@@ -171,7 +170,6 @@ export function WatchView({
             </button>
           )}
         </div>
-        {!library.send && <NoSeatNote help={library.seatHelp} className="mt-3" />}
       </div>
 
       {/* The right column: beside the video, scrolling on its own, when the screen is wide and sideways; under it otherwise.

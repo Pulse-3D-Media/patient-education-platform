@@ -1,7 +1,5 @@
 "use client";
 
-import { useLibrary } from "../LibraryBrowser";
-import { NoSeatNote } from "../NoSeatNote";
 import type { LibraryItem } from "../library-item";
 import { VideoCard } from "../VideoCard";
 
@@ -17,11 +15,8 @@ import { VideoCard } from "../VideoCard";
  * A page only renders this when there is at least one video.
  */
 export function VideoGrid({ videos }: { videos: LibraryItem[] }) {
-  const { send, seatHelp } = useLibrary();
-
   return (
     <>
-      {!send && <NoSeatNote help={seatHelp} lead="Play any video here." className="mb-5" />}
       <ul className="grid grid-cols-1 gap-5 sm:grid-cols-2 2xl:grid-cols-3">
         {videos.map((video) => (
           <li key={video.id}>

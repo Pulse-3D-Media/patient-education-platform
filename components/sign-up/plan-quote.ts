@@ -39,8 +39,10 @@ export function quotePlan(config: PricingConfig, options: CategoryOption[], plan
 
 /** "Knee, Shoulder, Hip" from a plan's categories, in the names the server handed down. */
 export function categoryNames(options: CategoryOption[], categories: string[]): string {
-  return options
-    .filter((option) => categories.includes(option.value))
-    .map((option) => option.label)
-    .join(", ");
+  return categoryLabels(options, categories).join(", ");
+}
+
+/** The same names as a list, in the picker's order, for the price breakdown (priceBreakdown in lib/pricing.ts). */
+export function categoryLabels(options: CategoryOption[], categories: string[]): string[] {
+  return options.filter((option) => categories.includes(option.value)).map((option) => option.label);
 }

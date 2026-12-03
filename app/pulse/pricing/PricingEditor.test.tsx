@@ -1,6 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import { CATEGORY_VALUES, DEFAULT_PRICING_CONFIG, type PricingConfig } from "@/lib/pricing";
+import { OLD_SHAPE_PRICING } from "@/lib/pricing.fixtures";
 import { ActivationConfirmation, PricingEditor, type EditorVersion } from "./PricingEditor";
 
 /**
@@ -35,6 +36,18 @@ function version(overrides: Partial<EditorVersion> & { config: PricingConfig | n
 }
 
 describe("PricingEditor", () => {
+  it("shows the extra-seat price, blank for a version saved the old way, and greys out the seats for a hospital", () => {
+    const fresh = renderToStaticMarkup(<PricingEditor versions={[]} availability={ALL_SELLABLE} source={{ kind: "estimate" }} />);
+    expect(fresh).toContain("Each extra seat, per month");
+    expect(fresh).toMatch(/id="extraSeatCents"[^>]*value="20.00"/);
+    const old = renderToStaticMarkup(
+      <PricingEditor versions={[]} availability={ALL_SELLABLE} source={{ kind: "version", version: 1, config: OLD_SHAPE_PRICING }} />,
+    );
+    expect(old).toMatch(/id="extraSeatCents"[^>]*value=""/);
+    // The seat box starts enabled for a clinic; Hospital is a button press, so its greying out is checked in the browser.
+    expect(fresh).not.toMatch(/id="calcSeats"[^>]*disabled=""/);
+  });
+
   it("opens on the built-in defaults when nothing is active, and says so", () => {
     const html = renderToStaticMarkup(<PricingEditor versions={[]} availability={ALL_SELLABLE} source={{ kind: "estimate" }} />);
     expect(html).toContain("No version is active yet.");

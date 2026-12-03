@@ -13,7 +13,8 @@ import { VideoGrid } from "../[category]/VideoGrid";
 import { CategoryTabs } from "../CategoryTabs";
 import { toLibraryItems } from "../items";
 import { LibraryBrowser } from "../LibraryBrowser";
-import { seatHelpFor } from "../seat-help";
+import { NoSeatPage } from "@/app/library/NoSeatPage";
+import { librarySeat, seatHelpFor } from "@/app/library/seat-help";
 
 /**
  * What the search box in the top bar finds: every video this clinic may
@@ -42,11 +43,16 @@ export default async function SearchPage({ searchParams }: PageProps<"/library/s
   if (!access || !access.open) return <ClinicClosed status={access?.status ?? clinic.status} clinicName={clinic.name} billingLink={clinic.isAdmin} />;
 
   const { userId } = await auth();
-  const [videos, seat, list] = await Promise.all([
+  const [videos, seatRead, list] = await Promise.all([
     searchUsableVideos(access, query, SEARCH_LIMIT),
     userId ? getSeatFor(clinic.id, userId) : null,
     getCategoryList(),
   ]);
+
+  // No seat, no library (2026-12-02): the calm no-seat page instead, before anything is drawn. The seat was read above,
+  // side by side with the rest, so someone holding one waits for nothing extra; an owner without one is given a free one here.
+  const seat = await librarySeat(clinic, userId, seatRead);
+  if (!seat) return <NoSeatPage clinicName={clinic.name} help={await seatHelpFor(clinic)} />;
   const heartedIds = userId ? await listFavoriteIdsAmong(clinic.id, userId, videos.map((video) => video.id)) : [];
   const items = toLibraryItems(videos);
 
@@ -59,10 +65,9 @@ export default async function SearchPage({ searchParams }: PageProps<"/library/s
         {items.length > 0 ? (
           <LibraryBrowser
             heartedIds={heartedIds}
-            // Only people holding a seat send links; everyone can browse and play. The Send action checks the seat again.
+            // Only people holding a seat reach this far. The Send action checks the seat again.
             canSend={seat !== null}
             clinicName={clinic.name}
-            seatHelp={await seatHelpFor(clinic, seat)}
           >
             <VideoGrid videos={items} />
           </LibraryBrowser>

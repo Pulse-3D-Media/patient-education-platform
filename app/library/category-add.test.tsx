@@ -64,6 +64,8 @@ beforeAll(async () => {
   for (const [who, categories] of [[withIt, ["KNEE", key]], [without, ["KNEE"]]] as const) {
     const clinic = await prisma.clinic.create({ data: { name: who.name, clerkOrgId: who.org, status: "ACTIVE", categories: [...categories] }, select: { id: true } });
     clinicIds.push(clinic.id);
+    // Everyone needs a seat to use the library (2026-12-02), so the signed-in tester holds one.
+    await prisma.seatAllocation.create({ data: { clinicId: clinic.id, clerkUserId: "user_vitest", syncState: "SYNCED" } });
   }
 });
 
@@ -72,6 +74,7 @@ beforeEach(() => {
 });
 
 afterAll(async () => {
+  await prisma.seatAllocation.deleteMany({ where: { clinicId: { in: clinicIds } } });
   await prisma.clinic.deleteMany({ where: { id: { in: clinicIds } } });
   await prisma.categoryConfig.deleteMany({ where: { category: key } });
   await prisma.$disconnect();

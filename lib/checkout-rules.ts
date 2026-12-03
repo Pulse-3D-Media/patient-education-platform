@@ -61,9 +61,9 @@ export function readPlanSelection(formData: FormData, known: Category[] = CATEGO
   const categories = known.filter((category) => rawCategories.includes(category));
 
   const seatsText = String(formData.get("seats") ?? "").trim();
-  if (!/^\d{1,5}$/.test(seatsText)) return { ok: false, error: "Surgeon seats must be a whole number." };
+  if (!/^\d{1,5}$/.test(seatsText)) return { ok: false, error: "Seats must be a whole number." };
   const seats = Number(seatsText);
-  if (seats < 1 || seats > MAX_QUOTE_SEATS) return { ok: false, error: "Surgeon seats must be at least 1." };
+  if (seats < 1 || seats > MAX_QUOTE_SEATS) return { ok: false, error: "Seats must be at least 1." };
 
   const intervalText = String(formData.get("interval") ?? "");
   if (intervalText !== "MONTH" && intervalText !== "YEAR") return { ok: false, error: "Choose monthly or yearly." };
@@ -85,6 +85,8 @@ export type PlanShape = {
   surgeonSeats: number;
   interval: BillingInterval;
   perSeatCents: number;
+  /** The seat price shape's extra-seat amount. Null or left out on the old shape. */
+  extraSeatCents?: number | null;
   totalCents: number;
   /** Bought as the full library, which includes categories added later too. Left out, false (as on every plan before it). */
   fullLibrary?: boolean;
@@ -99,6 +101,7 @@ export function samePlanShape(a: PlanShape, b: PlanShape): boolean {
     a.surgeonSeats === b.surgeonSeats &&
     a.interval === b.interval &&
     a.perSeatCents === b.perSeatCents &&
+    (a.extraSeatCents ?? null) === (b.extraSeatCents ?? null) &&
     a.totalCents === b.totalCents &&
     // A full-library plan and an ordinary plan of the same categories are different purchases:
     // only the first gains categories added later, so one is never reused for the other.

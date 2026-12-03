@@ -1,6 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
-import { DEFAULT_PRICING_CONFIG, quote, type QuoteAmounts } from "@/lib/pricing";
+import { DEFAULT_PRICING_CONFIG, quote, type PricingConfig, type QuoteAmounts } from "@/lib/pricing";
+import { OLD_SHAPE_PRICING } from "@/lib/pricing.fixtures";
 import type { CategoryOption } from "./checkout-view";
 import { CategoryChoices, RunningTotal } from "./PlanFields";
 
@@ -16,9 +17,12 @@ import { CategoryChoices, RunningTotal } from "./PlanFields";
  * the database, is in checkout-pages.test.tsx.
  */
 
-/** Two categories at the default prices, three seats, monthly: $89 a seat, $267 in all. */
-function amounts(): QuoteAmounts {
-  const result = quote(DEFAULT_PRICING_CONFIG, {
+/** The default ladder saved the old way (no extra-seat price): every seat at the ladder price. */
+const OLD_SHAPE = OLD_SHAPE_PRICING;
+
+/** Two categories, three seats, monthly. Old shape: $89 a seat, $267 in all. Seat price shape: $89 + 2 x $20 = $129. */
+function amounts(config: PricingConfig = OLD_SHAPE): QuoteAmounts {
+  const result = quote(config, {
     seats: 3,
     categories: ["KNEE", "HIP"],
     interval: "month",
@@ -34,6 +38,16 @@ const bar = (props: Partial<Parameters<typeof RunningTotal>[0]> = {}) =>
   renderToStaticMarkup(<RunningTotal heading="Total" amounts={amounts()} tooManySeats={false} clinicMax={10} {...props} />);
 
 describe("RunningTotal", () => {
+  it("on the seat price shape, gives the first seat and each extra seat apart, and the total they make", () => {
+    const html = bar({ amounts: amounts(DEFAULT_PRICING_CONFIG) });
+    expect(html).toContain("$129.00");
+    expect(html).toContain("First seat: $89.00 a month. 2 extra seats at $20.00 each: $40.00 a month.");
+    // Given what the first seat buys, the line names it.
+    expect(bar({ amounts: amounts(DEFAULT_PRICING_CONFIG), what: { fullLibrary: false, names: ["Knee", "Hip"] } })).toContain(
+      "Knee, Hip, first seat: $89.00 a month. 2 extra seats at $20.00 each: $40.00 a month. In US dollars.",
+    );
+  });
+
   it("is pinned to the bottom of the screen, says Total, the total and the price per seat, and never estimate", () => {
     const html = bar();
     expect(html).toMatch(/data-running-total=""[^>]*class="sticky bottom-0/);
@@ -42,7 +56,7 @@ describe("RunningTotal", () => {
     expect(html).not.toMatch(/estimate/i);
     expect(html).toContain("$267.00");
     expect(html).toContain("per month");
-    expect(html).toContain("$89.00 per surgeon seat per month, times 3 seats.");
+    expect(html).toContain("$89.00 per seat a month, times 3 seats.");
     // The number carries the class whose flash runs when it changes.
     expect(html).toMatch(/class="running-total[^"]*"[^>]*>\$267\.00/);
   });
@@ -54,13 +68,13 @@ describe("RunningTotal", () => {
 
   it("with nothing to price, says what to pick and shows no amount", () => {
     const html = bar({ amounts: null });
-    expect(html).toContain("Pick at least one category and one surgeon seat to see the total.");
+    expect(html).toContain("Pick at least one category and one seat to see the total.");
     expect(html).not.toMatch(/\$\d/);
   });
 
   it("with more seats than a card plan covers, points at Pulse 3D and shows no amount", () => {
     const html = bar({ tooManySeats: true });
-    expect(html).toContain("More than 10 surgeon seats is set up by Pulse 3D by agreement");
+    expect(html).toContain("More than 10 seats is set up by Pulse 3D by agreement");
     expect(html).not.toMatch(/\$\d/);
   });
 });

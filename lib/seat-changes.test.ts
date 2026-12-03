@@ -7,7 +7,7 @@ import { setClinicOwner } from "./db/clinics";
 import { prisma } from "./db/client";
 import { listNotesForClinic } from "./db/notes";
 import * as seatsDb from "./db/seats";
-import { checkSeats, giveSeat, handOffOwner, inviteSomeone, releaseOwnSeat, removePerson, resendInvitation, revokeInvitation, setAdmin, setOwnerByStaff, setOwnPatientName, setPatientName } from "./seat-changes";
+import { checkSeats, freeSeatsNote, giveSeat, handOffOwner, seatOwnerOnArrival, inviteSomeone, removePerson, resendInvitation, revokeInvitation, setAdmin, setOwnerByStaff, setOwnPatientName, setPatientName, takeSeatAway } from "./seat-changes";
 import { PENDING_WINDOW_MS } from "./seats";
 import { fakeClerk } from "./testing/fake-clerk";
 import * as ownerEmail from "./owner-email";
@@ -226,14 +226,17 @@ describe("an invitation after it is sent", () => {
     expect(await holdsOf(clinicId)).toHaveLength(1);
   });
 
-  it("an invitation made in Clerk's own panel holds no seat: its person arrives waiting, and gets a seat when one is free", async () => {
-    const { clinicId, orgId } = await makeClinic(1);
+  it("an invitation made in Clerk's own panel holds no seat: its person arrives waiting, even with a seat free, until an admin gives one", async () => {
+    // Two seats: the account owner, who needs one too (2026-12-02), and the person arriving.
+    const { clinicId, orgId, actor } = await makeClinic(2);
     const outside = fakeClerk.inviteOutsideTheApp(orgId, "outside@example.test");
     expect((await checkSeats(clinicId)).invitations).toEqual([expect.objectContaining({ id: outside, holdsSeat: false })]);
 
     const arrival = user();
     fakeClerk.acceptInvitation(orgId, outside, arrival);
-    // The seat was free, so the check seats them. Had it been full, they would be waiting.
+    // A seat is free, but seats never fill themselves (2026-12-02): they wait, and land on the no-seat page.
+    expect((await checkSeats(clinicId)).people.find((person) => person.userId === arrival)?.seat).toBe("waiting");
+    expect(await giveSeat({ clinicId, targetUserId: arrival, actor })).toEqual({ ok: true });
     expect((await checkSeats(clinicId)).people.find((person) => person.userId === arrival)?.seat).toBe("held");
   });
 
@@ -328,20 +331,42 @@ describe("people already in the clinic", () => {
     expect(await seatsOf(clinicId)).toEqual([a]);
   });
 
-  it("the owner decides for themselves whether to take a seat, and only the owner may go without one", async () => {
+  it("Billing's note after a change says how many seats are free and that nobody is given one by themselves", async () => {
+    const { clinicId, owner } = await makeClinic(3);
+    await seatsDb.reserveSeat(clinicId, owner);
+    expect(await freeSeatsNote(clinicId)).toBe(" 2 seats are free. Nobody is given one by themselves: give each to someone on the People page, where you can see who is waiting.");
+    await seatsDb.reserveSeat(clinicId, user());
+    expect(await freeSeatsNote(clinicId)).toContain(" 1 seat is free.");
+    await seatsDb.reserveSeat(clinicId, user());
+    expect(await freeSeatsNote(clinicId)).toBe("");
+  });
+
+  it("two admins giving the last free seat to two different people at once: one wins, the other is told plainly, never two seats", async () => {
+    const [a, b, admin] = [user(), user(), user()];
+    const { clinicId, owner, actor } = await makeClinic(2, [{ userId: a }, { userId: b }, { userId: admin, role: "org:admin" }]);
+    await seatsDb.reserveSeat(clinicId, owner);
+
+    const results = await Promise.all([
+      giveSeat({ clinicId, targetUserId: a, actor }),
+      giveSeat({ clinicId, targetUserId: b, actor: { userId: admin, name: "Ada Admin" } }),
+    ]);
+    expect(results.filter((result) => result.ok)).toHaveLength(1);
+    expect(results.find((result) => !result.ok)).toMatchObject({ ok: false, message: expect.stringContaining("All 2 seats are taken") });
+    const seated = await seatsOf(clinicId);
+    expect(seated).toHaveLength(2);
+    expect(seated).toContain(owner);
+  });
+
+  it("any admin may give the account owner a seat: no free owner seat, everyone needs one (2026-12-02)", async () => {
     const dr = user();
-    const { clinicId, owner, actor } = await makeClinic(2, [{ userId: dr, role: "org:admin" }]);
+    const { clinicId, owner } = await makeClinic(2, [{ userId: dr, role: "org:admin" }]);
     const otherAdmin = { userId: dr, name: "Dr Admin" };
 
-    expect(await giveSeat({ clinicId, targetUserId: owner, actor: otherAdmin })).toMatchObject({ ok: false, message: expect.stringContaining("Only the account owner") });
-    expect(await giveSeat({ clinicId, targetUserId: owner, actor })).toEqual({ ok: true });
-    expect(await seatsOf(clinicId)).toContain(owner);
-    expect(await releaseOwnSeat({ clinicId, actor })).toEqual({ ok: true });
-    expect(await seatsOf(clinicId)).not.toContain(owner);
-
-    await seatsDb.reserveSeat(clinicId, dr);
-    expect(await releaseOwnSeat({ clinicId, actor: otherAdmin })).toMatchObject({ ok: false });
-    expect(await seatsOf(clinicId)).toEqual([dr]);
+    expect(await giveSeat({ clinicId, targetUserId: owner, actor: otherAdmin })).toEqual({ ok: true });
+    expect(await seatsOf(clinicId)).toEqual([owner]);
+    // Asked again: still one seat.
+    expect(await giveSeat({ clinicId, targetUserId: owner, actor: otherAdmin })).toEqual({ ok: true });
+    expect(await seatsOf(clinicId)).toEqual([owner]);
   });
 
   it("a person in another clinic cannot be reached from this one", async () => {
@@ -473,20 +498,132 @@ describe("the name patients see", () => {
   });
 });
 
+describe("the account owner opening the library without a seat (2026-12-02: everyone needs one)", () => {
+  it("gives the owner a free seat once, even with two requests at the same moment, with one log entry", async () => {
+    const { clinicId, owner } = await makeClinic(3);
+    const results = await Promise.all([seatOwnerOnArrival(clinicId, owner), seatOwnerOnArrival(clinicId, owner)]);
+    expect(results).toEqual([true, true]);
+    expect(await seatsOf(clinicId)).toEqual([owner]);
+    expect((await logOf(clinicId)).filter((line) => line.includes("given a free seat on opening the library"))).toEqual([
+      "seats: The account owner was given a free seat on opening the library, because everyone needs a seat. Now 1 of 3 seats in use.",
+    ]);
+    // Again later: nothing more.
+    expect(await seatOwnerOnArrival(clinicId, owner)).toBe(true);
+    expect((await logOf(clinicId)).filter((line) => line.includes("given a free seat"))).toHaveLength(1);
+  });
+
+  it("takes nothing from anyone and charges nothing when no seat is free", async () => {
+    const dr = user();
+    const { clinicId, owner } = await makeClinic(1, [{ userId: dr }]);
+    await seatsDb.reserveSeat(clinicId, dr);
+    expect(await seatOwnerOnArrival(clinicId, owner)).toBe(false);
+    expect(await seatsOf(clinicId)).toEqual([dr]);
+    expect((await prisma.clinic.findUniqueOrThrow({ where: { id: clinicId }, select: { surgeonSeats: true } })).surgeonSeats).toBe(1);
+  });
+
+  it("gives nothing to someone who is not the owner (an admin, or an owner replaced a moment ago)", async () => {
+    const admin = user();
+    const { clinicId } = await makeClinic(3, [{ userId: admin, role: "org:admin" }]);
+    expect(await seatOwnerOnArrival(clinicId, admin)).toBe(false);
+    expect(await seatsOf(clinicId)).toEqual([]);
+  });
+});
+
+describe("taking a seat away without removing the person (2026-12-02)", () => {
+  it("frees the seat, keeps the person in the clinic, logs it, and a second press changes nothing", async () => {
+    const dr = user();
+    const { clinicId, orgId, actor } = await makeClinic(2, [{ userId: dr, firstName: "Sam", lastName: "Lee" }]);
+    await seatsDb.reserveSeat(clinicId, dr);
+
+    expect(await takeSeatAway({ clinicId, targetUserId: dr, actor })).toEqual({
+      ok: true,
+      message: "Sam Lee no longer holds a seat, so they can no longer open the library. They stay in your clinic, and their seat is free.",
+    });
+    expect(fakeClerk.isMember(orgId, dr)).toBe(true);
+    expect(await seatsOf(clinicId)).toEqual([]);
+    expect(await seatsDb.getSeatFor(clinicId, dr)).toBeNull();
+    expect((await logOf(clinicId)).at(-1)).toBe("Olive Owner (clinic admin): Seat taken away from Sam Lee, who stays in the clinic. Now 0 of 2 seats in use.");
+
+    const notes = (await logOf(clinicId)).length;
+    expect(await takeSeatAway({ clinicId, targetUserId: dr, actor })).toEqual({ ok: true, message: "Sam Lee holds no seat, so nothing was changed." });
+    expect((await logOf(clinicId)).length).toBe(notes);
+  });
+
+  it("the freed seat can be given to someone else", async () => {
+    const [a, b] = [user(), user()];
+    const { clinicId, actor } = await makeClinic(1, [{ userId: a }, { userId: b }]);
+    await seatsDb.reserveSeat(clinicId, a);
+    expect(await giveSeat({ clinicId, targetUserId: b, actor })).toMatchObject({ ok: false });
+
+    expect(await takeSeatAway({ clinicId, targetUserId: a, actor })).toMatchObject({ ok: true });
+    expect(await giveSeat({ clinicId, targetUserId: b, actor })).toEqual({ ok: true });
+    expect(await seatsOf(clinicId)).toEqual([b]);
+  });
+
+  it("refuses a member, an admin of another clinic, the owner's seat and your own seat, changing nothing", async () => {
+    const [dr, member, admin] = [user(), user(), user()];
+    const { clinicId, owner, actor } = await makeClinic(4, [{ userId: dr }, { userId: member, role: "org:member" }, { userId: admin, role: "org:admin" }]);
+    for (const person of [dr, owner, admin]) await seatsDb.reserveSeat(clinicId, person);
+    const other = await makeClinic(2);
+
+    expect(await takeSeatAway({ clinicId, targetUserId: dr, actor: { userId: member, name: "Mo Member" } })).toMatchObject({ ok: false, message: expect.stringContaining("no longer an admin") });
+    // The other clinic's owner, asking about this clinic: not an admin here. And asking from their own clinic: the person is not in it.
+    expect(await takeSeatAway({ clinicId, targetUserId: dr, actor: other.actor })).toMatchObject({ ok: false, message: expect.stringContaining("no longer an admin") });
+    expect(await takeSeatAway({ clinicId: other.clinicId, targetUserId: dr, actor: other.actor })).toMatchObject({ ok: false, message: expect.stringContaining("not in your clinic") });
+    expect(await takeSeatAway({ clinicId, targetUserId: owner, actor: { userId: admin, name: "Ada Admin" } })).toMatchObject({ ok: false, message: expect.stringContaining("account owner") });
+    expect(await takeSeatAway({ clinicId, targetUserId: admin, actor: { userId: admin, name: "Ada Admin" } })).toMatchObject({ ok: false, message: expect.stringContaining("your own seat") });
+    expect(await takeSeatAway({ clinicId, targetUserId: 42, actor })).toMatchObject({ ok: false, message: expect.stringContaining("not in your clinic") });
+    expect(await seatsOf(clinicId)).toEqual([dr, owner, admin].sort());
+  });
+
+  it("two admins taking the same seat away at once: the seat is let go once, with one log entry", async () => {
+    const [dr, admin] = [user(), user()];
+    const { clinicId, actor } = await makeClinic(3, [{ userId: dr }, { userId: admin, role: "org:admin" }]);
+    await seatsDb.reserveSeat(clinicId, dr);
+    const before = (await logOf(clinicId)).length;
+
+    const results = await Promise.all([
+      takeSeatAway({ clinicId, targetUserId: dr, actor }),
+      takeSeatAway({ clinicId, targetUserId: dr, actor: { userId: admin, name: "Ada Admin" } }),
+    ]);
+    expect(results.every((result) => result.ok)).toBe(true);
+    expect(await seatsOf(clinicId)).toEqual([]);
+    expect((await logOf(clinicId)).filter((line) => line.includes("Seat taken away")).length).toBe(1);
+    expect((await logOf(clinicId)).length).toBe(before + 1);
+  });
+
+  it("links the person already sent are not tied to their seat: a link keeps its clinic and name", async () => {
+    const dr = user();
+    const { clinicId, actor } = await makeClinic(2, [{ userId: dr, firstName: "Sam", lastName: "Lee" }]);
+    await seatsDb.reserveSeat(clinicId, dr);
+    await prisma.clinic.update({ where: { id: clinicId }, data: { categories: ["KNEE"] } });
+    const video = await prisma.video.create({ data: { title: `Vitest seat video ${id()}`, category: "KNEE", videoUrl: "https://example.com/vitest.mp4", isPublished: true }, select: { id: true } });
+    const { createShare, getShareByCode } = await import("./db/shares");
+    const share = await createShare(clinicId, video.id, { sender: { clerkUserId: dr, fallbackName: "Sam Lee" } });
+    await takeSeatAway({ clinicId, targetUserId: dr, actor });
+    expect(await getShareByCode(share.code)).toMatchObject({ senderName: "Sam Lee", clinicId });
+    await prisma.share.deleteMany({ where: { clinicId } });
+    await prisma.video.delete({ where: { id: video.id } });
+  });
+});
+
 describe("handing over the account owner", () => {
-  it("moves the free spot: the new owner's seat passes to the old owner in the same save, even with no seat free", async () => {
+  it("keeps the count honest: no seat moves, the new owner keeps theirs, and the old owner without one stays without one", async () => {
     const next = user();
     const { clinicId, owner, actor } = await makeClinic(1, [{ userId: next, firstName: "Nia", lastName: "Next", role: "org:admin" }]);
     await seatsDb.reserveSeat(clinicId, next);
+    expect(await seatsDb.getSeatSummary(clinicId)).toMatchObject({ inUse: 1, seats: 1 });
 
-    expect(await handOffOwner({ clinicId, toUserId: next, actor })).toMatchObject({ ok: true, message: "Nia Next is now the account owner." });
+    expect(await handOffOwner({ clinicId, toUserId: next, actor })).toMatchObject({ ok: true, message: "Nia Next is now the account owner. Seats were not changed." });
+    expect(await seatsDb.getSeatSummary(clinicId)).toMatchObject({ inUse: 1, seats: 1 });
     expect(await ownerOf(clinicId)).toBe(next);
-    expect(await seatsOf(clinicId)).toEqual([owner]);
+    expect(await seatsOf(clinicId)).toEqual([next]);
     const board = await checkSeats(clinicId);
-    expect(board.people.find((person) => person.userId === owner)?.seat).toBe("held");
-    expect(board.people.find((person) => person.userId === next)?.seat).toBe("none");
+    expect(board.people.find((person) => person.userId === owner)?.seat).toBe("waiting");
+    expect(board.people.find((person) => person.userId === next)?.seat).toBe("held");
+    expect(board.summary.inUse).toBe(1);
     expect(await logOf(clinicId)).toContainEqual(
-      "Olive Owner (clinic admin): Account owner changed from Olive Owner to Nia Next (handed over by Olive Owner). Nia Next's seat passed to Olive Owner, so the seat count did not change.",
+      "Olive Owner (clinic admin): Account owner changed from Olive Owner to Nia Next (handed over by Olive Owner). Seats were not changed.",
     );
   });
 
@@ -501,13 +638,17 @@ describe("handing over the account owner", () => {
     expect((await logOf(clinicId)).at(-1)).toContain("Seats were not changed.");
   });
 
-  it("says so when the new owner had no seat to pass on and none is free, so the old owner waits", async () => {
+  it("says so when the new owner holds no seat and none is free: they cannot open the library until given one", async () => {
     const [next, dr] = [user(), user()];
-    const { clinicId, owner, actor } = await makeClinic(1, [{ userId: next, role: "org:admin" }, { userId: dr }]);
+    const { clinicId, owner, actor } = await makeClinic(2, [{ userId: next, firstName: "Nia", lastName: "Next", role: "org:admin" }, { userId: dr }]);
     await seatsDb.reserveSeat(clinicId, dr);
+    await seatsDb.reserveSeat(clinicId, owner);
 
-    expect(await handOffOwner({ clinicId, toUserId: next, actor })).toMatchObject({ ok: true, message: expect.stringContaining("you are waiting for one") });
-    expect((await checkSeats(clinicId)).people.find((person) => person.userId === owner)?.seat).toBe("waiting");
+    expect(await handOffOwner({ clinicId, toUserId: next, actor })).toMatchObject({
+      ok: true,
+      message: "Nia Next is now the account owner. Seats were not changed. Nia Next holds no seat, so cannot open the library until they are given one.",
+    });
+    expect(await seatsOf(clinicId)).toEqual([dr, owner].sort());
   });
 
   it("only to someone with admin on, and only by the owner", async () => {
@@ -545,14 +686,15 @@ describe("Pulse staff setting the owner", () => {
     ]);
   });
 
-  it("passes the new owner's seat to the old owner when the old owner is still in the clinic", async () => {
+  it("moves no seat when the old owner is still in the clinic: the new owner keeps theirs, the count is unchanged", async () => {
     const member = user();
-    const { clinicId, owner } = await makeClinic(1, [{ userId: member, firstName: "Mo", lastName: "Member" }]);
+    const { clinicId } = await makeClinic(1, [{ userId: member, firstName: "Mo", lastName: "Member" }]);
     await seatsDb.reserveSeat(clinicId, member);
 
     expect(await setOwnerByStaff({ clinicId, toUserId: member, staffName: "Evan Miller" })).toMatchObject({ ok: true });
     expect(await ownerOf(clinicId)).toBe(member);
-    expect(await seatsOf(clinicId)).toEqual([owner]);
+    expect(await seatsOf(clinicId)).toEqual([member]);
+    expect((await logOf(clinicId)).at(-1)).toContain("Seats were not changed.");
   });
 
   it("refuses someone who is not a member of this clinic, and changes nothing if Clerk will not make them an admin", async () => {
@@ -633,7 +775,8 @@ describe("the seat check", () => {
 
     const board = await checkSeats(clinicId);
     expect(board.people.find((person) => person.userId === staff)?.seat).toBe("waiting");
-    expect(board.waiting).toBe(1);
+    // The staff member, and the account owner, who needs a seat too (2026-12-02).
+    expect(board.waiting).toBe(2);
     expect(fakeClerk.isMember(orgId, staff)).toBe(true);
     expect(fakeClerk.writes).toEqual([]);
   });
@@ -695,7 +838,7 @@ describe("the owner email", () => {
     const { clinicId, actor } = await makeClinic(2, [{ userId: next, firstName: "Nia", lastName: "Next", role: "org:admin" }]);
     ownerEmails.mockRejectedValueOnce(new Error("Resend is down"));
 
-    expect(await handOffOwner({ clinicId, toUserId: next, actor })).toMatchObject({ ok: true, message: "Nia Next is now the account owner." });
+    expect(await handOffOwner({ clinicId, toUserId: next, actor })).toMatchObject({ ok: true, message: expect.stringContaining("Nia Next is now the account owner.") });
     await Promise.resolve(ownerEmails.mock.results[0].value).catch(() => undefined);
     expect(await ownerOf(clinicId)).toBe(next);
     expect((await logOf(clinicId)).filter((line) => line.includes("Account owner changed"))).toHaveLength(1);

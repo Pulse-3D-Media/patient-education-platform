@@ -202,7 +202,7 @@ describe("sendShareAction", () => {
     const result = await sendShareAction(placeholderId);
     expect(result).toEqual({
       ok: false,
-      error: "Sending links to patients needs a surgeon seat, and you do not hold one right now. Ask your clinic's office admin.",
+      error: "Sending links to patients needs a seat, and you do not hold one right now. Ask your clinic's office admin.",
     });
     expect(await linksFor(kneeClinic)).toBe(before);
   });
@@ -213,7 +213,7 @@ describe("sendShareAction", () => {
     const before = await linksFor(kneeClinic);
     await prisma.seatAllocation.delete({ where: { clinicId_clerkUserId: { clinicId: kneeClinic, clerkUserId: surgeon } } });
     try {
-      expect(await sendShareAction(placeholderId)).toMatchObject({ ok: false, error: expect.stringContaining("needs a surgeon seat") });
+      expect(await sendShareAction(placeholderId)).toMatchObject({ ok: false, error: expect.stringContaining("needs a seat") });
       expect(await linksFor(kneeClinic)).toBe(before);
     } finally {
       await prisma.seatAllocation.create({ data: { clinicId: kneeClinic, clerkUserId: surgeon, syncState: "SYNCED" } });
@@ -447,8 +447,12 @@ describe("refreshPlaybackAction", () => {
     delete process.env.MUX_SIGNING_PRIVATE_KEY;
   });
 
-  it("hands anyone in an open clinic whose plan has the category a fresh signed address, seat or no seat, and the plain file for a CDN video", async () => {
+  it("hands someone holding a seat a fresh signed address, and the plain file for a CDN video; someone without a seat gets nothing", async () => {
+    // No seat, no library (2026-12-02): the player of someone whose seat was let go stops being renewed.
     signInAs(orgKnee, noSeat);
+    expect(await refreshPlaybackAction(muxKneeId)).toEqual({ ok: false, reason: "ended" });
+
+    signInAs(orgKnee);
     const answer = await refreshPlaybackAction(muxKneeId);
     expect(answer.ok).toBe(true);
     if (!answer.ok) return;

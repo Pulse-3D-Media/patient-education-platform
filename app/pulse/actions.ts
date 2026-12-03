@@ -207,7 +207,7 @@ export async function resetBillingAction(_previous: FormState, formData: FormDat
 /** What a form hears when it was saved with the same values it already had. */
 const NOTHING_CHANGED = "Nothing changed, so nothing was saved.";
 
-/** Set which categories a clinic has and how many surgeon seats it pays for. */
+/** Set which categories a clinic has and how many seats it pays for. */
 export async function setPlanAction(_previous: FormState, formData: FormData): Promise<FormState> {
   const staff = await requirePulseStaff();
 
@@ -219,7 +219,7 @@ export async function setPlanAction(_previous: FormState, formData: FormData): P
   if (unknown.length > 0) return { error: "One of the categories is not one we have." };
 
   const seats = wholeNumber(formData.get("surgeonSeats"));
-  if (seats === null) return { error: "Surgeon seats must be a whole number, 0 or more." };
+  if (seats === null) return { error: "Seats must be a whole number, 0 or more." };
 
   // Fewer seats than are in use is refused unless this box was ticked. It is
   // an explicit, logged override, never a default: nobody is relabelled and

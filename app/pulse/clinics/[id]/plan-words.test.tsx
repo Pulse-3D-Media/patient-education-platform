@@ -58,6 +58,6 @@ describe("/pulse clinic page: a stored seat price shape plan", () => {
     fakeClerk.signIn(STAFF, null);
     const html = renderToStaticMarkup(await page(clinicId));
     expect(html).toContain("$89.00 for the first seat and $20.00 for each extra seat, per month, for 3 seats; $129.00 a month");
-    expect(html).not.toContain("per surgeon seat per month");
+    expect(html).not.toContain("per seat per month");
   });
 });

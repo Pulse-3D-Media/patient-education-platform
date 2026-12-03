@@ -87,6 +87,8 @@ beforeAll(async () => {
     const clinic = await prisma.clinic.create({ data: { name, clerkOrgId: orgId, status, categories: ["KNEE"], showPlaceholders }, select: { id: true } });
     createdClinicIds.push(clinic.id);
     if (orgId === orgKnee) kneeClinic = clinic.id;
+    // Everyone needs a seat to see the library (2026-12-02); the seat tests below take it away and give it back.
+    await seatWatcher(clinic.id);
   }
   const made: [keyof typeof v, object][] = [
     ["watched", { category: "KNEE", durationSeconds: 252 }],
@@ -114,6 +116,15 @@ afterAll(async () => {
   await prisma.clinic.deleteMany({ where: { id: { in: createdClinicIds } } });
   await prisma.$disconnect();
 });
+
+/** Give the signed-in test person a seat at one clinic (again). */
+async function seatWatcher(clinicId: string) {
+  await prisma.seatAllocation.upsert({
+    where: { clinicId_clerkUserId: { clinicId, clerkUserId: "user_vitestwatch" } },
+    create: { clinicId, clerkUserId: "user_vitestwatch", syncState: "SYNCED" },
+    update: {},
+  });
+}
 
 async function renderWatch(videoId: string) {
   return renderToStaticMarkup(await WatchPage({ params: Promise.resolve({ videoId }) } as never));
@@ -203,29 +214,31 @@ describe("the watch page for a video the clinic may use", () => {
     expect(html.match(/Placeholder animation/g)?.length).toBeGreaterThanOrEqual(2);
   });
 
-  it("gives a member without a seat Favorite only, and says why there is no Send", async () => {
-    signInAs(orgKnee, "Vitest watch clinic (knee)");
-    const html = await renderWatch(v.watched);
-
-    expect(html).toMatch(new RegExp(`aria-pressed="false"[^>]*aria-label="Add ${title("watched")} to my favorites"`));
-    expect(html).not.toContain("Send to patient");
-    expect(html).not.toContain("Show QR on screen");
-    expect(html).toContain("needs a surgeon seat");
-    // The tour's second stop points at this row, and finds only Favorite in it: no Send for the tour to describe.
-    expect(html).toContain('data-tour="video-actions"');
-    expect(html).toContain('data-tour-name="Favorite"');
-    expect(html).not.toContain("data-tour-send");
+  it("shuts a member without a seat out: the no-seat page, no player, nothing playable, even for a video the plan has", async () => {
+    await prisma.seatAllocation.deleteMany({ where: { clinicId: kneeClinic } });
+    try {
+      signInAs(orgKnee, "Vitest watch clinic (knee)");
+      for (const id of [v.watched, v.hip, "clvitestnotarealvideo0000"]) {
+        const html = await renderWatch(id);
+        expect(html).toContain("You do not have a seat at Vitest watch clinic (knee) yet.");
+        expect(html).not.toContain(src("watched"));
+        expect(html).not.toContain(title("watched"));
+        expect(html).not.toContain("<video");
+        expect(html).not.toContain("Send to patient");
+      }
+    } finally {
+      await seatWatcher(kneeClinic);
+    }
   });
 
   it("gives someone holding a seat Send to patient and Show QR on screen, and the heart they chose", async () => {
-    await prisma.seatAllocation.create({ data: { clinicId: kneeClinic, clerkUserId: "user_vitestwatch", syncState: "SYNCED" } });
     await setFavorite(kneeClinic, "user_vitestwatch", v.watched, true);
     try {
       signInAs(orgKnee, "Vitest watch clinic (knee)");
       const html = await renderWatch(v.watched);
       expect(html).toContain("Send to patient");
       expect(html).toContain("Show QR on screen");
-      expect(html).not.toContain("needs a surgeon seat");
+      expect(html).not.toContain("do not have a seat");
       // The tour's second stop finds Send and Show QR here, so it describes them.
       expect(html).toContain('data-tour-name="Send to patient"');
       expect(html).toContain('data-tour-name="Show QR on screen"');
@@ -236,19 +249,20 @@ describe("the watch page for a video the clinic may use", () => {
       // No number about plays or hearts anywhere.
       expect(html).not.toMatch(/\b\d+ (plays?|views?|favorites?)\b/i);
     } finally {
-      await prisma.seatAllocation.deleteMany({ where: { clinicId: kneeClinic } });
       await prisma.personalVideo.deleteMany({ where: { clinicId: kneeClinic } });
     }
   });
 
   it("does not count a seat at another clinic", async () => {
-    const other = createdClinicIds.find((id) => id !== kneeClinic)!;
-    await prisma.seatAllocation.create({ data: { clinicId: other, clerkUserId: "user_vitestwatch", syncState: "SYNCED" } });
+    // The person holds a seat at the other clinics made here, and none at this one.
+    await prisma.seatAllocation.deleteMany({ where: { clinicId: kneeClinic } });
     try {
       signInAs(orgKnee, "Vitest watch clinic (knee)");
-      expect(await renderWatch(v.watched)).not.toContain("Send to patient");
+      const html = await renderWatch(v.watched);
+      expect(html).toContain("do not have a seat");
+      expect(html).not.toContain("Send to patient");
     } finally {
-      await prisma.seatAllocation.deleteMany({ where: { clinicId: other } });
+      await seatWatcher(kneeClinic);
     }
   });
 });

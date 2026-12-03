@@ -138,7 +138,7 @@ The People page calls them by plain names:
 | Role | On the People page | Can |
 |---|---|---|
 | `org:admin` | Member with admin | `/admin` and everything under it: making share links (from any seated surgeon), QR codes and pamphlets, `/admin/people` (invite, revoke, admin on or off, remove, give a seat, the name patients see), branding (the clinic's name and logo included) and billing. Plus everything a member can do. |
-| `org:member` | Member | `/library`, and sending links to patients from it when they hold a seat, and setting their own name and credential for patients from the Send panel. |
+| `org:member` | Member | `/library` when they hold a seat (without one, only the no-seat page), sending links to patients from it, and setting their own name and credential for patients from the Send panel. |
 
 **Admin is a switch an admin flips for someone else**, on `/admin/people` (`setAdmin()` in `lib/seat-changes.ts`).
 A person cannot turn admin on for themselves (only an admin can call it), switching it never changes the seat count, and the last admin cannot be made a plain member.
@@ -154,15 +154,15 @@ The owner:
   They hand the account over first;
 - has no billing powers of their own: **any office admin may choose the plan, change it, cancel a waiting change and open Stripe's billing page, the account owner included** (decided by Evan on 2026-10-05, replacing the build plan's "billing belongs to the account owner").
   A clinic with no account owner can still have its billing changed by its admins;
-- is the only person who does not need a seat, and may take one or give it up on `/admin/people` (an office manager who buys five gives all five to others), or take a free one from the library.
-  Nobody else decides that for them, with one exception: **a solo owner is seated automatically when the clinic opens with exactly one seat** and nobody else holds or is invited to it (decided by the user on 2026-11-16, limited to one seat on 2026-11-18; see "Surgeon seats"), once per clinic, so an owner who then gives it up stays without one;
-- hands the account over on `/admin/people` to someone who already has admin on, after a popup (`handOffOwner()`). The free spot moves with it (decided by Evan on 2026-09-25): if the new owner holds a seat and the old owner does not, the seat passes to the old owner in the same transaction as the owner change (`setClinicOwner()`), so the count is unchanged and nobody waits.
-  If the new owner has no seat to pass on, the old owner, who stays in the clinic, needs one like everyone else (a free one, or waiting).
-  Pulse staff setting a new owner does the same when the old owner is still in the clinic.
+- needs a seat like everyone else (Evan and Van, 2026-11-23: "No free owner seat and no free admin seat"; Evan, 2026-12-02: "Everyone needs a seat").
+  Without one they are shut out of the library like anyone, but `/admin`, People and Billing included, stays open to them, so they can free a seat or add one.
+  They are given a free seat on their own when the clinic opens, and when they open the library without one; never one that is not free, and never a paid one (see "Surgeon seats").
+- hands the account over on `/admin/people` to someone who already has admin on, after a popup (`handOffOwner()`). Seats do not move with it (2026-12-02, replacing "the free spot moves with it" of 2026-09-25): each keeps the seat they hold, so the count is unchanged, and the confirmation says so; if the new owner holds no seat it says they cannot open the library until they are given one.
+  Pulse staff setting a new owner moves no seat either.
   The handoff is checked again under the clinic's row lock, so two tabs handing over at once end with one owner and one log entry.
 
 **The owner email** (Evan, 2026-11-20; `lib/owner-email.ts`).
-Whoever is handed the account gets one email saying so: which clinic, that they are now its account owner, what that means (always an admin, cannot be removed or have admin switched off on the People page, decides their own seat, can hand it on), who made the change, and an Open People button on the app's own address.
+Whoever is handed the account gets one email saying so: which clinic, that they are now its account owner, what that means (always an admin, cannot be removed or have admin switched off on the People page, needs a seat like everyone else, can hand it on), who made the change, and an Open People button on the app's own address.
 It says nothing about billing, because any office admin can change the plan.
 The two paths that hand the account to someone both send it, from `lib/seat-changes.ts`:
 
@@ -195,8 +195,9 @@ With no secret set it answers 503; a failure answers 500 and Clerk sends it agai
 A preview cannot receive it (Vercel's sign-in answers first), so the stand-in tests (`lib/clerk-webhook.test.ts`, `app/api/webhooks/clerk/route.test.ts`) and one real delivery after release are the checks.
 
 **The seat** is described under "Surgeon seats".
-A seat grants no admin permission and a role never takes a seat away, **with one exception, decided in Prompt 4 of the 2026-09-21 build plan: only someone holding a seat sends links to patients**, because every link is from a surgeon.
-Whoever holds a seat may send from the library, and an admin may make a link from any seated person on `/admin/links`; nobody without a seat (the account owner who took none included) is either.
+A seat grants no admin permission and a role never takes a seat away.
+**A seat is what lets a person use the library at all** (2026-12-02; before, it only decided who could send): whoever holds one may browse, play and send from the library, and an admin may make a link from any seated person on `/admin/links`; nobody without a seat, the account owner included, does either.
+`/admin` does not need a seat: it needs `org:admin`, as before.
 
 **Check permission on the server, in every page and every action**, with `isClinicAdmin()` from `lib/roles.ts` (which uses Clerk's `has({ role })`).
 Hiding a button or an icon is a courtesy, never the check.

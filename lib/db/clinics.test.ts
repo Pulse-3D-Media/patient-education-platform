@@ -289,7 +289,7 @@ describe("setClinicPlan", () => {
     expect(clinic.surgeonSeats).toBe(1);
     expect(await listSeatRows(clinicId)).toHaveLength(3);
     expect(logged).toBe(
-      "Plan changed: surgeon seats set to 1 (was 4). 3 seats are taken, 2 more than the 1 the plan now pays for. Nobody was removed and no charge was changed; nobody else can be given a seat until that is settled.",
+      "Plan changed: seats set to 1 (was 4). 3 seats are taken, 2 more than the 1 the plan now pays for. Nobody was removed and no charge was changed; nobody else can be given a seat until that is settled.",
     );
     expect((await listNotesForClinic(clinicId))[0]).toMatchObject({ authorName: "Evan Miller", body: logged });
   });
@@ -300,7 +300,7 @@ describe("setClinicPlan", () => {
 
     // Two seats is still one short, but it is a step towards settling it, not a new reduction.
     const raised = await setClinicPlan(clinicId, [], 2, "Evan Miller");
-    expect(raised.logged).toContain("surgeon seats set to 2 (was 1). 3 seats are taken, 1 more than the 2");
+    expect(raised.logged).toContain("seats set to 2 (was 1). 3 seats are taken, 1 more than the 2");
 
     // Editing categories alone does not repeat the warning.
     const categories = await setClinicPlan(clinicId, ["HIP"], 2, "Evan Miller");

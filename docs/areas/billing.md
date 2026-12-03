@@ -109,7 +109,7 @@ The state table, first rule that fits wins:
 
 ## Self-serve checkout
 
-An admin of an eligible clinic picks categories, surgeon seats and monthly or yearly on `/admin/billing`, sees the total, and is sent to a payment page hosted by Stripe.
+An admin of an eligible clinic picks categories, seats and monthly or yearly on `/admin/billing`, sees the total, and is sent to a payment page hosted by Stripe.
 A new clinic's owner on the sign-up payment step types the card into Stripe's own form drawn inside our page instead (see "Sign-up's plan and payment steps"); everything in this section applies to both.
 Card details never touch this app: on Stripe's page, or in Stripe's frame on ours, they go from the browser straight to Stripe.
 The flow is `startCheckout()` in `lib/checkout.ts` (server only); its pure rules are `lib/checkout-rules.ts`; everything it asks of Stripe goes through the `CheckoutGateway` in `lib/stripe.ts`.

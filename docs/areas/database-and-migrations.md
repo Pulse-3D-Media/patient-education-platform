@@ -62,7 +62,7 @@ If a task seems to need a fifteenth model, stop and ask. (`Video` and `Clinic` a
 **Setup progress (`Clinic.setupStep`, `Clinic.setupDone`, migration `20261119180000_add_clinic_setup_progress`, approved by Evan on 2026-11-18).**
 Two additive columns on `Clinic`, no new model: `setupStep` (optional text: the step to come back to, or "finished") and `setupDone` (a list of the steps completed, empty by default).
 Every clinic that existed before the migration has `setupStep` empty, which the app reads as set up, so no clinic already open is asked to go through setup and no data script is needed; a clinic gets "clinic" when its row is first made (`upsertClinicForClerkOrg()`).
-The same empty value is how the owner's automatic seat tells a clinic made before the 2026-11-19 rule from one made after (see "Surgeon seats").
+It once also told the owner's automatic seat whether a clinic was made before the 2026-11-19 rule; since 2026-12-02 (everyone needs a seat) that seat no longer reads it, and old and new clinics are treated alike (see "Surgeon seats").
 After that first value, set by `upsertClinicForClerkOrg()` when the row is made, they are written only by `recordSetupStep()` in `lib/db/setup.ts`, under the clinic's row lock, never moving backwards.
 
 **Setup reminders (`Clinic.setupReminder`, `Clinic.setupReminderAt`, migration `20261119200000_add_clinic_setup_reminders`, approved by Evan on 2026-11-18).**
@@ -164,8 +164,9 @@ Where one disagrees with `schema.prisma`, `schema.prisma` wins.
 
   // Who holds one of the seats above, and which open invitations hold one. See "Surgeon seats" below.
 
-  // The account owner's Clerk user id: always an admin, the one person who
-  // needs no seat. Set when the clinic is created, moved by a handoff or by
+  // The account owner's Clerk user id: always an admin, and since 2026-12-02
+  // needing a seat like everyone (the comment in prisma/schema.prisma still
+  // says "needs no seat"; it is only a comment). Set when the clinic is created, moved by a handoff or by
   // Pulse staff, cleared when the owner leaves. Empty for clinics made before
   // owners existed. See "Roles".
 

@@ -643,7 +643,7 @@ describe("who may change a plan here", () => {
     const f = await makePayingClinic("limits", { categories: ["KNEE"], seats: 2 });
 
     const big = await reviewPlanChange({ clinicId: f.clinicId, request: ask(["KNEE"], 11, "MONTH", 64900), deps: depsFor(f.fake) });
-    expect(big).toMatchObject({ kind: "refused", message: expect.stringContaining("More than 10 surgeon seats") });
+    expect(big).toMatchObject({ kind: "refused", message: expect.stringContaining("More than 10 seats") });
 
     vi.mocked(listSellableCategories).mockResolvedValue(ALL.filter((category) => category !== "HIP"));
     const offSale = await reviewPlanChange({ clinicId: f.clinicId, request: ask(["KNEE", "HIP"], 2, "MONTH", 17800), deps: depsFor(f.fake) });

@@ -3,19 +3,26 @@
  * lib/db/seats.ts does the writes and lib/seat-changes.ts talks to Clerk;
  * both ask this file what is allowed.
  *
- * THE MODEL (decided by Evan and Van on 2026-09-21):
+ * THE MODEL (Evan and Van, 2026-11-23: "A seat is a seat. No free owner seat
+ * and no free admin seat. Admin rights are a switch on a person." Evan,
+ * 2026-12-02: "Everyone needs a seat", and someone without one is "Shut out"
+ * of the library):
  *
+ *   Everyone            Holds one of the seats the clinic pays for
+ *                       (Clinic.surgeonSeats) to use the library at all,
+ *                       the account owner and office admins included.
+ *                       Someone in an open clinic without a seat is shut out
+ *                       of every library page and action (requireLibrarySeat
+ *                       in lib/library-seat.ts). Whether someone is an admin
+ *                       is a separate switch and never changes the count.
  *   The ACCOUNT OWNER   One person per clinic: whoever created it, until they
- *                       hand it to someone else. Always an admin. The only
- *                       person who does not need a seat, and who may still
- *                       take one. The person who signs up is given a seat
- *                       automatically when the clinic opens, if one is free
- *                       (ownerAutoSeatDue() below, decided by Evan on
- *                       2026-11-19).
- *   Everyone else       Holds one of the seats the clinic pays for
- *                       (Clinic.surgeonSeats). There is no free "staff" kind
- *                       any more. Whether someone is an admin is a separate
- *                       switch and never changes the seat count.
+ *                       hand it to someone else. Always an admin. Needs a
+ *                       seat like everyone else, and is given a free one on
+ *                       their own: when the clinic opens (ownerAutoSeatDue()
+ *                       below) and when they open the library without one.
+ *                       When none is free nothing is taken from anyone and
+ *                       nothing is charged: they can still reach /admin to
+ *                       add a seat or free one.
  *
  * WHO HOLDS A SEAT is kept in our own tables, and they are the authority:
  *
@@ -51,11 +58,11 @@
  *   the owner has left            The clinic has no account owner. Pulse
  *                                 staff set a new one on /pulse.
  *
- * Letting a seat go is always safe: it can never put a clinic over its
- * limit and never changes a bill. What a person may DO is their Clerk role
- * (org:admin or org:member), with one exception: only someone holding a
- * seat sends links to patients, because every link is from a surgeon
- * (lib/senders.ts; createShare checks the seat when a link is made).
+ * Letting a seat go never puts a clinic over its limit and never changes a
+ * bill, but it shuts that person out of the library at their next request.
+ * What a person may do beyond the library is their Clerk role (org:admin or
+ * org:member); createShare still checks the seat when a link is made
+ * (lib/senders.ts).
  */
 
 /** How long a held seat may wait for Clerk to make its invitation before it is let go. Far longer than any request lasts. */
@@ -232,13 +239,11 @@ export function ownerAutoSeatNote(summary: SeatSummary): string {
  *     are fewer than the plan pays for. A seat someone holds or was invited
  *     to is never taken; if every seat is taken, the owner is simply not
  *     seated, and nothing else changes;
- *   - this has never been done at this clinic before (its log has no entry
- *     starting with OWNER_AUTO_SEAT_WORDS), so an owner who later gives the
- *     seat up is never seated again by this;
- *   - and the clinic was made from now on (it goes through setup, so
- *     Clinic.setupStep is set: `newClinic`), OR its plan has exactly one
- *     seat. Clinics that already existed keep the rule they had: they are
- *     left as they are unless the owner takes a seat themselves.
+ *
+ * Until 2026-12-02 it also had to be a clinic made after setup existed (or
+ * one with a single seat), and the first time at that clinic, because the
+ * owner did not need a seat. Everyone needs one now, so those two
+ * conditions went: any clinic, any opening.
  *
  * Asked only under the clinic's row lock, with counts read under that lock,
  * so two openings at the same moment seat the owner once, and an invitation
@@ -248,7 +253,7 @@ export function ownerAutoSeatNote(summary: SeatSummary): string {
 export function ownerAutoSeatDue(facts: {
   wasOpenWithSeats: boolean;
   isOpenWithSeats: boolean;
-  /** The surgeon seats on the clinic's plan now. */
+  /** The seats on the clinic's plan now. */
   planSeats: number;
   ownerClerkUserId: string | null;
   /** Does the owner hold a seat here already? */
@@ -256,9 +261,6 @@ export function ownerAutoSeatDue(facts: {
   /** Seats held by people. */
   seated: number;
   invited: number;
-  doneBefore: boolean;
-  /** Made after setup existed (Clinic.setupStep is set). */
-  newClinic: boolean;
 }): boolean {
   const seatFree = facts.seated + facts.invited < facts.planSeats;
   return (
@@ -266,20 +268,21 @@ export function ownerAutoSeatDue(facts: {
     facts.isOpenWithSeats &&
     isClerkUserId(facts.ownerClerkUserId) &&
     !facts.ownerSeated &&
-    seatFree &&
-    !facts.doneBefore &&
-    (facts.newClinic || facts.planSeats === 1)
+    seatFree
   );
 }
 
 /**
- * What the library says to someone without a seat, under the videos:
+ * What the library's no-seat page says to someone without a seat:
  *
- *   "take"    the account owner, with a seat free: a Take a seat button.
- *   "people"  an office admin (the owner too, when no seat is free): a link
- *             to the People page, where seats are given. They ARE the
- *             office admin, so "ask your office admin" would send them in
- *             a circle.
+ *   "take"    an office admin or the owner, with a seat free: a Take a seat
+ *             button (the owner is normally given the seat before the page is
+ *             drawn, so for them this is only seen when that could not be
+ *             done just then).
+ *   "people"  an office admin or the owner, with no seat free: links
+ *             to People and Billing, where a seat is freed or added. They
+ *             ARE the office admin, so "ask your office admin" would send
+ *             them in a circle.
  *   "ask"     anyone else: ask the clinic's office admin.
  *
  * Only words and a button; giving the seat is checked on the server.
@@ -287,7 +290,7 @@ export function ownerAutoSeatDue(facts: {
 export type NoSeatHelp = "take" | "people" | "ask";
 
 export function noSeatHelp(person: { isOwner: boolean; isAdmin: boolean; seatFree: boolean }): NoSeatHelp {
-  if (person.isOwner && person.seatFree) return "take";
+  if ((person.isOwner || person.isAdmin) && person.seatFree) return "take";
   if (person.isAdmin || person.isOwner) return "people";
   return "ask";
 }
@@ -344,8 +347,6 @@ export type SeatCheckPlan = {
   link: { holdId: string; invitationId: string }[];
   /** Holds to let go, and why. */
   dropHolds: { holdId: string; reason: HoldReleaseReason }[];
-  /** People waiting who get a free seat now, in the order to give them (oldest member first). */
-  adopt: string[];
   /** The account owner is no longer in the clinic: clear the owner. */
   ownerLeft: boolean;
 };
@@ -353,8 +354,8 @@ export type SeatCheckPlan = {
 /**
  * Compare a clinic's people and invitations (from Clerk) with its seats and
  * holds (from our tables) and say what to change. It never suggests removing
- * anyone, never suggests more seats than the plan has, and never gives the
- * account owner a seat (the owner takes one only by choice).
+ * anyone and never suggests more seats than the plan has. The account owner
+ * waits for a free seat like everyone else (since 2026-12-02).
  *
  * `members` must be the clinic's COMPLETE list of people. An empty list is
  * treated as "Clerk could not say" rather than "everyone left", and nothing
@@ -375,7 +376,7 @@ export function planSeatCheck(input: {
   now: Date;
 }): SeatCheckPlan {
   const { members, rows, holds, invitations, now, ownerUserId } = input;
-  const plan: SeatCheckPlan = { confirm: [], release: [], convert: [], link: [], dropHolds: [], adopt: [], ownerLeft: false };
+  const plan: SeatCheckPlan = { confirm: [], release: [], convert: [], link: [], dropHolds: [], ownerLeft: false };
   if (members.length === 0) return plan;
 
   const memberIds = new Set(members.map((member) => member.userId));
@@ -428,12 +429,10 @@ export function planSeatCheck(input: {
     }
   }
 
-  const free = Math.max(0, wholeSeats(input.seats) - seated.size - openHolds);
-  plan.adopt = members
-    .filter((member) => member.userId !== ownerUserId && !seated.has(member.userId))
-    .sort((a, b) => a.joinedAt - b.joinedAt || a.userId.localeCompare(b.userId))
-    .slice(0, free)
-    .map((member) => member.userId);
+  // Nobody waiting is given a free seat here (Evan, 2026-12-02: "seats never fill themselves"): a free seat stays
+  // free until an office admin gives it, or the owner takes it on opening the library. `openHolds` is still
+  // counted above, so the check's answer about holds stays the same.
+  void openHolds;
 
   plan.ownerLeft = ownerUserId !== null && !memberIds.has(ownerUserId);
   return plan;
@@ -447,7 +446,6 @@ export function seatCheckIsEmpty(plan: SeatCheckPlan): boolean {
     plan.convert.length === 0 &&
     plan.link.length === 0 &&
     plan.dropHolds.length === 0 &&
-    plan.adopt.length === 0 &&
     !plan.ownerLeft
   );
 }
@@ -460,19 +458,17 @@ export function seatCheckIsEmpty(plan: SeatCheckPlan): boolean {
  * Where one person stands:
  *
  *   held      holds a seat.
- *   waiting   needs a seat and has none: none was free.
- *   none      the account owner without a seat. They do not need one.
+ *   waiting   has no seat, so cannot use the library. Everyone needs one,
+ *             the account owner included (2026-12-02).
  */
-export type SeatState = "held" | "waiting" | "none";
+export type SeatState = "held" | "waiting";
 
 /** Each state in a few words, for a table. */
 export const SEAT_STATE_WORDS: Record<SeatState, string> = {
   held: "Holds a seat",
   waiting: "Waiting for a seat",
-  none: "No seat (account owner)",
 };
 
-export function seatStateOf(userId: string, rows: Pick<SeatRow, "clerkUserId">[], ownerUserId: string | null): SeatState {
-  if (rows.some((row) => row.clerkUserId === userId)) return "held";
-  return userId === ownerUserId ? "none" : "waiting";
+export function seatStateOf(userId: string, rows: Pick<SeatRow, "clerkUserId">[]): SeatState {
+  return rows.some((row) => row.clerkUserId === userId) ? "held" : "waiting";
 }

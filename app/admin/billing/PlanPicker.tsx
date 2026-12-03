@@ -14,7 +14,7 @@ import type { CategoryOption } from "./checkout-view";
 import { CategoryChoices, IntervalChoices, RunningTotal, SeatsField } from "./PlanFields";
 
 /**
- * The plan picker on /admin/billing: categories, surgeon seats, monthly or
+ * The plan picker on /admin/billing: categories, seats, monthly or
  * yearly, the total, and the button that goes to Stripe.
  *
  * A client component because the total has to follow the picks as they are

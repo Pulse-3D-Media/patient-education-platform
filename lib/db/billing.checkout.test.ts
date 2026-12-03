@@ -216,7 +216,7 @@ describe("acceptPlanForCheckout", () => {
     expect(await countPlans(clinicId)).toBe(0);
   });
 
-  it("refuses a plan with fewer surgeon seats than people hold right now, and says what to do", async () => {
+  it("refuses a plan with fewer seats than people hold right now, and says what to do", async () => {
     // A clinic Pulse opened by hand with five seats, three of them in use, now choosing a plan by card.
     const clinicId = await makeClinic("fewer seats");
     await prisma.clinic.update({ where: { id: clinicId }, data: { surgeonSeats: 5 } });

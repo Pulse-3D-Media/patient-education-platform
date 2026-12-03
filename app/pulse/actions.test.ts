@@ -536,7 +536,7 @@ describe("setPlanAction", () => {
     // The change is in the clinic's log under the staff member's name.
     const notes = await prisma.clinicNote.findMany({ where: { clinicId }, select: { kind: true, body: true, authorName: true } });
     expect(notes).toEqual([
-      { kind: "STATUS", body: "Plan changed: categories set to Knee, Hip (was none); surgeon seats set to 3 (was 0).", authorName: "Evan Miller" },
+      { kind: "STATUS", body: "Plan changed: categories set to Knee, Hip (was none); seats set to 3 (was 0).", authorName: "Evan Miller" },
     ]);
 
     // Saving the same plan again says so and adds nothing to the log.
@@ -578,7 +578,7 @@ describe("setPlanAction", () => {
     const last = await prisma.clinicNote.findFirst({ where: { clinicId }, orderBy: { createdAt: "desc" }, select: { body: true, authorName: true } });
     expect(last).toEqual({
       authorName: "Evan Miller",
-      body: "Plan changed: surgeon seats set to 1 (was 3). 2 seats are taken, 1 more than the 1 the plan now pays for. Nobody was removed and no charge was changed; nobody else can be given a seat until that is settled.",
+      body: "Plan changed: seats set to 1 (was 3). 2 seats are taken, 1 more than the 1 the plan now pays for. Nobody was removed and no charge was changed; nobody else can be given a seat until that is settled.",
     });
   });
 });

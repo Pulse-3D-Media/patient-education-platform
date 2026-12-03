@@ -73,7 +73,7 @@ export type Band = "solo" | "clinic" | "enterprise";
 export type PricingConfig = {
   currency: "usd";
   /**
-   * The ladder: the monthly price for one surgeon seat by how many
+   * The ladder: the monthly price for one seat by how many
    * categories are taken, in whole cents. The first entry is for one
    * category, the second for two, and so on, one entry per category.
    */
@@ -84,7 +84,7 @@ export type PricingConfig = {
   yearlyMonths: number;
   /** The founding offer, in basis points off the total. 0 means no offer, which is the default. */
   foundingDiscountBp: number;
-  /** Where Solo ends and where self-serve ends. A clinic with more surgeon seats than clinicMax is Enterprise. */
+  /** Where Solo ends and where self-serve ends. A clinic with more seats than clinicMax is Enterprise. */
   seats: { soloMax: number; clinicMax: number };
   /**
    * The price of each seat after the first, per month, in whole cents (the seat price shape, decided on 2026-11-23).
@@ -97,7 +97,7 @@ export type PricingConfig = {
 
 /** What the calculator, and later checkout, asks for. */
 export type QuoteInput = {
-  /** Surgeon seats. A whole number, at least 1. Everyone but the account owner holds one. */
+  /** Seats. A whole number, at least 1. Everyone who uses the library holds one, the account owner included. */
   seats: number;
   /** The categories ticked. A category ticked twice counts once. */
   categories: Category[];
@@ -463,7 +463,7 @@ export function quote(config: PricingConfig, input: QuoteInput): QuoteResult {
         notes: [
           input.practiceType === "hospital"
             ? "Hospitals are priced by agreement with Pulse 3D."
-            : `More than ${config.seats.clinicMax} surgeon seats is priced by agreement with Pulse 3D.`,
+            : `More than ${config.seats.clinicMax} seats is priced by agreement with Pulse 3D.`,
         ],
         amounts: null,
       },
@@ -587,12 +587,12 @@ export function chargeTotalCents(charge: PlanCharge): number {
 /**
  * How a plan's price is put into words wherever a price may be shown (never the library), so every screen says it the
  * same way: "$89.00 for the first seat and $20.00 for each extra seat, per month, for 3 seats" on the seat price shape,
- * "$59.00 per surgeon seat per month, times 3 seats" on the old one.
+ * "$59.00 per seat per month, times 3 seats" on the old one.
  */
 export function seatPriceWords(charge: { perSeatCents: number; extraSeatCents?: number | null; seats: number }, interval: Interval | "MONTH" | "YEAR"): string {
   const per = interval === "year" || interval === "YEAR" ? "year" : "month";
   const seats = `${charge.seats} ${charge.seats === 1 ? "seat" : "seats"}`;
-  if (charge.extraSeatCents === null || charge.extraSeatCents === undefined) return `${formatCents(charge.perSeatCents)} per surgeon seat per ${per}, times ${seats}`;
+  if (charge.extraSeatCents === null || charge.extraSeatCents === undefined) return `${formatCents(charge.perSeatCents)} per seat per ${per}, times ${seats}`;
   return `${formatCents(charge.perSeatCents)} for the first seat and ${formatCents(charge.extraSeatCents)} for each extra seat, per ${per}, for ${seats}`;
 }
 

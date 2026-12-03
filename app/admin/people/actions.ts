@@ -8,9 +8,9 @@ import { isClinicAdmin } from "@/lib/roles";
 import { pickTrustedOrigin } from "@/lib/trusted-origin";
 import {
   giveSeat,
+  takeSeatAway,
   handOffOwner,
   inviteSomeone,
-  releaseOwnSeat,
   removePerson,
   resendInvitation,
   revokeInvitation,
@@ -22,7 +22,7 @@ import {
 
 /**
  * The Server Actions behind the People page: invite, revoke, admin on or off,
- * remove, give a seat, give up the owner's own seat, the name patients see
+ * remove, give a seat (or take one yourself), the name patients see
  * for a seated person, hand the account over.
  *
  * Every one is for office admins only, checked on the server first thing,
@@ -112,26 +112,30 @@ export async function removePersonAction(userId: unknown): Promise<ActionResult>
   return run(({ clinicId, actor }) => removePerson({ clinicId, targetUserId: userId, actor }), { evenIfClosed: true });
 }
 
+/** An admin takes someone's seat away; they stay in the clinic (takeSeatAway() in lib/seat-changes.ts). */
+export async function takeSeatAwayAction(userId: unknown): Promise<ActionResult> {
+  const result = await run(({ clinicId, actor }) => takeSeatAway({ clinicId, targetUserId: userId, actor }));
+  // The library pages check the seat on every request; this only makes sure no cached page is shown.
+  if (!result.error) revalidatePath("/library", "layout");
+  return result;
+}
+
 export async function giveSeatAction(userId: unknown): Promise<ActionResult> {
   return run(({ clinicId, actor }) => giveSeat({ clinicId, targetUserId: userId, actor }));
 }
 
 /**
- * "Take a seat" for the signed-in admin themselves, from the library (an
- * account owner who holds none sees it there when a seat is free). Nothing
- * comes from the browser: the person is the signed-in admin, and giveSeat()
- * does the same checks as Give a seat on People (only the owner seats the
- * owner, a seat only when one is free, under the clinic's lock, logged).
+ * "Take a seat" for the signed-in admin themselves, from the library's
+ * no-seat page (an account owner who holds none sees it there when a seat is
+ * free). Nothing comes from the browser: the person is the signed-in admin,
+ * and giveSeat() does the same checks as Give a seat on People (a seat only
+ * when one is free, under the clinic's lock, logged).
  */
 export async function takeMySeatAction(): Promise<ActionResult> {
   const result = await run(({ clinicId, actor }) => giveSeat({ clinicId, targetUserId: actor.userId, actor }));
   // The library pages draw Send from the seat, so they are redrawn too.
   if (!result.error) revalidatePath("/library", "layout");
   return result;
-}
-
-export async function releaseMySeatAction(): Promise<ActionResult> {
-  return run(({ clinicId, actor }) => releaseOwnSeat({ clinicId, actor }));
 }
 
 /** `choice` is the editor's name, credential and typed credential. The server checks it and builds the words (lib/sender-name.ts). */

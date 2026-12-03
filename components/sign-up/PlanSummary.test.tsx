@@ -14,7 +14,7 @@ describe("PlanSummary", () => {
 
   it("on the old shape, says the per-seat price times the seats; with no amounts, no words", () => {
     expect(renderToStaticMarkup(<PlanSummary names="Knee" seats={2} interval="YEAR" totalCents={118000} amounts={{ perSeatCents: 59000, extraSeatCents: null, seats: 2 }} />)).toContain(
-      "$590.00 per surgeon seat per year, times 2 seats",
+      "$590.00 per seat per year, times 2 seats",
     );
     expect(renderToStaticMarkup(<PlanSummary names="Knee" seats={2} interval="MONTH" totalCents={11800} />)).not.toContain("data-price-words");
   });

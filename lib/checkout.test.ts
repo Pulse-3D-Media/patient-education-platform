@@ -312,7 +312,7 @@ describe("startCheckout: the seat price shape is charged as two lines (pricing p
     expect(plans[0]).toMatchObject({ totalCents: 46900 });
 
     const over = await buy("seat price, twenty-one", DEFAULT_PRICING_CONFIG, pick(["KNEE", "HIP"], 21, "MONTH", 48900));
-    expect(over.result).toMatchObject({ kind: "refused", message: expect.stringContaining("More than 20 surgeon seats") });
+    expect(over.result).toMatchObject({ kind: "refused", message: expect.stringContaining("More than 20 seats") });
     expect(over.fake.calls).toEqual({ createCustomer: 0, createSession: 0, expireSession: 0 });
     expect(over.plans).toHaveLength(0);
   });
@@ -406,7 +406,7 @@ describe("startCheckout: who may, and what is refused", () => {
   it("more seats than the Clinic limit is refused on the server and pointed at Pulse, even though the practice says it is a clinic", async () => {
     const clinicId = await makeClinic("eleven seats");
     const result = await refused(clinicId, pick(["KNEE"], 11, "MONTH", 64900));
-    expect(result).toMatchObject({ kind: "refused", message: expect.stringContaining("More than 10 surgeon seats") });
+    expect(result).toMatchObject({ kind: "refused", message: expect.stringContaining("More than 10 seats") });
     expect(result).toMatchObject({ message: expect.stringContaining("pulse3dmedia.com/schedulecall") });
   });
 

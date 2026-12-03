@@ -158,7 +158,7 @@ export async function startCheckout(args: {
   if (result.quote.band === "enterprise" || !amounts) {
     return {
       kind: "refused",
-      message: `More than ${pricing.config.seats.clinicMax} surgeon seats is set up by Pulse 3D by agreement, so there is no card payment for it here. ${PULSE_CONTACT_WORDS}`,
+      message: `More than ${pricing.config.seats.clinicMax} seats is set up by Pulse 3D by agreement, so there is no card payment for it here. ${PULSE_CONTACT_WORDS}`,
     };
   }
 

@@ -6,14 +6,21 @@ import { useEffect, useRef } from "react";
 import { ADMIN_SECTIONS, activeAdminSection } from "@/lib/admin-nav";
 
 /**
- * The admin pages as a row of pills under the top bar, on a PHONE only (a
- * phone has no side rail, and this keeps every admin page one thumb away,
- * Billing included for a closed clinic). From a tablet up the same pages are
- * under Admin in the side rail (SideRail.tsx).
+ * The admin pages as a row of pills at the top of every admin page, on every
+ * screen size (Evan, 2026-12-03: "just one link and when they click on it it
+ * gives them the overview and then navigation pills at the top"). The side
+ * rail has a single Admin link that opens the overview; these pills are how
+ * an admin moves between Overview, Shared links, People, Clinic branding and
+ * Billing. One component for every width: AdminFrame hands it to the shell,
+ * which draws it above the page, clear of the rail.
  *
- * The row scrolls sideways rather than wrapping, and brings the current pill
- * into view (Billing is off the edge otherwise). The list and the rule for
- * which pill is current are lib/admin-nav.ts, the same as the rail's.
+ * A closed clinic gets the same row: Billing is the page that stays open
+ * then, and the other pages answer calmly that the clinic is closed (with a
+ * button to Billing), so no pill leads to a page that refuses.
+ *
+ * On a narrow screen the row scrolls sideways rather than wrapping, and
+ * brings the current pill into view (Billing is off the edge otherwise). The
+ * list and the rule for which pill is current are lib/admin-nav.ts.
  *
  * Navigation only: every admin page checks on the server that the person is
  * an admin before it draws this at all, and a member never sees it.
@@ -34,10 +41,10 @@ export function AdminPills() {
     <nav
       ref={row}
       aria-label="Clinic admin"
-      // The tour's admin stop points here on a phone.
+      // The tour's admin stop points here on a phone, which has no side rail.
       data-tour="admin-sections"
       data-tour-name={ADMIN_SECTIONS.map((section) => section.label).join(", ")}
-      className="relative shrink-0 overflow-x-auto border-b border-line px-4 py-2.5"
+      className="relative shrink-0 overflow-x-auto border-b border-line px-4 py-2.5 sm:px-8"
     >
       <ul className="flex min-w-max gap-2">
         {ADMIN_SECTIONS.map((section) => {

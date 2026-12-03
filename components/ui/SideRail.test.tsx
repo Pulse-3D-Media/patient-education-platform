@@ -72,8 +72,24 @@ describe("the side rail at rest", () => {
     expect(html).toContain('href="/onboarding/setup/branding"');
   });
 
-  it("draws the phone's row (the admin pills) only when it is handed one", () => {
-    expect(draw()).not.toContain("data-phone-row");
-    expect(draw({ phoneNav: <span data-phone-row /> })).toContain("data-phone-row");
+  it("draws the page's row (the admin pills) at the top of the page, at every width, only when it is handed one", () => {
+    expect(draw()).not.toContain("data-page-row");
+    const html = draw({ pageNav: <span data-page-row /> });
+    expect(html).toContain('class="min-w-0 flex-1 md:pl-16"><span data-page-row="true"></span><main>');
+  });
+
+  it("gives an admin exactly one Admin link, to the overview, with no admin pages listed under it", () => {
+    path = "/admin/people";
+    const html = draw({ showAdmin: true });
+    expect(html.match(/href="\/admin[^"]*"/g)).toEqual(['href="/admin"']);
+    // The tour's admin stop points at this link on the closed rail.
+    expect(html).toMatch(/data-tour="admin-link"[^>]*href="\/admin"|href="\/admin"[^>]*data-tour="admin-link"/);
+    path = "/library";
+  });
+
+  it("marks the Admin link as the current page on the overview", () => {
+    path = "/admin";
+    expect(draw({ showAdmin: true })).toMatch(/aria-current="page"[^>]*href="\/admin"/);
+    path = "/library";
   });
 });

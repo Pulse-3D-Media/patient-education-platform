@@ -309,6 +309,9 @@ describe("an admin of a PENDING clinic", () => {
       expect(html).not.toContain("Surgeon seats");
       // The frame is the page's main landmark; the closed-clinic message inside it must not add a second one.
       expect(html.match(/<main\b/g)).toHaveLength(1);
+      // The row of admin pills is there on a closed clinic too, with Billing one tap away (Evan, 2026-12-03).
+      expect(html.match(/<nav aria-label="Clinic admin"/g)).toHaveLength(1);
+      expect(html).toMatch(/<nav aria-label="Clinic admin"[\s\S]*href="\/admin\/billing"/);
     }
   });
 });
@@ -509,7 +512,7 @@ describe("an admin of an ACTIVE clinic", () => {
         // The clinic's name is always in the banner, on every admin page: it labels the logo's link home (the library home, as in the library since 2026-11-20), and stands in as words until the logo has loaded.
         expect(html).toContain('aria-label="Vitest pages clinic (active), library home"');
         expect(html).toMatch(/<header\b[\s\S]*?Vitest pages clinic \(active\)[\s\S]*?<\/header>/);
-        // The side rail (closed when the server draws it: its admin pages are added when it opens), and the phone's row of admin pills with this page marked, and the way to the library.
+        // The side rail (closed when the server draws it, with one Admin link), and the row of admin pills with this page marked, and the way to the library.
         expect(html.match(/<nav [^>]*aria-label="Menu"/g)).toHaveLength(1);
         expect(html.match(/<nav aria-label="Clinic admin"/g)).toHaveLength(1);
         // React writes attributes in prop order, and Link puts href last, so the mark comes before the address.

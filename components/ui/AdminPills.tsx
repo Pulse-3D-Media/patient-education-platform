@@ -9,7 +9,8 @@ import { ADMIN_SECTIONS, activeAdminSection } from "@/lib/admin-nav";
  * The admin pages as a row of pills at the top of every admin page, on every
  * screen size (Evan, 2026-12-03: "just one link and when they click on it it
  * gives them the overview and then navigation pills at the top"). The side
- * rail has a single Admin link that opens the overview; these pills are how
+ * rail's Admin opens the overview, with the other admin pages listed under
+ * it when the rail is open (Evan, later on 2026-12-03); these pills are how
  * an admin moves between Overview, Shared links, People, Clinic branding and
  * Billing. One component for every width: AdminFrame hands it to the shell,
  * which draws it above the page, clear of the rail.

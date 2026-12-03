@@ -18,6 +18,15 @@ Keep this map stable; do not move a job to another page or merge two of them:
 | `/admin/reports` | **Not a section.** It only redirects to `/admin`, so an old bookmark never breaks, and it is in no navigation, menu or overview card. **Clinics get no reports or analytics at all for now** (decided by Van on 2026-10-08, replacing the "Coming later" placeholder Evan approved on 2026-10-07: numbers handed to a clinic could talk it out of renewing; revisited only if clinics ask), so no play starts or other usage numbers appear anywhere on the clinic side. Reports are for Pulse staff, on `/pulse/reports`. |
 
 **Never put a list of past links back on the clinic side (the Printed codes list on `/admin/links` is of codes, not of patient links), and never put plan or billing detail on the overview or on the links page.**
+**The one pointer allowed: the failed-payment notice (audit finding C7, 2026-12-03).**
+While the clinic's status is PAST_DUE (a renewal card payment failed; the same reading Billing uses for "Payment failed" and "Past due"), `AdminFrame` draws one amber line under the row of pills on every admin page but Billing: "Your last payment did not go through. Update your card on Billing." and "Go to Billing" (`components/ui/PaymentFailedNotice.tsx`).
+No amount, no date, no plan: it points to Billing and says nothing else.
+Billing itself and its return page leave it out (`paymentNotice={false}`), because Billing leads with the problem in its Status card.
+It reads only the status the page already fetched, so it costs no read and never asks Stripe.
+Only admins see it (the frame is drawn only after the admin check, and checks `isAdmin` again); members never do, and the library never draws it (the speed rule).
+A clinic Pulse manages, or one staff hold open or paused by hand, never has the status PAST_DUE, so never shows it.
+It shows beside the closed-clinic page once the grace period is over, and goes away by itself when the payment goes through and the status moves on; there is no dismiss button.
+With it, the page reads itself again when the admin comes back to it (`PastDueReturnCheck`; see the failed-payment lines under "Grace" in `docs/areas/billing.md`), so the line goes without a refresh.
 Overview, Shared links and People are laid out as a list with the chosen item's detail beside it (`SplitView` in `app/admin/SplitView.tsx`): on a phone, the list alone, and a tapped item's detail alone with a way back.
 Every item's detail is drawn on the server and handed to it, so choosing one asks the server nothing; the chosen item is kept in the address (`?item=`, `?person=`), which is also how other pages link to one (`/admin/people?person=invitation-<id>`, `/admin/links?code=<id>`).
 Clinic branding and Billing are one column each, with the same header (`DetailParts.tsx`).

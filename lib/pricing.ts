@@ -617,6 +617,17 @@ export function priceBreakdown(
   return lines;
 }
 
+/**
+ * The sentence under the Seats field that says what one more seat costs, from the pricing version in force:
+ * "Each seat after the first is $20.00 a month." (a yearly plan: the yearly amount, "a year"). Empty on a version with
+ * no extra-seat price, where every seat costs the same and the total already says it.
+ */
+export function extraSeatWords(config: Pick<PricingConfig, "extraSeatCents" | "yearlyMonths">, interval: Interval | "MONTH" | "YEAR"): string {
+  if (typeof config.extraSeatCents !== "number") return "";
+  const yearly = interval === "year" || interval === "YEAR";
+  return `Each seat after the first is ${formatCents(config.extraSeatCents * (yearly ? config.yearlyMonths : 1))} ${yearly ? "a year" : "a month"}.`;
+}
+
 /** The same lines run together as one sentence, for places with room for a single line of text. */
 export function priceBreakdownWords(
   charge: { perSeatCents: number; extraSeatCents?: number | null; seats: number },

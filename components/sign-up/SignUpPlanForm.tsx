@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import type { Category } from "@/lib/categories";
 import { PULSE_CONTACT_URL } from "@/lib/brand";
-import { freeMonthsOnYearly, freeMonthsWords, priceBreakdown, type PricingConfig } from "@/lib/pricing";
+import { extraSeatWords, freeMonthsOnYearly, freeMonthsWords, priceBreakdown, type PricingConfig } from "@/lib/pricing";
 import { planHref } from "@/lib/sign-up-steps";
 // A type only, so nothing of that server file reaches the browser.
 import type { CategoryOption } from "@/app/admin/billing/checkout-view";
@@ -127,7 +127,7 @@ export function SignUpPlanForm({
                 +
               </button>
             </div>
-            <p className="mt-2 text-sm text-ink-soft">One for each person who sends videos.</p>
+            <p className="mt-2 text-sm text-ink-soft">{["One for each person who uses the library.", extraSeatWords(config, every)].filter(Boolean).join(" ")}</p>
           </div>
 
           <fieldset>

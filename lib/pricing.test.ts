@@ -7,6 +7,7 @@ import {
   chargeTotalCents,
   priceBreakdown,
   priceBreakdownWords,
+  extraSeatWords,
   bpToPercentText,
   centsToDollarsText,
   formatBp,
@@ -652,6 +653,18 @@ describe("the seat price shape (decided 2026-11-23)", () => {
     expect(amounts.totalCents).toBe(5163 + 2 * 1750);
     expect(chargeTotalCents({ perSeatCents: amounts.perSeatCents, extraSeatCents: amounts.extraSeatCents, seats: 3 })).toBe(amounts.totalCents);
     expect(amounts.savingsCents).toBe(5900 - 5163 + 2 * (2000 - 1750));
+  });
+
+  describe("extraSeatWords", () => {
+    it("says what each seat after the first costs, from the version, monthly and yearly", () => {
+      expect(extraSeatWords({ extraSeatCents: 2000, yearlyMonths: 10 }, "MONTH")).toBe("Each seat after the first is $20.00 a month.");
+      expect(extraSeatWords({ extraSeatCents: 2000, yearlyMonths: 10 }, "year")).toBe("Each seat after the first is $200.00 a year.");
+      expect(extraSeatWords({ extraSeatCents: 3500, yearlyMonths: 12 }, "YEAR")).toBe("Each seat after the first is $420.00 a year.");
+    });
+    it("says nothing on a version with no extra-seat price, either interval", () => {
+      expect(extraSeatWords({ extraSeatCents: null, yearlyMonths: 10 }, "MONTH")).toBe("");
+      expect(extraSeatWords({ yearlyMonths: 10 }, "YEAR")).toBe("");
+    });
   });
 
   describe("priceBreakdown", () => {

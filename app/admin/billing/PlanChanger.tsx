@@ -8,7 +8,7 @@ import { PRIMARY_BUTTON, SECONDARY_BUTTON } from "@/components/ui/styles";
 import { PULSE_CONTACT_URL } from "@/lib/brand";
 import { engineInterval } from "@/lib/checkout-rules";
 import { classifyPlanChange, planLibraryGap, RENEWAL_REASON_WORDS } from "@/lib/plan-change";
-import { formatCents, priceBreakdownWords, quote, type Quote } from "@/lib/pricing";
+import { extraSeatWords, formatCents, priceBreakdownWords, quote, type Quote } from "@/lib/pricing";
 import { stripeInvoicePage } from "@/lib/stripe-pages";
 import { confirmPlanChangeAction, reviewPlanChangeAction, type ChangeReview } from "./actions";
 import type { ChangeOffer } from "./checkout-view";
@@ -163,7 +163,7 @@ export function PlanChanger({ offer, suggested = null }: { offer: Changer; sugge
         id="change-seats"
         value={seatsText}
         onChange={changed(setSeatsText)}
-        help="One for each person who uses the library, and one for each open invitation. It cannot go below the number taken now (the People page shows who holds one)."
+        help={["One for each person who uses the library, and one for each open invitation. It cannot go below the number taken now (the People page shows who holds one).", extraSeatWords(config, every)].filter(Boolean).join(" ")}
       />
 
       <IntervalChoices config={config} chosen={every} onChoose={changed(setEvery)} monthlyCents={monthly?.amounts?.totalCents ?? null} yearlyCents={yearly?.amounts?.totalCents ?? null} />

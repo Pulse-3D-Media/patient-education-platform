@@ -7,7 +7,7 @@ import { useActionState, useEffect, useMemo, useState } from "react";
 import { PRIMARY_BUTTON } from "@/components/ui/styles";
 import { PULSE_CONTACT_URL } from "@/lib/brand";
 import { engineInterval } from "@/lib/checkout-rules";
-import { quote, type PricingConfig, type Quote } from "@/lib/pricing";
+import { extraSeatWords, quote, type PricingConfig, type Quote } from "@/lib/pricing";
 import { checkoutDestination } from "@/lib/stripe-pages";
 import { startCheckoutAction } from "./actions";
 import type { CategoryOption } from "./checkout-view";
@@ -102,7 +102,7 @@ export function PlanPicker({
         id="plan-seats"
         value={seatsText}
         onChange={setSeatsText}
-        help="One for each person who will use the library. The account owner does not need one: take one only if you will use the library yourself. At least one."
+        help={["One for each person who will use the library. The account owner does not need one: take one only if you will use the library yourself. At least one.", extraSeatWords(config, every)].filter(Boolean).join(" ")}
       />
 
       <IntervalChoices config={config} chosen={every} onChoose={setEvery} monthlyCents={monthly?.amounts?.totalCents ?? null} yearlyCents={yearly?.amounts?.totalCents ?? null} />

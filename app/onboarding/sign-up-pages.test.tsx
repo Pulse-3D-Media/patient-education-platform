@@ -201,7 +201,7 @@ describe("the plan step, where checkout is open", () => {
     expect(html).toContain("Choose your plan");
     expect(html).toContain("Signing up");
     expect(html).toContain("Step 2 of 3");
-    for (const word of ["Email", "Plan", "Payment", "Finish later", "Continue to payment", "One for each person who sends videos.", "Monthly", "Yearly"]) expect(html).toContain(word);
+    for (const word of ["Email", "Plan", "Payment", "Finish later", "Continue to payment", "One for each person who uses the library. Each seat after the first is $20.00 a month.", "Monthly", "Yearly"]) expect(html).toContain(word);
     // No admin rail, no library menu.
     for (const word of ["Overview", "Shared links", "Clinic branding", "My Procedure Library"]) expect(html).not.toContain(word);
   });

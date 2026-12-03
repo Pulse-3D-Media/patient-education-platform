@@ -31,6 +31,7 @@ The numbers are placeholders to edit on `/pulse/pricing`; the model is settled.
   A yearly plan says "a year" with the yearly amounts.
   An old version keeps one line, "Knee: $59.00 per seat a month, times 3 seats".
   The total is shown by each screen in its own place.
+  Under the Seats field (sign-up's plan step, Billing's plan picker and plan changer) `extraSeatWords()` adds "Each seat after the first is $20.00 a month." (or the yearly amount, "a year"), from the version in force; on an old version it adds nothing, and sign-up's sentence is just "One for each person who uses the library."
   The screens are Billing's running total, plan card and change review, the sign-up plan and payment steps under the total, setup's "Add a seat?", the clinic's `/pulse` page, and "What a clinic sees" in the `/pulse/pricing` calculator; never the library.
   Stripe's own page and invoices keep their two fixed line names, "Pulse 3D Patient Education Library" and "Pulse 3D extra seats", because naming the categories there would need a Stripe product for every combination; the subscription's description, set at the first checkout, names the categories.
   The monthly equivalent of a yearly price is for display only and is never charged.

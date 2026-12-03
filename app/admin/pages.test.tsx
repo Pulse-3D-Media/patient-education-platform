@@ -221,6 +221,36 @@ function showsAnAmount(html: string) {
   return /\$\d/.test(html);
 }
 
+describe("an admin or owner holding no seat (2026-12-02: shut out of the library only)", () => {
+  it("still opens every admin page, Billing and People included, as an admin and as the account owner", async () => {
+    const activeClinic = createdClinicIds[0];
+    // The Active clinic gives user_vitest no seat.
+    expect(await prisma.seatAllocation.count({ where: { clinicId: activeClinic, clerkUserId: "user_vitest" } })).toBe(0);
+    const quiet = vi.spyOn(console, "error").mockImplementation(() => {}); // the stand-in has no invitation list; People says so
+    try {
+      for (const owner of [null, "user_vitest"]) {
+        await prisma.clinic.update({ where: { id: activeClinic }, data: { ownerClerkUserId: owner } });
+        for (const [page, path, mark] of [
+          [AdminOverviewPage, "/admin", 'aria-label="Clinic admin"'],
+          [LinksPage, "/admin/links", ">Create link<"],
+          [BillingPage, "/admin/billing", "Billing"],
+          [BrandingPage, "/admin/branding", "Clinic branding</h1>"],
+          [PeoplePage, "/admin/people", "Seats"],
+        ] as const) {
+          signInAs(orgActive, "admin", "Vitest pages clinic (active)");
+          const html = await render(page as () => Promise<React.ReactElement>, path);
+          expect(html, `${path} as ${owner ? "the owner" : "an admin"}`).toContain(mark);
+          expect(html).not.toContain("You do not have a seat at");
+          expect(html).not.toContain("This page is for your clinic");
+        }
+      }
+    } finally {
+      quiet.mockRestore();
+      await prisma.clinic.update({ where: { id: activeClinic }, data: { ownerClerkUserId: null } });
+    }
+  });
+});
+
 describe("a member", () => {
   it("gets the admins-only page on every admin route, with no admin content and no admin navigation", async () => {
     for (const [page, path] of [

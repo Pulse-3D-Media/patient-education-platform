@@ -275,10 +275,11 @@ export function ownerAutoSeatDue(facts: {
 /**
  * What the library's no-seat page says to someone without a seat:
  *
- *   "take"    the account owner, with a seat free: a Take a seat button
- *             (normally the seat is given before the page is drawn, so this
- *             is only seen when that could not be done just then).
- *   "people"  an office admin (the owner too, when no seat is free): links
+ *   "take"    an office admin or the owner, with a seat free: a Take a seat
+ *             button (the owner is normally given the seat before the page is
+ *             drawn, so for them this is only seen when that could not be
+ *             done just then).
+ *   "people"  an office admin or the owner, with no seat free: links
  *             to People and Billing, where a seat is freed or added. They
  *             ARE the office admin, so "ask your office admin" would send
  *             them in a circle.
@@ -289,7 +290,7 @@ export function ownerAutoSeatDue(facts: {
 export type NoSeatHelp = "take" | "people" | "ask";
 
 export function noSeatHelp(person: { isOwner: boolean; isAdmin: boolean; seatFree: boolean }): NoSeatHelp {
-  if (person.isOwner && person.seatFree) return "take";
+  if ((person.isOwner || person.isAdmin) && person.seatFree) return "take";
   if (person.isAdmin || person.isOwner) return "people";
   return "ask";
 }

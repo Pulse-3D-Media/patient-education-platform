@@ -25,11 +25,12 @@ export async function librarySeat(clinic: { id: string; isOwner: boolean }, user
 /**
  * Which words the no-seat page shows (noSeatHelp() in lib/seats.ts has the
  * rule). Only reached by someone without a seat. A member costs nothing;
- * an owner has the seats counted, a plain read for the words, never a
- * decision (Take a seat is decided again on the server, under the lock).
+ * an admin or the owner has the seats counted, a plain read for the words,
+ * never a decision (Take a seat is decided again on the server, under the
+ * lock), so the page never says every seat is taken when one is free.
  */
 export async function seatHelpFor(clinic: { id: string; isOwner: boolean; isAdmin: boolean }): Promise<NoSeatHelp> {
   if (!(clinic.isAdmin || clinic.isOwner)) return "ask";
-  const summary = clinic.isOwner ? await getSeatSummary(clinic.id) : null;
+  const summary = await getSeatSummary(clinic.id);
   return noSeatHelp({ isOwner: clinic.isOwner, isAdmin: clinic.isAdmin, seatFree: summary !== null && hasFreeSeat(summary) });
 }

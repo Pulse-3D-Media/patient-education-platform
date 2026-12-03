@@ -55,13 +55,13 @@ describe("ownerAutoSeatDue: the person who signs up takes a seat when the clinic
 });
 
 describe("noSeatHelp: what the no-seat page says to someone without a seat", () => {
-  it("offers the owner Take a seat when one is free", () => {
+  it("offers the owner, or any office admin, Take a seat when one is free (never 'every seat is taken')", () => {
     expect(noSeatHelp({ isOwner: true, isAdmin: true, seatFree: true })).toBe("take");
+    expect(noSeatHelp({ isOwner: false, isAdmin: true, seatFree: true })).toBe("take");
   });
 
-  it("sends an admin, the owner with no seat free included, to People: they are the office admin", () => {
+  it("sends an admin or the owner to People and Billing when no seat is free: they are the office admin", () => {
     expect(noSeatHelp({ isOwner: true, isAdmin: true, seatFree: false })).toBe("people");
-    expect(noSeatHelp({ isOwner: false, isAdmin: true, seatFree: true })).toBe("people");
     expect(noSeatHelp({ isOwner: false, isAdmin: true, seatFree: false })).toBe("people");
   });
 

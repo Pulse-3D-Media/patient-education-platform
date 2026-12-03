@@ -723,8 +723,7 @@ export class OwnerChangeRefusedError extends Error {
  * SEATS ARE NOT TOUCHED (2026-12-02, replacing "the seat moves with it" of
  * 2026-09-25). Everyone needs a seat, the owner included, so being the owner
  * says nothing about seats: each person keeps the seat they hold, or keeps
- * waiting for one, and the count stays exactly what it was. `oldOwnerStays`
- * is still accepted from the callers and no longer changes anything here.
+ * waiting for one, and the count stays exactly what it was.
  *
  * `words` names the people for the log (staff names are fine there; it is
  * never shown to the clinic). Writes nothing when the owner is already that
@@ -735,7 +734,7 @@ export async function setClinicOwner(
   newOwner: string,
   words: { newOwnerName: string; oldOwnerName: string | null; how: string },
   changedBy: string,
-  options: { expectedOwner?: string; oldOwnerStays?: boolean } = {},
+  options: { expectedOwner?: string } = {},
 ) {
   if (!isClerkUserId(newOwner)) throw new OwnerChangeRefusedError("That person is not in the clinic.");
   /** The owner as found under the clinic's row lock, just before the change: who was really replaced. */

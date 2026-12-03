@@ -16,11 +16,12 @@ import type { NoSeatHelp } from "@/lib/seats";
  * Which words is noSeatHelp() in lib/seats.ts, decided on the server:
  *
  *   ask     a member: ask the clinic's office admin.
- *   people  an office admin, or the owner when no seat is free: links to
+ *   people  an office admin or the owner, when no seat is free: links to
  *           People (free a seat) and Billing (add one, with the price shown
  *           before anything is bought). Both stay open to them.
- *   take    the owner with a seat free that could not be given a moment ago:
- *           one tap takes it (the server checks everything again).
+ *   take    an office admin, or the owner, with a seat free (for the owner,
+ *           one that could not be given a moment ago): one tap takes it (the
+ *           server checks everything again).
  *
  * Hiding the library is not the check: every library page and action asks
  * the seat on the server (lib/library-seat.ts).
@@ -65,7 +66,7 @@ export function NoSeatPage({ clinicName, help }: { clinicName: string; help: NoS
   );
 }
 
-/** The owner's one tap: take the free seat, then redraw the page, which then shows the library. */
+/** An admin's or the owner's one tap: take the free seat, then redraw the page, which then shows the library. */
 function TakeSeat() {
   const router = useRouter();
   const [error, setError] = useState<string | null>(null);

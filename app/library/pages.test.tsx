@@ -10,6 +10,7 @@ import { prisma } from "@/lib/db/client";
 import { recordLibraryPlay, setFavorite } from "@/lib/db/personal-videos";
 import { countPublishedVideosByKind, searchUsableVideos } from "@/lib/db/videos";
 import { FAVORITES_EMPTY } from "@/lib/library-rows";
+import { NoSeatPage } from "./NoSeatPage";
 import CategoryPage from "./[category]/page";
 import SearchPage from "./search/page";
 import LibraryPage from "./page";
@@ -426,17 +427,62 @@ describe("a category's own page", () => {
       expect(full).not.toContain(hipTitle);
       expect((await prisma.seatAllocation.findMany({ where: { clinicId: hipAllClinic }, select: { clerkUserId: true } })).map((r) => r.clerkUserId)).toEqual(["user_vitestsomeoneelse"]);
 
-      // An admin who is not the owner, with a seat free, is not seated on arrival: People and Billing.
+      // An admin who is not the owner, with a seat free, is not seated on arrival, and is told the truth: a seat is
+      // free, one tap takes it. Never "every seat is taken".
       await prisma.seatAllocation.deleteMany({ where: { clinicId: hipAllClinic } });
       await prisma.clinic.update({ where: { id: hipAllClinic }, data: { ownerClerkUserId: "user_vitestowner" } });
       const admin = await renderCategory("hip");
-      expect(admin).toContain('href="/admin/people"');
+      expect(admin).toContain("your clinic has one free");
+      expect(admin).toContain("Take a seat</button>");
+      expect(admin).not.toContain("every seat your clinic pays for is taken");
       expect(admin).not.toContain(hipTitle);
       expect(await prisma.seatAllocation.count({ where: { clinicId: hipAllClinic } })).toBe(0);
+
+      // The same admin with every seat taken: the taken sentence, with People and Billing.
+      await prisma.seatAllocation.create({ data: { clinicId: hipAllClinic, clerkUserId: "user_vitestsomeoneelse", syncState: "SYNCED" } });
+      const adminFull = await renderCategory("hip");
+      expect(adminFull).toContain("every seat your clinic pays for is taken");
+      expect(adminFull).toContain('href="/admin/people"');
+      expect(adminFull).toContain('href="/admin/billing"');
+      expect(adminFull).not.toContain("Take a seat</button>");
     } finally {
       await prisma.seatAllocation.deleteMany({ where: { clinicId: hipAllClinic } });
       await prisma.clinicNote.deleteMany({ where: { clinicId: hipAllClinic } });
       await prisma.clinic.update({ where: { id: hipAllClinic }, data: before });
+      await seatUser(hipAllClinic);
+    }
+  });
+
+  it("a clinic that is not open shows its closed page, not the no-seat page, to someone without a seat", async () => {
+    const pending = createdClinicIds[2];
+    await prisma.seatAllocation.deleteMany({ where: { clinicId: pending, clerkUserId: "user_vitest" } });
+    try {
+      signInAs(orgPending, "Vitest library clinic (pending)", "admin");
+      const html = renderToStaticMarkup(await LibraryPage());
+      expect(html).toContain("Choose a plan to start");
+      expect(html).not.toContain("do not have a seat");
+    } finally {
+      await seatUser(pending);
+    }
+  });
+
+  it("Pulse staff get no way round it: a staff member in the clinic sees the library only while holding a seat there", async () => {
+    // Pulse staff are marked in their Clerk profile; the library never asks, so staff are treated like anyone in the clinic.
+    signInAs(orgHipAll, "Vitest library clinic (hip)", "admin");
+    const asClerk = vi.mocked(clerkClient).getMockImplementation();
+    vi.mocked(clerkClient).mockImplementation(async () => {
+      const client = (await asClerk?.()) as Record<string, unknown>;
+      return { ...client, users: { getUser: async () => ({ publicMetadata: { pulseStaff: true }, firstName: "Pat", lastName: "Staff", emailAddresses: [] }) } } as never;
+    });
+    const seated = await renderCategory("hip");
+    expect(seated).toContain(`Send ${hipTitle} to a patient`);
+
+    await prisma.seatAllocation.deleteMany({ where: { clinicId: hipAllClinic, clerkUserId: "user_vitest" } });
+    try {
+      const shut = await renderCategory("hip");
+      expect(shut).toContain("do not have a seat");
+      expect(shut).not.toContain(hipTitle);
+    } finally {
       await seatUser(hipAllClinic);
     }
   });
@@ -562,6 +608,34 @@ describe("a category's own page", () => {
  * this person hearted and played is known exactly. "user_vitest" is the
  * person signInAs() signs in.
  */
+describe("the no-seat page's three versions", () => {
+  it("a member is told to ask an office admin, with Sign out and nothing else to press", () => {
+    const html = renderToStaticMarkup(<NoSeatPage clinicName="Vitest Clinic" help="ask" />);
+    expect(html).toContain("You do not have a seat at Vitest Clinic yet.");
+    expect(html).toContain("Everyone who uses the library needs a seat. Ask your office admin for one.");
+    expect(html).toContain("Sign out");
+    expect(html).not.toContain("/admin/");
+    expect(html).not.toContain("Take a seat");
+  });
+
+  it("an admin or owner with no seat free gets People and Billing, and the taken sentence", () => {
+    const html = renderToStaticMarkup(<NoSeatPage clinicName="Vitest Clinic" help="people" />);
+    expect(html).toContain("every seat your clinic pays for is taken");
+    expect(html).toContain('href="/admin/people"');
+    expect(html).toContain('href="/admin/billing"');
+    expect(html).toContain("Sign out");
+    expect(html).not.toContain("Take a seat");
+  });
+
+  it("an admin or owner with a seat free gets one Take a seat button", () => {
+    const html = renderToStaticMarkup(<NoSeatPage clinicName="Vitest Clinic" help="take" />);
+    expect(html).toContain("your clinic has one free");
+    expect(html).toContain("Take a seat</button>");
+    expect(html).toContain("Sign out");
+    expect(html).not.toContain("is taken");
+  });
+});
+
 describe("the library home's rows", () => {
   const orgRows = fakeOrgId();
   let rowsClinic = "";

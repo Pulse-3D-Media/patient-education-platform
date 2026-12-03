@@ -35,6 +35,7 @@ import {
 } from "./people";
 import { ROLE_WORDS, parseRole, type Role } from "./role-names";
 import {
+  hasFreeSeat,
   isClerkUserId,
   planSeatCheck,
   seatCheckIsEmpty,
@@ -500,6 +501,53 @@ export async function removePerson(args: { clinicId: string; targetUserId: unkno
 }
 
 /**
+ * An office admin takes a seat away from someone, who stays in the clinic
+ * (2026-12-02: with everyone needing a seat, removing someone was the only
+ * way to free one). From their next request they cannot open the library or
+ * send anything; the seat is free for someone else.
+ *
+ * Not the account owner's seat (the owner is given any free seat the moment
+ * they open the library, so taking it would only hand it straight back), and
+ * not your own (nobody but the owner could ever give up their own seat).
+ *
+ * Links the person already sent keep working: a link carries the clinic and
+ * the name it was made with, never a live seat. A printed QR code in their
+ * name keeps working too, and its new links name only the clinic (the rule
+ * for a surgeon who loses their seat; see "Printed QR codes").
+ *
+ * The admin check and the clinic come from the server (the action), and are
+ * asked again under the admin-change lock, like removePerson. The seat is
+ * let go under the clinic's row lock with its log entry in the same
+ * transaction (releaseSeat). Safe to repeat: a second press finds no seat,
+ * changes nothing, logs nothing, and says so. Clerk is only read.
+ */
+export async function takeSeatAway(args: { clinicId: string; targetUserId: unknown; actor: Actor }): Promise<Outcome> {
+  const clinic = await clinicFor(args.clinicId);
+  if (!clinic) return { ok: false, message: "Your clinic could not be found. Sign in again and try once more." };
+  const targetUserId = typeof args.targetUserId === "string" ? args.targetUserId : "";
+
+  return underAdminLock(args.clinicId, async () => {
+    const refusal = await actorStillAdmin(clinic.orgId, args.actor);
+    if (refusal) return refusal;
+
+    const member = await memberOf(clinic.orgId, targetUserId);
+    if (member === null) return { ok: false, message: NOT_SAVED };
+    if (member === "not-a-member") return { ok: false, message: NOT_IN_CLINIC };
+    if (member.userId === clinic.ownerClerkUserId) {
+      return { ok: false, message: "The account owner's seat cannot be taken away. Make someone else the account owner first." };
+    }
+    if (member.userId === args.actor.userId) return { ok: false, message: "You cannot take away your own seat. Ask another admin to do it." };
+
+    const { released } = await releaseSeat(args.clinicId, member.userId, {
+      authorName: byAdmin(args.actor),
+      describe: (summary) => `Seat taken away from ${member.name}, who stays in the clinic. Now ${seatCountWords(summary)}.`,
+    });
+    if (!released) return { ok: true, message: `${member.name} holds no seat, so nothing was changed.` };
+    return { ok: true, message: `${member.name} no longer holds a seat, so they can no longer open the library. They stay in your clinic, and their seat is free.` };
+  });
+}
+
+/**
  * The clinic's open invitations, newest first, for the overview's
  * "Invitation not accepted yet". A read only: nothing is checked, changed or
  * let go here (the People page's seat check does that). Empty for a clinic
@@ -583,6 +631,12 @@ export const OWNER_ARRIVAL_SEAT_WORDS = "The account owner was given a free seat
  */
 export async function seatOwnerOnArrival(clinicId: string, userId: string): Promise<boolean> {
   if (!isClerkUserId(userId)) return false;
+  // The common case, an owner with every seat taken, must not take the
+  // clinic's row lock on every library page (billing and webhook writes wait
+  // on it). So look first, without a lock; only when a seat looks free do we
+  // go in under the lock, where reserveSeat counts again and decides.
+  const look = await getSeatSummary(clinicId);
+  if (!look || !hasFreeSeat(look)) return false;
   const result = await reserveSeat(
     clinicId,
     userId,
@@ -689,7 +743,7 @@ export async function handOffOwner(args: { clinicId: string; toUserId: unknown; 
       member.userId,
       { newOwnerName: member.name, oldOwnerName: args.actor.name, how: `handed over by ${args.actor.name}` },
       byAdmin(args.actor),
-      { expectedOwner: args.actor.userId, oldOwnerStays: true },
+      { expectedOwner: args.actor.userId },
     );
     // The change has committed. Tell the new owner, without waiting for it. Only a change that was
     // logged sends, once, keyed by its log entry. The old owner handed it over themselves, so is not emailed.
@@ -755,7 +809,6 @@ export async function setOwnerByStaff(args: { clinicId: string; toUserId: unknow
       member.userId,
       { newOwnerName: member.name, oldOwnerName, how: "set by Pulse 3D staff" },
       args.staffName,
-      { oldOwnerStays: oldOwnerName !== null },
     );
     logged = Boolean(saved.logged);
     // The former owner to tell is the one found under the clinic's row lock (saved.previousOwner), not the one read

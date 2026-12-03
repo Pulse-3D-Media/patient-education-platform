@@ -21,11 +21,12 @@ import { formatUsPhone } from "@/lib/phone";
 import { formatCents, seatPriceWords } from "@/lib/pricing";
 import { requirePulseStaff } from "@/lib/pulse";
 import { shortLinkId } from "@/lib/renewal-note";
-import { checkSeats, type SeatedPerson } from "@/lib/seat-changes";
-import { SEAT_STATE_WORDS, seatCountWords, seatSummary } from "@/lib/seats";
+import { checkSeats } from "@/lib/seat-changes";
+import { seatCountWords, seatSummary } from "@/lib/seats";
 import { saveBrandingAction } from "../../actions";
 import { Pager, Section, StatusBadge, formatDate, formatDateTime } from "../../ui";
 import { ClinicTabs } from "./ClinicTabs";
+import { SeatRoster } from "./SeatRoster";
 import { DetailsForm, ManagedForm, NoteForm, OwnerForm, PlanForm, PracticeTypeForm, ResetBillingForm, StatusForm } from "./forms";
 
 /**
@@ -242,10 +243,11 @@ export default async function PulseClinicPage({ params, searchParams }: PageProp
           {board.waiting} {board.waiting === 1 ? "person has" : "people have"} no seat, so cannot open the library. Seats never fill themselves: a clinic admin gives each one on People.
         </p>
       )}
-      {people && people.length > 0 ? <PeopleTable people={people} /> : <p className="text-sm text-[#667085]">Nobody yet.</p>}
-      {board?.invitations && board.invitations.length > 0 && (
+      {/* Who holds each seat, who is waiting, invitations holding one, and how many are free. Read-only. */}
+      <SeatRoster people={people} invitations={board?.invitations ?? null} seats={seats} />
+      {board?.invitations && board.invitations.some((invitation) => !invitation.holdsSeat) && (
         <p className="mt-3 text-sm text-[#bfbfbf]">
-          Open invitations: {board.invitations.length}, of which {board.invitations.filter((invitation) => invitation.holdsSeat).length} hold a seat.
+          Also open, made outside the People page and holding no seat: {board.invitations.filter((invitation) => !invitation.holdsSeat).length}.
         </p>
       )}
       {people && people.length > 0 && (
@@ -434,38 +436,6 @@ export default async function PulseClinicPage({ params, searchParams }: PageProp
         />
       </div>
     </main>
-  );
-}
-
-function PeopleTable({ people }: { people: SeatedPerson[] }) {
-  return (
-    <div className="overflow-x-auto">
-      <table className="w-full min-w-[520px] text-left text-[15px]">
-        <thead className="text-xs uppercase tracking-wider text-[#667085]">
-          <tr className="border-b border-white/10">
-            <th className="px-3 py-2 font-medium">Name</th>
-            <th className="px-3 py-2 font-medium">Email</th>
-            <th className="px-3 py-2 font-medium">Role</th>
-            <th className="px-3 py-2 font-medium">Seat</th>
-          </tr>
-        </thead>
-        <tbody>
-          {people.map((person) => (
-            <tr key={person.userId} className="border-b border-white/5 last:border-b-0">
-              <td className="px-3 py-2">
-                {person.name}
-                {person.isOwner && <span className="ml-2 rounded bg-[#2a829b]/20 px-1.5 py-0.5 text-xs text-[#5fb8d4]">Account owner</span>}
-              </td>
-              <td className="px-3 py-2 text-[#bfbfbf]">{person.email}</td>
-              <td className="px-3 py-2 text-[#bfbfbf]">{person.role === "admin" ? "Admin" : "Member"}</td>
-              <td className={`px-3 py-2 ${person.seat === "waiting" ? "text-[#f3b94d]" : "text-[#bfbfbf]"}`}>
-                {SEAT_STATE_WORDS[person.seat]}
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
   );
 }
 

@@ -41,7 +41,11 @@ describe("RunningTotal", () => {
   it("on the seat price shape, gives the first seat and each extra seat apart, and the total they make", () => {
     const html = bar({ amounts: amounts(DEFAULT_PRICING_CONFIG) });
     expect(html).toContain("$129.00");
-    expect(html).toContain("$89.00 for the first seat and $20.00 for each extra seat, per month, for 3 seats.");
+    expect(html).toContain("First seat: $89.00 a month. 2 extra seats at $20.00 each: $40.00 a month.");
+    // Given what the first seat buys, the line names it.
+    expect(bar({ amounts: amounts(DEFAULT_PRICING_CONFIG), what: { fullLibrary: false, names: ["Knee", "Hip"] } })).toContain(
+      "Knee, Hip, first seat: $89.00 a month. 2 extra seats at $20.00 each: $40.00 a month. In US dollars.",
+    );
   });
 
   it("is pinned to the bottom of the screen, says Total, the total and the price per seat, and never estimate", () => {
@@ -52,7 +56,7 @@ describe("RunningTotal", () => {
     expect(html).not.toMatch(/estimate/i);
     expect(html).toContain("$267.00");
     expect(html).toContain("per month");
-    expect(html).toContain("$89.00 per seat per month, times 3 seats.");
+    expect(html).toContain("$89.00 per seat a month, times 3 seats.");
     // The number carries the class whose flash runs when it changes.
     expect(html).toMatch(/class="running-total[^"]*"[^>]*>\$267\.00/);
   });

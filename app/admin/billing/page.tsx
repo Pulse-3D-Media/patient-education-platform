@@ -12,7 +12,7 @@ import { getCategoryList } from "@/lib/db/category-config";
 import { requireClinicPage } from "@/lib/clinic";
 import { clinicIsOpen, type ClinicOpenFacts } from "@/lib/clinic-status";
 import { planLibraryGap } from "@/lib/plan-change";
-import { formatCents, seatPriceWords } from "@/lib/pricing";
+import { formatCents, priceBreakdownWords } from "@/lib/pricing";
 import { BILLING_HISTORY_LIMIT, type BillingHistoryEntry } from "@/lib/stripe";
 import { AdminFrame } from "../AdminFrame";
 import { DetailHeader, Facts } from "../DetailParts";
@@ -505,7 +505,7 @@ function PlanSection({
     });
     note = (
       <>
-        {seatPriceWords(plan, per)}, in US dollars. Accepted by {plan.acceptedByName} on{" "}
+        {priceBreakdownWords(plan, per, { fullLibrary: plan.fullLibrary ?? false, names: labelsInOrder(list, plan.included) })}. In US dollars. Accepted by {plan.acceptedByName} on{" "}
         {plan.acceptedAt.toLocaleDateString("en-US", DATE_WORDS)} at the prices on offer then (price list {plan.version}).
       </>
     );

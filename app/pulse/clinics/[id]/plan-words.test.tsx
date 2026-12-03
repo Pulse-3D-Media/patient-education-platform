@@ -54,10 +54,10 @@ afterAll(async () => {
 });
 
 describe("/pulse clinic page: a stored seat price shape plan", () => {
-  it("'Plan in force' says the first seat and each extra seat apart, then the total", async () => {
+  it("'Plan in force' names the categories with the first seat, then the extra seats, then the total", async () => {
     fakeClerk.signIn(STAFF, null);
     const html = renderToStaticMarkup(await page(clinicId));
-    expect(html).toContain("$89.00 for the first seat and $20.00 for each extra seat, per month, for 3 seats; $129.00 a month");
-    expect(html).not.toContain("per seat per month");
+    expect(html).toContain("Knee, Hip, first seat: $89.00 a month. 2 extra seats at $20.00 each: $40.00 a month; $129.00 a month");
+    expect(html).not.toContain("per seat a month");
   });
 });

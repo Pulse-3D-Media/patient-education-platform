@@ -1,4 +1,4 @@
-import { formatCents, freeMonthsWords, seatPriceWords, type QuoteAmounts } from "@/lib/pricing";
+import { formatCents, freeMonthsWords } from "@/lib/pricing";
 
 /**
  * The "Your plan" card on the right of the plan and payment steps (on a phone,
@@ -11,10 +11,10 @@ export function PlanSummary({
   interval,
   totalCents,
   freeMonths = null,
-  amounts = null,
+  breakdown = null,
 }: {
-  /** The quote's amounts, for the price in words under the total (seatPriceWords). Left out, no words. */
-  amounts?: Pick<QuoteAmounts, "perSeatCents" | "extraSeatCents" | "seats"> | null;
+  /** What each amount is for, one line each, already worked out (priceBreakdown in lib/pricing.ts). Left out, no lines. */
+  breakdown?: string[] | null;
   /** Months a yearly plan gives free, already worked out from the prices (freeMonthsOnYearly in lib/pricing.ts). Shown only when yearly is chosen. */
   freeMonths?: number | null;
   /** "Knee, Shoulder, Hip". Empty when nothing is picked yet. */
@@ -50,10 +50,12 @@ export function PlanSummary({
           )}
         </span>
       </div>
-      {totalCents !== null && amounts && (
-        <p data-price-words="" className="mt-1 text-right text-sm text-ink-soft">
-          {seatPriceWords(amounts, interval)}
-        </p>
+      {totalCents !== null && breakdown && breakdown.length > 0 && (
+        <ul data-price-words="" className="mt-2 space-y-0.5 text-right text-sm text-ink-soft">
+          {breakdown.map((line) => (
+            <li key={line}>{line}</li>
+          ))}
+        </ul>
       )}
     </section>
   );

@@ -2,8 +2,8 @@ import { redirect } from "next/navigation";
 import { CardForm } from "@/components/sign-up/CardForm";
 import { PayForm } from "@/components/sign-up/PayForm";
 import { isTestPublishableKey } from "@/lib/stripe-pages";
-import { formatCents, freeMonthsOnYearly } from "@/lib/pricing";
-import { categoryNames, quotePlan } from "@/components/sign-up/plan-quote";
+import { formatCents, freeMonthsOnYearly, priceBreakdown } from "@/lib/pricing";
+import { categoryLabels, categoryNames, quotePlan } from "@/components/sign-up/plan-quote";
 import { PlanSummary } from "@/components/sign-up/PlanSummary";
 import { SignUpFrame } from "@/components/sign-up/SignUpFrame";
 import { planHref, readPlanFromAddress, SIGN_UP_PATHS } from "@/lib/sign-up-steps";
@@ -99,7 +99,8 @@ export default async function SignUpPaymentPage({ searchParams }: { searchParams
         </div>
 
         <div>
-          <PlanSummary names={categoryNames(offer.options, priced.selectedCategories)} seats={plan.seats} interval={plan.interval} totalCents={amounts.totalCents} freeMonths={freeMonths} amounts={amounts} />
+          <PlanSummary names={categoryNames(offer.options, priced.selectedCategories)} seats={plan.seats} interval={plan.interval} totalCents={amounts.totalCents} freeMonths={freeMonths} breakdown={priceBreakdown(amounts, plan.interval, { fullLibrary: priced.fullLibrary, names: categoryLabels(offer.options, priced.selectedCategories) })}
+          />
         </div>
 
         {cardHere ? (

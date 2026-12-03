@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { headers } from "next/headers";
 import { staffLook } from "@/app/brand-look";
 import { AdminsOnly } from "@/components/ui/AdminsOnly";
 import { ClinicShell } from "@/components/ui/ClinicShell";
@@ -7,13 +8,16 @@ import { PatientPhonePreview } from "@/components/ui/PatientPhonePreview";
 import { PLACEHOLDER_BADGE, SECONDARY_BUTTON } from "@/components/ui/styles";
 import { requireClinicPage, type CurrentClinic } from "@/lib/clinic";
 import { clinicIsOpen } from "@/lib/clinic-status";
+import { listOpenOfficeRequests, type OfficeRequestRow } from "@/lib/db/office-requests";
 import { listLiveQrCodesForClinic } from "@/lib/db/qr-codes";
+import { qrOriginFor } from "@/lib/qr-code";
 import { listRenewalRequestsForClinic, summarizeSharesForClinic, type RenewalRequestRow } from "@/lib/db/shares";
 import { addDays } from "@/lib/expiry";
 import { describeLinkDate } from "@/lib/format";
 import { ROLE_WORDS } from "@/lib/role-names";
 import { listOpenInvitationsForClinic } from "@/lib/seat-changes";
 import { AdminFrame } from "./AdminFrame";
+import { OfficeRequestActions } from "./OfficeRequestActions";
 import { DetailHeader, Facts, Rule, WithPreview, daysAgo, longDate, shortDate } from "./DetailParts";
 import { ReactivateForm } from "./reactivate/[id]/ReactivateForm";
 import { SplitView, type SplitItem } from "./SplitView";
@@ -25,6 +29,10 @@ import { SplitView, type SplitItem } from "./SplitView";
  * A list on the left, the chosen item's detail on the right (SplitView):
  *
  *   NEW, each with a dot, is what wants a look:
+ *     - a surgeon asking the office to send a patient a link ("Dr. Jane
+ *       Smith asked for a link to Total Knee Replacement"), with Make the
+ *       link and Dismiss; open requests only, never a history (at most
+ *       ten, newest first, gone once made, dismissed or seven days old);
  *     - a paused link a patient has asked to have turned back on, with the
  *       link's details and the Confirm button right there (the same form
  *       and Server Action as /admin/reactivate/<id>, which every check runs
@@ -53,6 +61,9 @@ export const dynamic = "force-dynamic";
 
 /** How many paused links a patient has asked about the overview lists at once (the most recently asked first). */
 const WAITING_LINKS = 10;
+
+/** How many open "please send this" requests from surgeons the overview lists at once (the newest first). */
+const OFFICE_REQUESTS = 10;
 
 /** How far back "Printed code made" reaches, and how many it shows. */
 const RECENT_CODE_DAYS = 30;
@@ -83,8 +94,9 @@ export default async function AdminOverviewPage(props: OverviewProps = {}) {
   }
 
   const now = new Date();
-  const [summary, waiting, invitations, printed, params] = await Promise.all([
+  const [summary, office, waiting, invitations, printed, params] = await Promise.all([
     summarizeSharesForClinic(clinic.id),
+    listOpenOfficeRequests(clinic.id, OFFICE_REQUESTS, now),
     listRenewalRequestsForClinic(clinic.id, WAITING_LINKS, now),
     listOpenInvitationsForClinic(clinic.id),
     listLiveQrCodesForClinic(clinic.id),
@@ -93,6 +105,24 @@ export default async function AdminOverviewPage(props: OverviewProps = {}) {
 
   const look = staffLook(clinic);
   const fresh: SplitItem[] = [];
+
+  // Where a link made from a request points: the same origin Shared links uses.
+  const baseUrl = qrOriginFor((await headers()).get("host"), process.env)?.origin ?? "";
+  for (const request of office.rows) fresh.push(officeItem(request, clinic, baseUrl, now));
+  if (office.open > office.rows.length) {
+    fresh.push({
+      key: "office-more",
+      dot: true,
+      title: "More link requests are waiting",
+      sub: "They show here as you make or dismiss these",
+      detail: (
+        <>
+          <DetailHeader title="More link requests are waiting" />
+          <p className="mt-8 max-w-xl text-[16px] text-ink">Make or dismiss the requests above, and the next ones show here.</p>
+        </>
+      ),
+    });
+  }
 
   for (const request of waiting) fresh.push(renewalItem(request, clinic, look, now));
 
@@ -229,7 +259,7 @@ export default async function AdminOverviewPage(props: OverviewProps = {}) {
           <>
             <DetailHeader title="Nothing needs a look" />
             <p className="mt-8 max-w-xl text-[16px] text-ink-soft">
-              Paused links a patient asks about, and invitations nobody has accepted, show up here. To send a patient a video, make a link on{" "}
+              Requests from your surgeons to send a patient a link, paused links a patient asks about, and invitations nobody has accepted show up here. To send a patient a video, make a link on{" "}
               <Link href="/admin/links" className="font-medium text-brand-bright underline underline-offset-2">
                 Shared links
               </Link>
@@ -240,6 +270,49 @@ export default async function AdminOverviewPage(props: OverviewProps = {}) {
       />
     </AdminFrame>
   );
+}
+
+/**
+ * A surgeon asking the office to send a patient a link. The office knows
+ * which patient from its own schedule; nothing about the patient is here,
+ * because nothing is stored.
+ */
+function officeItem(request: OfficeRequestRow, clinic: CurrentClinic, baseUrl: string, now: Date): SplitItem {
+  const sameDay = shortDate(request.createdAt, now) === shortDate(now, now);
+  const time = request.createdAt.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZone: "America/Denver" });
+  const who = request.requesterName ?? "A surgeon";
+  const title = `${who} asked for a link to ${request.videoTitle}`;
+  return {
+    key: `office-${request.id}`,
+    dot: true,
+    title: "Please send a patient a link",
+    sub: title,
+    meta: sameDay ? time : shortDate(request.createdAt, now),
+    detail: (
+      <>
+        <DetailHeader title={title} sub={`${sameDay ? "Today" : shortDate(request.createdAt, now)}, ${time}`} />
+        <div className="mt-8 max-w-xl">
+          <Facts
+            rows={[
+              {
+                label: "Procedure",
+                value: (
+                  <span className="inline-flex flex-wrap items-center gap-2">
+                    {request.videoTitle}
+                    {request.isPlaceholder && <span className={PLACEHOLDER_BADGE}>Placeholder</span>}
+                  </span>
+                ),
+              },
+              { label: "From", value: request.requesterName ?? "No name for patients set" },
+              { label: "Asked", value: `${sameDay ? "Today" : longDate(request.createdAt)}, ${time}` },
+            ]}
+          />
+          <Rule />
+          <OfficeRequestActions requestId={request.id} baseUrl={baseUrl} clinicName={clinic.name} />
+        </div>
+      </>
+    ),
+  };
 }
 
 /**

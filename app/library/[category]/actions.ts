@@ -2,15 +2,20 @@
 
 import { auth } from "@clerk/nextjs/server";
 import { headers } from "next/headers";
+import { after } from "next/server";
 import { getCurrentClinicId } from "@/lib/clinic";
+import { createOfficeRequest } from "@/lib/db/office-requests";
 import { createShare, SenderRefusedError, ShareRefusedError } from "@/lib/db/shares";
 import { errorKind } from "@/lib/error-kind";
+import { notifyOfficeOfRequest } from "@/lib/office-request-email";
+import { pickTrustedOrigin } from "@/lib/trusted-origin";
 import { ShareTermsError } from "@/lib/expiry";
 import { getSignedInName } from "@/lib/people";
 import { playbackForLibraryVideo } from "@/lib/playback-auth";
 import type { PlaybackSource } from "@/lib/playback-source";
 import { qrSvg } from "@/lib/qr";
 import { qrOriginFor } from "@/lib/qr-code";
+import { requireLibrarySeat } from "@/lib/library-seat";
 import { setOwnPatientName } from "@/lib/seat-changes";
 import { resolveSender } from "@/lib/senders";
 import { watchLink } from "@/lib/share-link";
@@ -50,7 +55,7 @@ import { watchLink } from "@/lib/share-link";
 const COULD_NOT_MAKE_LINK = "The link could not be made just now. Nothing was sent to anyone. Try again in a moment.";
 
 /** What the panel says to someone who does not hold a seat. Written to the person who tapped, so "you". */
-const NO_SEAT = "Sending links to patients needs a surgeon seat, and you do not hold one right now. Ask your clinic's office admin.";
+const NO_SEAT = "Sending links to patients needs a seat, and you do not hold one right now. Ask your clinic's office admin.";
 
 /** What the Send panel gets back: everything it shows, or a message. */
 export type SendResult =
@@ -173,7 +178,8 @@ export type PlaybackRefresh = { ok: true; source: PlaybackSource } | { ok: false
  *
  * The browser sends only a video id. The clinic is the signed-in person's,
  * from the server's own lookup (getCurrentClinicId, null for anyone signed
- * out or at a clinic that is not open), and the clinic's plan is asked about
+ * out or at a clinic that is not open), the person must hold a seat there
+ * right now (requireLibrarySeat(), since 2026-12-02), and the clinic's plan is asked about
  * the video again with the same rule that lets a link be made
  * (playbackForLibraryVideo). So a video id on its own obtains nothing, and a
  * category taken off the plan while the player was open is not renewed:
@@ -183,14 +189,67 @@ export type PlaybackRefresh = { ok: true; source: PlaybackSource } | { ok: false
  */
 export async function refreshPlaybackAction(videoId: string): Promise<PlaybackRefresh> {
   try {
-    const clinicId = await getCurrentClinicId();
-    if (!clinicId || typeof videoId !== "string" || !videoId.trim()) return { ok: false, reason: "ended" };
-    const source = await playbackForLibraryVideo(clinicId, videoId.trim());
+    const seated = await requireLibrarySeat();
+    if (!seated || typeof videoId !== "string" || !videoId.trim()) return { ok: false, reason: "ended" };
+    const source = await playbackForLibraryVideo(seated.clinicId, videoId.trim());
     if (source === null) return { ok: false, reason: "ended" };
     if (source.kind === "unavailable") return { ok: false, reason: "unavailable" };
     return { ok: true, source };
   } catch (error) {
     console.error("Refreshing a library video's playback failed", errorKind(error));
     return { ok: false, reason: "unavailable" };
+  }
+}
+
+/** What "Ask the office to send it" gets back: the confirming sentence, or a plain refusal. */
+export type AskOfficeResult = { ok: true; message: string } | { ok: false; error: string };
+
+/** The sentence after a tap. The same for a new request and for a double tap that found the one just made. */
+const OFFICE_ASKED = "Your office has been asked to send this.";
+
+/**
+ * The Server Action behind "Ask the office to send it" in the Send panel:
+ * the surgeon asks the office, which has the patient's number or email in
+ * its own systems, to send the link. No link is made here, and nothing about
+ * the patient is sent or stored (rule 2): only the video id comes from the
+ * browser. The clinic and the person come from the server's own checks, the
+ * same as Send (resolveSender checks they are in this clinic, and
+ * createOfficeRequest that they hold a seat right now).
+ *
+ * The request is written first; the email to the office goes after the
+ * answer (next/server's after), so the surgeon is never kept waiting on the
+ * email service, and a failed email loses nothing: the overview lists the
+ * request either way. The log line holds the reason in one word, never the
+ * message.
+ */
+export async function askOfficeAction(videoId: unknown): Promise<AskOfficeResult> {
+  try {
+    const clinicId = await getCurrentClinicId();
+    const { userId } = await auth();
+    if (!clinicId || !userId) return { ok: false, error: "Your clinic can't ask the office right now. Sign in again, or ask your clinic's admin." };
+    if (typeof videoId !== "string" || !videoId.trim() || videoId.length > 64) return { ok: false, error: "No video was selected." };
+
+    const sender = await resolveSender(clinicId, userId);
+    if (!sender.ok) return { ok: false, error: NO_SEAT };
+
+    const outcome = await createOfficeRequest(clinicId, videoId.trim(), sender.sender);
+    if (outcome.kind === "repeat") return { ok: true, message: OFFICE_ASKED };
+    if (outcome.kind === "full") return { ok: false, error: "Your office already has a long list of requests waiting. Ask them in person, or send the link yourself." };
+
+    if (outcome.emailOffice) {
+      const origin = pickTrustedOrigin((await headers()).get("host"), process.env);
+      after(async () => {
+        const told = await notifyOfficeOfRequest(outcome.facts, origin);
+        if (!told.told) console.log("A request for the office to send a link was recorded; the office was not emailed:", told.reason);
+      });
+    } else {
+      console.log("A request for the office to send a link was recorded; the office was not emailed: daily email limit reached.");
+    }
+    return { ok: true, message: OFFICE_ASKED };
+  } catch (error) {
+    if (error instanceof ShareRefusedError) return { ok: false, error: error.message };
+    if (error instanceof SenderRefusedError) return { ok: false, error: NO_SEAT };
+    console.error("Asking the office to send a link failed", errorKind(error));
+    return { ok: false, error: "That could not be sent to your office just now. Try again in a moment." };
   }
 }

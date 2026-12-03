@@ -27,10 +27,12 @@ const tag = randomBytes(4).toString("hex");
 const orgKnee = `org_test_fav_knee_${tag}`;
 const orgHip = `org_test_fav_hip_${tag}`;
 const orgPaused = `org_test_fav_paused_${tag}`;
-const member = `user_fav_member_${tag}`;
-const admin = `user_fav_admin_${tag}`;
-const hipPerson = `user_fav_hip_${tag}`;
-const pausedPerson = `user_fav_paused_${tag}`;
+// Shaped like Clerk user ids (letters and digits after "user_"), because a seat is only ever stored for one.
+const member = `user_favmember${tag}`;
+const admin = `user_favadmin${tag}`;
+const hipPerson = `user_favhip${tag}`;
+const pausedPerson = `user_favpaused${tag}`;
+const unseated = `user_favnoseat${tag}`;
 
 const clinicIds: string[] = [];
 const videoIds: string[] = [];
@@ -54,12 +56,22 @@ beforeAll(async () => {
   fakeClerk.addOrg(orgKnee, "Vitest favorites (knee)", [
     { userId: member, firstName: "Mo", lastName: "Member", role: "org:member" },
     { userId: admin, firstName: "Ada", lastName: "Admin", role: "org:admin" },
+    { userId: unseated, firstName: "No", lastName: "Seat", role: "org:member" },
   ]);
   fakeClerk.addOrg(orgHip, "Vitest favorites (hip)", [{ userId: hipPerson, firstName: "Hi", lastName: "Person", role: "org:member" }]);
   fakeClerk.addOrg(orgPaused, "Vitest favorites (paused)", [{ userId: pausedPerson, firstName: "Pa", lastName: "Used", role: "org:member" }]);
   kneeClinic = await makeClinic("Vitest favorites (knee)", orgKnee, "ACTIVE", ["KNEE"]);
   hipClinic = await makeClinic("Vitest favorites (hip)", orgHip, "ACTIVE", ["HIP"]);
-  await makeClinic("Vitest favorites (paused)", orgPaused, "PAUSED", ["KNEE"]);
+  const pausedClinic = await makeClinic("Vitest favorites (paused)", orgPaused, "PAUSED", ["KNEE"]);
+  // Everyone needs a seat to use the library, actions included (2026-12-02). `unseated` holds none.
+  for (const [clinicId, clerkUserId] of [
+    [kneeClinic, member],
+    [kneeClinic, admin],
+    [hipClinic, hipPerson],
+    [pausedClinic, pausedPerson],
+  ] as const) {
+    await prisma.seatAllocation.create({ data: { clinicId, clerkUserId, syncState: "SYNCED" } });
+  }
   for (const [title, category] of [
     ["knee", "KNEE"],
     ["hip", "HIP"],
@@ -79,6 +91,7 @@ beforeEach(() => {
 
 afterAll(async () => {
   await prisma.personalVideo.deleteMany({ where: { OR: [{ clinicId: { in: clinicIds } }, { videoId: { in: videoIds } }] } });
+  await prisma.seatAllocation.deleteMany({ where: { clinicId: { in: clinicIds } } });
   await prisma.video.deleteMany({ where: { id: { in: videoIds } } });
   await prisma.clinic.deleteMany({ where: { id: { in: clinicIds } } });
   fakeClerk.reset();
@@ -105,6 +118,23 @@ describe("setFavoriteAction", () => {
     const rows = await rowsFor(kneeClinic);
     expect(rows.find((r) => r.clerkUserId === admin)?.favoritedAt).not.toBeNull();
     expect(rows.find((r) => r.clerkUserId === member)?.favoritedAt ?? null).toBeNull();
+  });
+
+  it("refuses a member without a seat, and someone whose seat was taken away since the page was drawn, writing nothing", async () => {
+    fakeClerk.signIn(unseated, orgKnee);
+    expect((await setFavoriteAction(kneeVideo, true)).ok).toBe(false);
+    expect(await recordLibraryPlayAction(kneeVideo)).toEqual({ recorded: false });
+    expect(await prisma.personalVideo.count({ where: { clerkUserId: unseated } })).toBe(0);
+
+    // The admin's seat is let go mid-session: their very next tap is refused.
+    await prisma.seatAllocation.delete({ where: { clinicId_clerkUserId: { clinicId: kneeClinic, clerkUserId: admin } } });
+    try {
+      fakeClerk.signIn(admin, orgKnee);
+      expect((await setFavoriteAction(hipVideo, true)).ok).toBe(false);
+      expect(await recordLibraryPlayAction(kneeVideo)).toEqual({ recorded: false });
+    } finally {
+      await prisma.seatAllocation.create({ data: { clinicId: kneeClinic, clerkUserId: admin, syncState: "SYNCED" } });
+    }
   });
 
   it("refuses someone signed out, writing nothing", async () => {

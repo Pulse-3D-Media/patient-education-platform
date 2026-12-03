@@ -536,7 +536,7 @@ describe("setPlanAction", () => {
     // The change is in the clinic's log under the staff member's name.
     const notes = await prisma.clinicNote.findMany({ where: { clinicId }, select: { kind: true, body: true, authorName: true } });
     expect(notes).toEqual([
-      { kind: "STATUS", body: "Plan changed: categories set to Knee, Hip (was none); surgeon seats set to 3 (was 0).", authorName: "Evan Miller" },
+      { kind: "STATUS", body: "Plan changed: categories set to Knee, Hip (was none); seats set to 3 (was 0).", authorName: "Evan Miller" },
     ]);
 
     // Saving the same plan again says so and adds nothing to the log.
@@ -578,7 +578,7 @@ describe("setPlanAction", () => {
     const last = await prisma.clinicNote.findFirst({ where: { clinicId }, orderBy: { createdAt: "desc" }, select: { body: true, authorName: true } });
     expect(last).toEqual({
       authorName: "Evan Miller",
-      body: "Plan changed: surgeon seats set to 1 (was 3). 2 seats are taken, 1 more than the 1 the plan now pays for. Nobody was removed and no charge was changed; nobody else can be given a seat until that is settled.",
+      body: "Plan changed: seats set to 1 (was 3). 2 seats are taken, 1 more than the 1 the plan now pays for. Nobody was removed and no charge was changed; nobody else can be given a seat until that is settled.",
     });
   });
 });
@@ -1130,6 +1130,22 @@ describe("savePricingVersionAction and activatePricingVersionAction", () => {
     expect("fieldErrors" in bad ? bad.fieldErrors?.map((e) => e.field).sort() : []).toEqual(["perSeatByCountCents.0", "yearlyMonths"]);
 
     expect(await prisma.pricingVersion.count()).toBe(before);
+  });
+
+  it("refuses an extra-seat price that is negative or not a finite whole number of cents, and saves a good one as stored", async () => {
+    signInAs("user_staff", { pulseStaff: true });
+    const before = await prisma.pricingVersion.count();
+    for (const extraSeatCents of [-100, Number.POSITIVE_INFINITY, Number.NaN, 19.5]) {
+      const bad = await savePricingVersionAction({ config: { ...DEFAULT_PRICING_CONFIG, extraSeatCents }, note: "Bad extra seat" });
+      expect("fieldErrors" in bad ? bad.fieldErrors?.map((e) => e.field) : []).toEqual(["extraSeatCents"]);
+    }
+    expect(await prisma.pricingVersion.count()).toBe(before);
+
+    const saved = await savePricingVersionAction({ config: { ...DEFAULT_PRICING_CONFIG, extraSeatCents: 2500 }, note: "Extra seat to $25" });
+    expect(saved).toMatchObject({ ok: expect.any(String) });
+    const row = await prisma.pricingVersion.findFirstOrThrow({ where: { note: "Extra seat to $25" }, orderBy: { version: "desc" } });
+    createdVersionIds.push(row.id);
+    expect((row.config as { extraSeatCents?: number }).extraSeatCents).toBe(2500);
   });
 
   it("saves a version under the staff member's id and name, then makes it active on request", async () => {

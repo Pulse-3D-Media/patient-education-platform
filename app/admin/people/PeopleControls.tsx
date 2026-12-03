@@ -8,8 +8,8 @@ import {
   giveSeatAction,
   handOffOwnerAction,
   inviteAction,
-  releaseMySeatAction,
   removePersonAction,
+  takeSeatAwayAction,
   resendInvitationAction,
   revokeInvitationAction,
   setAdminAction,
@@ -134,19 +134,18 @@ async function safeAction(run: () => Promise<ActionResult>): Promise<ActionResul
 }
 
 /**
- * The seat buttons on one row: "Give a seat" for someone waiting, and for the
- * account owner's own row, "Take a seat" or "Give up my seat". The server
- * decides whether a seat is free.
+ * The seat button on one row: "Give a seat" for someone waiting, "Take a
+ * seat" on your own row. The server decides whether a seat is free.
  */
-export function SeatButton({ userId, mode }: { userId: string; mode: "give" | "take" | "release" }) {
+export function SeatButton({ userId, mode }: { userId: string; mode: "give" | "take" }) {
   const [result, setResult] = useState<ActionResult | null>(null);
   const [pending, startTransition] = useTransition();
-  const label = mode === "give" ? "Give a seat" : mode === "take" ? "Take a seat" : "Give up my seat";
+  const label = mode === "give" ? "Give a seat" : "Take a seat";
 
   function press() {
     if (pending) return;
     setResult(null);
-    startTransition(async () => setResult(await safeAction(() => (mode === "release" ? releaseMySeatAction() : giveSeatAction(userId)))));
+    startTransition(async () => setResult(await safeAction(() => giveSeatAction(userId))));
   }
 
   return (
@@ -159,6 +158,25 @@ export function SeatButton({ userId, mode }: { userId: string; mode: "give" | "t
   );
 }
 
+/** "Take seat away", with a popup first. The person stays in the clinic. Not offered for the owner or yourself (both refused on the server too). */
+export function TakeSeatAwayButton({ userId, name }: { userId: string; name: string }) {
+  return (
+    <ConfirmButton
+      label="Take seat away"
+      title={`Take ${name}'s seat away?`}
+      body={
+        <p>
+          {name} stays in your clinic but can no longer open the library or send videos, from their next click. The seat becomes free for someone else. Links they
+          already sent to patients keep working.
+        </p>
+      }
+      yes="Yes, take it away"
+      danger
+      action={() => takeSeatAwayAction(userId)}
+    />
+  );
+}
+
 /** "Remove", with a popup first. Not offered for the account owner or for yourself (both refused on the server too). */
 export function RemoveButton({ userId, name, holdsSeat, label = "Remove" }: { userId: string; name: string; holdsSeat: boolean; label?: string }) {
   return (
@@ -167,7 +185,7 @@ export function RemoveButton({ userId, name, holdsSeat, label = "Remove" }: { us
       title={`Remove ${name}?`}
       body={
         <p>
-          They will no longer be able to sign in to your clinic.{holdsSeat ? " Their seat becomes free for someone else." : ""} Links they already sent to
+          They will no longer be able to sign in to your clinic or open the library.{holdsSeat ? " Their seat becomes free for someone else." : ""} Links they already sent to
           patients keep working.
         </p>
       }
@@ -394,8 +412,7 @@ export function OwnerHandoff({ admins }: { admins: { userId: string; name: strin
           <>
             <p>They will run the clinic&apos;s account, and you will not. You stay in the clinic with admin on.</p>
             <p className="mt-3">
-              The owner is the one person who does not need a seat, so from now on you need one like everyone else. If {name} has a seat, it
-              passes to you and the seat count stays the same. If not, you get a free seat if there is one, or wait for one.
+              Seats do not change: you keep yours, and {name} keeps theirs. Everyone needs a seat to use the library, the owner included.
             </p>
           </>
         }

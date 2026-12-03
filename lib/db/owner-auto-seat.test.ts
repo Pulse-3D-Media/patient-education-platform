@@ -13,18 +13,17 @@ import { holdSeatForInvitation, releaseSeat, reserveSeat } from "./seats";
 
 /**
  * The account owner is seated automatically when the clinic opens, against
- * the real test database. Since 2026-11-19 (Evan) the person who signs up
- * takes a seat at any clinic made from now on (Clinic.setupStep set: the
- * "made from now on" tests below); a clinic made before keeps the rule of
- * 2026-11-16/18 (a solo owner on exactly one seat), which the older tests
- * here still prove. The rule is ownerAutoSeatDue() in
+ * the real test database. Since 2026-12-02 everyone needs a seat, the owner
+ * included, so the owner is given a free seat at any clinic, of any size,
+ * at every opening (the one-seat and "made from now on" limits of
+ * 2026-11-16/18/19 went). The rule is ownerAutoSeatDue() in
  * lib/seats.ts; the write is seatOwnerIfDue() in lib/db/seats.ts, run by
  * both ways a clinic opens: a first confirmed payment (reconcileSubscription)
  * and Pulse staff (changeClinicWithLog: Open by hand, or setting the plan).
  *
  * What these prove: the owner is given a seat once, with one log entry, when
  * the clinic opens with seats and nobody else holds or is invited to one;
- * not when someone else holds a seat or an invitation holds one; not again
+ * not when someone else holds every seat or invitations hold them; again
  * after the owner gives it up and the clinic opens a second time; nothing
  * without an owner; and two openings at the same moment (forced into the gap
  * between one's lock and its write) seat the owner once. Stripe is a
@@ -126,15 +125,15 @@ describe("a first confirmed payment", () => {
     expect(await autoSeatNotes(clinicId)).toHaveLength(1);
   });
 
-  it("does NOT seat the owner of a plan of several seats (limited to exactly one seat on 2026-11-18): they choose with Take a seat", async () => {
+  it("seats the owner of a plan of several seats at a clinic made before setup too: everyone needs a seat (2026-12-02)", async () => {
     const owner = user();
     const clinicId = await newClinic(owner);
     await firstPayment(clinicId, 3);
     expect((await prisma.clinic.findUniqueOrThrow({ where: { id: clinicId }, select: { status: true } })).status).toBe("ACTIVE");
-    expect(await seatHolders(clinicId)).toEqual([]);
-    expect(await autoSeatNotes(clinicId)).toEqual([]);
-    // Taking one themselves still works.
-    expect((await reserveSeat(clinicId, owner)).held).toBe(true);
+    expect(await seatHolders(clinicId)).toEqual([owner]);
+    expect(await autoSeatNotes(clinicId)).toHaveLength(1);
+    // Asking again changes nothing.
+    expect(await reserveSeat(clinicId, owner)).toMatchObject({ held: true, fresh: false });
   });
 
   it("does not seat the owner when an invitation already holds a seat", async () => {
@@ -156,13 +155,13 @@ describe("a first confirmed payment", () => {
     expect(await autoSeatNotes(clinicId)).toEqual([]);
   });
 
-  it("does not seat the owner of a two-seat plan, with someone else holding a seat or not", async () => {
+  it("seats the owner in the free seat of a two-seat plan beside someone who holds the other, and takes nothing from them", async () => {
     const owner = user();
     const other = user();
     const clinicId = await newClinic(owner, 2);
     expect((await reserveSeat(clinicId, other)).held).toBe(true);
     await firstPayment(clinicId, 2);
-    expect(await seatHolders(clinicId)).toEqual([other]);
+    expect((await seatHolders(clinicId)).sort()).toEqual([other, owner].sort());
   });
 
   it("seats nobody at a clinic with no account owner", async () => {
@@ -196,15 +195,15 @@ describe("Pulse staff opening a clinic", () => {
     expect(await autoSeatNotes(clinicId)).toHaveLength(1);
   });
 
-  it("a clinic Pulse opens with more than one seat (a managed clinic included) is never auto-seated", async () => {
+  it("a clinic Pulse opens with more than one seat (a managed clinic included) seats its owner too", async () => {
     for (const managedByPulse of [false, true]) {
       const owner = user();
       const clinicId = await newClinic(owner);
       if (managedByPulse) await prisma.clinic.update({ where: { id: clinicId }, data: { managedByPulse: true } });
       await setClinicPlan(clinicId, ["KNEE"], 5, "Vitest Staff");
       await setClinicStatusByStaff(clinicId, "OPEN", "Vitest: opened by hand.", "Vitest Staff");
-      expect(await seatHolders(clinicId), `managed: ${managedByPulse}`).toEqual([]);
-      expect(await autoSeatNotes(clinicId)).toEqual([]);
+      expect(await seatHolders(clinicId), `managed: ${managedByPulse}`).toEqual([owner]);
+      expect(await autoSeatNotes(clinicId)).toHaveLength(1);
     }
   });
 
@@ -217,7 +216,7 @@ describe("Pulse staff opening a clinic", () => {
     expect(await seatHolders(clinicId)).toEqual([owner]);
   });
 
-  it("an owner who gave the seat up is not seated again when the clinic closes and opens again", async () => {
+  it("an owner whose seat was let go is given the free seat again when the clinic closes and opens again", async () => {
     const owner = user();
     const clinicId = await newClinic(owner, 1);
     await setClinicStatusByStaff(clinicId, "OPEN", "Vitest: opened by hand.", "Vitest Staff");
@@ -226,8 +225,8 @@ describe("Pulse staff opening a clinic", () => {
     await releaseSeat(clinicId, owner);
     await setClinicStatusByStaff(clinicId, "PAUSED", "Vitest: paused.", "Vitest Staff");
     await setClinicStatusByStaff(clinicId, "OPEN", "Vitest: opened again.", "Vitest Staff");
-    expect(await seatHolders(clinicId)).toEqual([]);
-    expect(await autoSeatNotes(clinicId)).toHaveLength(1);
+    expect(await seatHolders(clinicId)).toEqual([owner]);
+    expect(await autoSeatNotes(clinicId)).toHaveLength(2);
   });
 });
 

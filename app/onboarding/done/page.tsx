@@ -66,9 +66,13 @@ export default async function SignUpDonePage() {
             <Confirming />
             <p className="mt-6 text-sm text-ink-soft">
               Did not finish paying?{" "}
-              <Link href={`${SIGN_UP_PATHS.payment}?stopped=1`} className="font-medium text-brand-bright underline underline-offset-2">
+              {/* A plain link, never <Link>: the payment page must load as a page of its own so its content
+                  policy (the only one that lets Stripe's card form in) applies. See arrivedWithoutPageLoad.
+                  No ?stopped=1: pressing this does not mean a payment was stopped, so the payment step does not say
+                  "The payment was not finished". Only Stripe's own page sends ?stopped=1, when someone leaves it unpaid. */}
+              <a href={SIGN_UP_PATHS.payment} className="font-medium text-brand-bright underline underline-offset-2">
                 Go back to payment
-              </Link>
+              </a>
               . Nothing is charged unless the payment goes through.
             </p>
           </>

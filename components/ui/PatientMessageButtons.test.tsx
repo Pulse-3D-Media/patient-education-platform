@@ -42,6 +42,7 @@ describe("the Send panel", () => {
   const panel = (senderName: string | null) =>
     renderToStaticMarkup(
       <SendPanel
+        videoId="video_1"
         title="Total Knee Replacement"
         clinicName="Example Orthopedics"
         result={{ ok: true, code: "AbCdEfGh12", link: LINK, qrImage: "data:image/svg+xml;utf8,", unclaimedUntil: "2027-01-01T00:00:00.000Z", daysAfterFirstPlay: 10, senderName }}
@@ -62,7 +63,7 @@ describe("the Send panel", () => {
   });
 
   it("offers no message while the link is still being made, or when it could not be made", () => {
-    const base = { title: "Total Knee Replacement", clinicName: "Example Orthopedics", onRetry: vi.fn(), onClose: vi.fn() };
+    const base = { videoId: "video_1", title: "Total Knee Replacement", clinicName: "Example Orthopedics", onRetry: vi.fn(), onClose: vi.fn() };
     expect(renderToStaticMarkup(<SendPanel {...base} result={null} />)).not.toContain("Copy link with message");
     expect(renderToStaticMarkup(<SendPanel {...base} result={{ ok: false, error: "No." }} />)).not.toContain("Copy link with message");
   });

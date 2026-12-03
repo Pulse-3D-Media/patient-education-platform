@@ -1,18 +1,18 @@
 "use server";
 
-import { auth } from "@clerk/nextjs/server";
-import { getCurrentClinicId } from "@/lib/clinic";
+import { requireLibrarySeat } from "@/lib/library-seat";
 import { recordLibraryPlay, setFavorite } from "@/lib/db/personal-videos";
 import { errorKind } from "@/lib/error-kind";
 
 /**
  * The two Server Actions behind a person's own library: the heart, and
- * counting a play. Anyone in an open clinic who can browse the library may
- * use both; they are about the person themselves and nobody else.
+ * counting a play. Only someone holding a seat in an open clinic may use
+ * either (requireLibrarySeat(), since 2026-12-02: without a seat the library
+ * is shut, actions included); they are about the person themselves.
  *
  * WHO is never in what the browser sends. The clinic comes from the
- * server's own lookup (getCurrentClinicId(): null for someone signed out, or
- * at a clinic that is not open) and the person from Clerk's session. The
+ * server's own lookup (null for someone signed out, or at a clinic that is
+ * not open), the person from Clerk's session, and the seat from our table. The
  * browser sends only a video id, and for the heart, whether it should be a
  * favorite. lib/db/personal-videos.ts then checks the clinic may use that
  * video, so a made-up id or one from another clinic's plan writes nothing.
@@ -40,9 +40,9 @@ export async function setFavoriteAction(videoId: unknown, favorite: unknown): Pr
     const id = readVideoId(videoId);
     if (!id || typeof favorite !== "boolean") return { ok: false, error: "That could not be saved. Try again." };
 
-    const clinicId = await getCurrentClinicId();
-    const { userId } = await auth();
-    if (!clinicId || !userId) return { ok: false, error: "Your favorites can't be changed right now. Sign in again, or ask your clinic's admin." };
+    const seated = await requireLibrarySeat();
+    if (!seated) return { ok: false, error: "Your favorites can't be changed right now. Sign in again, or ask your clinic's admin." };
+    const { clinicId, userId } = seated;
 
     const outcome = await setFavorite(clinicId, userId, id, favorite);
     if (!outcome.ok) return { ok: false, error: "That video is not in your clinic's library right now, so it can't be a favorite." };
@@ -64,10 +64,9 @@ export async function recordLibraryPlayAction(videoId: unknown): Promise<{ recor
   try {
     const id = readVideoId(videoId);
     if (!id) return { recorded: false };
-    const clinicId = await getCurrentClinicId();
-    const { userId } = await auth();
-    if (!clinicId || !userId) return { recorded: false };
-    const outcome = await recordLibraryPlay(clinicId, userId, id);
+    const seated = await requireLibrarySeat();
+    if (!seated) return { recorded: false };
+    const outcome = await recordLibraryPlay(seated.clinicId, seated.userId, id);
     return { recorded: outcome.ok };
   } catch (error) {
     console.error("Counting a library play failed", errorKind(error));

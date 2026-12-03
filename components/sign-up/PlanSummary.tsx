@@ -11,7 +11,10 @@ export function PlanSummary({
   interval,
   totalCents,
   freeMonths = null,
+  breakdown = null,
 }: {
+  /** What each amount is for, one line each, already worked out (priceBreakdown in lib/pricing.ts). Left out, no lines. */
+  breakdown?: string[] | null;
   /** Months a yearly plan gives free, already worked out from the prices (freeMonthsOnYearly in lib/pricing.ts). Shown only when yearly is chosen. */
   freeMonths?: number | null;
   /** "Knee, Shoulder, Hip". Empty when nothing is picked yet. */
@@ -47,6 +50,13 @@ export function PlanSummary({
           )}
         </span>
       </div>
+      {totalCents !== null && breakdown && breakdown.length > 0 && (
+        <ul data-price-words="" className="mt-2 space-y-0.5 text-right text-sm text-ink-soft">
+          {breakdown.map((line) => (
+            <li key={line}>{line}</li>
+          ))}
+        </ul>
+      )}
     </section>
   );
 }

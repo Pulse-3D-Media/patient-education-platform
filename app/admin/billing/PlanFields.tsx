@@ -4,7 +4,7 @@ import type { BillingInterval } from "@prisma/client";
 import type { Category } from "@/lib/categories";
 import { INPUT, LABEL } from "@/components/ui/styles";
 import { availabilityLabel } from "@/lib/categories";
-import { formatCents, type PricingConfig, type QuoteAmounts } from "@/lib/pricing";
+import { formatCents, priceBreakdownWords, type BreakdownWhat, type PricingConfig, type QuoteAmounts } from "@/lib/pricing";
 import type { CategoryOption } from "./checkout-view";
 
 /**
@@ -78,7 +78,7 @@ export function SeatsField({ id, value, onChange, help }: { id: string; value: s
   return (
     <div className="max-w-xs">
       <label htmlFor={id} className={LABEL}>
-        Surgeon seats
+        Seats
       </label>
       <input
         id={id}
@@ -180,6 +180,7 @@ function IntervalChoice({
 export function RunningTotal({
   heading,
   amounts,
+  what = null,
   tooManySeats,
   clinicMax,
   before = null,
@@ -187,6 +188,8 @@ export function RunningTotal({
   /** "Total", or "New total" for a change. */
   heading: string;
   amounts: QuoteAmounts | null;
+  /** What the first seat buys (the full library, or the categories by name), for the breakdown. Left out, the lines name no categories. */
+  what?: BreakdownWhat | null;
   tooManySeats: boolean;
   clinicMax: number;
   /** For a change, what the plan comes to now, so the two can be compared. */
@@ -201,9 +204,9 @@ export function RunningTotal({
       className="sticky bottom-0 z-10 -mx-1 rounded-xl border border-brand bg-surface px-4 py-3 shadow-lift sm:-mx-2"
     >
       {tooManySeats ? (
-        <p className="text-[15px] text-ink-soft">More than {clinicMax} surgeon seats is set up by Pulse 3D by agreement, so there is no total here.</p>
+        <p className="text-[15px] text-ink-soft">More than {clinicMax} seats is set up by Pulse 3D by agreement, so there is no total here.</p>
       ) : !amounts ? (
-        <p className="text-[15px] text-ink-soft">Pick at least one category and one surgeon seat to see the total.</p>
+        <p className="text-[15px] text-ink-soft">Pick at least one category and one seat to see the total.</p>
       ) : (
         <>
           <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
@@ -217,7 +220,8 @@ export function RunningTotal({
             </p>
           </div>
           <p className="mt-1 text-sm text-ink-soft">
-            {formatCents(amounts.perSeatCents)} per surgeon seat per {amounts.interval}, times {amounts.seats} {amounts.seats === 1 ? "seat" : "seats"}. In US dollars.
+            {/* The same words as every other screen with a price (priceBreakdown): what the first seat buys, then the extra seats. */}
+            {`${priceBreakdownWords(amounts, amounts.interval, what ?? { fullLibrary: false, names: [] })}. In US dollars.`}
             {before && ` ${before}`}
           </p>
         </>

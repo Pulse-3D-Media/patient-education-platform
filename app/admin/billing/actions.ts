@@ -4,12 +4,15 @@ import { revalidatePath } from "next/cache";
 import { auth } from "@clerk/nextjs/server";
 import { headers } from "next/headers";
 import { errorKind } from "@/lib/error-kind";
-import { checkPayment, startCheckout } from "@/lib/checkout";
+import { freeSeatsNote } from "@/lib/seat-changes";
+import { ALREADY_SUBSCRIBED, checkPayment, startCheckout } from "@/lib/checkout";
 import { readPlanSelection } from "@/lib/checkout-rules";
 import { getCategoryList } from "@/lib/db/category-config";
 import { ADMIN_CHECK_UNREACHABLE, confirmAdminWithClerk, getBillingClinicId } from "@/lib/clinic";
 import { getCheckoutFacts } from "@/lib/db/billing";
 import { readAddSeatConfirm, readChangeConfirm, readChangeRequest } from "@/lib/plan-change";
+import { priceBreakdown } from "@/lib/pricing";
+import { labelsInOrder } from "@/lib/categories";
 import {
   cancelWaitingChange,
   confirmAddSeat,
@@ -132,6 +135,10 @@ async function checkoutFor(formData: FormData, flow: CheckoutFlow): Promise<Chec
     if (result.kind === "redirect") return { redirectTo: result.url };
     if (result.kind === "embedded") return { clientSecret: result.clientSecret };
     if (result.kind === "confirming") return { redirectTo: signUp ? "/onboarding/done" : "/admin/billing/return" };
+    // Sign-up only: the clinic already has its subscription (Back after paying, say). The confirming page reads the
+    // record and moves the person on (to the library once open), so go there rather than offer a Try again that
+    // can only be refused. Billing keeps the sentence. Nothing is granted by going there.
+    if (signUp && result.kind === "refused" && result.message === ALREADY_SUBSCRIBED) return { redirectTo: "/onboarding/done" };
     if (result.kind === "changed") {
       revalidatePath(signUp ? "/onboarding/payment" : "/admin/billing");
       return { changed: result.message };
@@ -150,7 +157,8 @@ async function checkoutFor(formData: FormData, flow: CheckoutFlow): Promise<Chec
  * It cannot open anything by itself; it runs the same rules the webhook
  * runs, on what Stripe says. Safe to press any number of times.
  */
-export type CheckPaymentState = { message?: string; error?: string } | null;
+/** confirmed: the record now says the payment went through (the confirming screen's quick checks stop on it). */
+export type CheckPaymentState = { message?: string; error?: string; confirmed?: boolean } | null;
 
 export async function checkPaymentAction(): Promise<CheckPaymentState> {
   const clinicId = await getBillingClinicId();
@@ -160,7 +168,7 @@ export async function checkPaymentAction(): Promise<CheckPaymentState> {
     const result = await checkPayment({ clinicId, gateway: stripeGateway, fetchSubscription: fetchSubscriptionSnapshot });
     revalidatePath("/admin/billing");
     revalidatePath("/admin/billing/return");
-    return { message: result.message };
+    return { message: result.message, confirmed: result.status === "ACTIVE" };
   } catch (error) {
     console.error(`Checking a payment failed: ${errorKind(error)}`);
     return { error: "We could not reach Stripe just now. Nothing has changed. Try again in a moment." };
@@ -254,7 +262,8 @@ export async function confirmPlanChangeAction(formData: FormData): Promise<Confi
     if (!live.ok) return { error: liveRefusal(live.reason, ADMINS_ONLY) };
     const result = await confirmPlanChange({ clinicId, request: read.request, seen: read.seen, actor: { id: live.userId, name: live.name }, deps: planDeps() });
     revalidatePath("/admin/billing");
-    if (result.kind === "changed" || result.kind === "scheduled") return { done: result.message };
+    if (result.kind === "changed") return { done: result.message + (await seatsNoteOrNothing(clinicId)) };
+    if (result.kind === "scheduled") return { done: result.message };
     if (result.kind === "payment-needed") return { unpaid: result.message, payUrl: result.payUrl };
     if (result.kind === "stale") return { stale: result.message };
     return { error: result.message };
@@ -270,12 +279,28 @@ export async function confirmPlanChangeAction(formData: FormData): Promise<Confi
 // One more seat, from setup's team step ("Add another")
 // ---------------------------------------------------------------------------
 
+/**
+ * After a change that went through, the sentence saying which seats are free
+ * (freeSeatsNote in lib/seat-changes.ts). The change has already happened, so
+ * a failed read only drops the sentence, never the confirmation.
+ */
+async function seatsNoteOrNothing(clinicId: string): Promise<string> {
+  try {
+    return await freeSeatsNote(clinicId);
+  } catch (error) {
+    console.error(`Billing: the free seats could not be read after a change: ${errorKind(error)}`);
+    return "";
+  }
+}
+
 /** What the "Add a seat?" confirmation shows: the seats now and after, the new total, and what Stripe charges today. Plain values only. */
 export type AddSeatReview = {
   seatsNow: number;
   seatsAfter: number;
   interval: "MONTH" | "YEAR";
   totalCents: number;
+  /** The plan with the seat, one line per amount, in the words every screen uses for a price (priceBreakdown in lib/pricing.ts). */
+  priceLines: string[];
   /** The total before the seat, for "(was $X)". */
   wasCents: number | null;
   versionId: string;
@@ -306,6 +331,7 @@ export async function reviewAddSeatAction(): Promise<AddSeatReviewState> {
         seatsAfter: summary.seats,
         interval: summary.interval,
         totalCents: summary.totalCents,
+        priceLines: priceBreakdown(summary, summary.interval, { fullLibrary: summary.fullLibrary, names: labelsInOrder(await getCategoryList(), summary.included) }),
         wasCents: was,
         versionId: summary.versionId,
         now: result.now ? { dueNowCents: result.now.dueNowCents, atSeconds: Math.floor(result.now.at.getTime() / 1000) } : null,
@@ -336,7 +362,8 @@ export async function confirmAddSeatAction(formData: FormData): Promise<AddSeatS
     const result = await confirmAddSeat({ clinicId, seen: read.seen, actor: { id: live.userId, name: live.name }, deps: planDeps() });
     revalidatePath("/admin/billing");
     revalidatePath("/onboarding/setup/team");
-    if (result.kind === "changed" || result.kind === "scheduled") return { done: result.message };
+    if (result.kind === "changed") return { done: result.message + (await seatsNoteOrNothing(clinicId)) };
+    if (result.kind === "scheduled") return { done: result.message };
     if (result.kind === "payment-needed") return { unpaid: result.message, payUrl: result.payUrl };
     if (result.kind === "stale") return { stale: result.message };
     return { error: result.message };

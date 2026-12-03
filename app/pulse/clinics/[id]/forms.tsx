@@ -134,7 +134,7 @@ export function PlanForm({
   clinicId: string;
   categories: Category[];
   surgeonSeats: number;
-  /** How many people hold a surgeon seat right now. Lowering the seats below this needs the override box. */
+  /** How many people hold a seat right now. Lowering the seats below this needs the override box. */
   seatsInUse: number;
   /** Which categories can be bought right now. The others get a small label; they can still be ticked. */
   availability: Record<Category, CategoryAvailability>;
@@ -181,7 +181,7 @@ export function PlanForm({
       </fieldset>
       <div className="max-w-xs">
         <label htmlFor="surgeonSeats" className={LABEL}>
-          Surgeon seats paid for
+          Seats paid for
         </label>
         <input
           id="surgeonSeats"
@@ -210,7 +210,7 @@ export function PlanForm({
           <span>
             <span className="block text-[15px] font-medium text-[#f3b94d]">Allow fewer seats than are in use</span>
             <span className="block text-sm text-[#bfbfbf]">
-              {seatsInUse} {seatsInUse === 1 ? "person holds" : "people hold"} a surgeon seat, so {wanted} would leave this clinic {seatsInUse - (wanted ?? 0)} over.
+              {seatsInUse} {seatsInUse === 1 ? "person holds" : "people hold"} a seat, so {wanted} would leave this clinic {seatsInUse - (wanted ?? 0)} over.
               Nobody is relabelled, no seat is taken away and no charge is changed. The clinic sees the gap on its People page, and nobody new can be given
               a seat until a surgeon is marked as staff or a seat is added. It goes in the log under your name.
             </span>

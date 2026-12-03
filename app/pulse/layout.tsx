@@ -3,6 +3,7 @@ import { PulseShell } from "@/components/ui/PulseShell";
 import { StaffClerkProvider } from "@/components/ui/StaffClerkProvider";
 import { STAFF_TEXT_FAMILY, STAFF_TYPE_CLASS } from "@/app/staff-fonts";
 import { demoSiteUrl } from "@/lib/demo-site";
+import { countNeedingAttention } from "@/lib/db/attention";
 import { isPulseStaff } from "@/lib/pulse";
 
 /**
@@ -26,10 +27,15 @@ import { isPulseStaff } from "@/lib/pulse";
 export default async function PulseLayout({ children }: LayoutProps<"/pulse">) {
   if (!(await isPulseStaff())) notFound();
 
+  // The Needs attention badge: four COUNTs in one transaction, after the staff check. A layout is drawn on a full load and
+  // when an action revalidates it (Dealt with does), not on every move between pages, so the number can lag a few clicks;
+  // the Needs attention page itself always reads fresh.
+  const attentionCount = await countNeedingAttention();
+
   return (
     <StaffClerkProvider theme="dark" fontFamily={STAFF_TEXT_FAMILY}>
       <div className={`${STAFF_TYPE_CLASS} contents`}>
-        <PulseShell demoSiteUrl={demoSiteUrl()}>{children}</PulseShell>
+        <PulseShell demoSiteUrl={demoSiteUrl()} attentionCount={attentionCount}>{children}</PulseShell>
       </div>
     </StaffClerkProvider>
   );

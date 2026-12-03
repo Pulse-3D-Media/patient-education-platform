@@ -50,8 +50,7 @@ export const ONLY_PLACEHOLDERS = "Only placeholder animations so far, and your c
 export function EmptyCategory({ label }: { label: string }) {
   return (
     <QuietBlock eyebrow="Nothing to show yet" heading={`Nothing in ${label} yet.`}>
-      Its animations are placeholders for now, and your clinic is set to see finished animations only. They will appear here as each one is
-      finished.
+      Its animations are placeholders for now, and your clinic sees finished animations only.
     </QuietBlock>
   );
 }

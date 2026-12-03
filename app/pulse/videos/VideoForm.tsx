@@ -187,9 +187,7 @@ export function VideoForm({
                 className={`${INPUT} file:mr-3 file:rounded-md file:border-0 file:bg-white/10 file:px-3 file:py-1 file:text-white`}
               />
               <p className="mt-1 text-xs text-[#667085]">
-                MP4 or QuickTime. Once the video is added, the file is sent straight from this browser to Mux, never through our server, and
-                the playback id is filled in by itself when Mux has prepared it. Leave &ldquo;Published&rdquo; off until then: a video with no
-                file cannot be published.
+                MP4 or QuickTime. Leave &ldquo;Published&rdquo; off until Mux has prepared it: a video with no file cannot be published.
               </p>
               {fileProblem && (
                 <p role="alert" className="mt-2 text-sm text-[#f3b94d]">

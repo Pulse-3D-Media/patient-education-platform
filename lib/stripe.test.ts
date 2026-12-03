@@ -171,11 +171,8 @@ describe("subscriptionItemsFor: the exact lines a plan change sends", () => {
     ]);
   });
 
-  it("deletes the extra-seat line when the new plan has none (down to one seat, or back to a version without an extra-seat price)", () => {
-    expect(subscriptionItemsFor({ itemId: "si_p", extraItem: { id: "si_e", quantity: 2 } }, [{ kind: "plan", quantity: 3, price: "price_old" }])).toEqual([
-      { id: "si_p", price: "price_old", quantity: 3 },
-      { id: "si_e", deleted: true },
-    ]);
+  it("never deletes the extra-seat line: an upgrade only adds, and taking the line away happens at a renewal through a schedule", () => {
+    expect(() => subscriptionItemsFor({ itemId: "si_p", extraItem: { id: "si_e", quantity: 2 } }, [{ kind: "plan", quantity: 3, price: "price_old" }])).toThrow("never removes");
   });
 
   it("leaves an old-shape plan as the one line it always was", () => {
@@ -458,6 +455,7 @@ describe("stateFromSubscription: what a plan change reads", () => {
       itemId: "si_1",
       quantity: 3,
       extraItem: null,
+      oddLines: false,
       planId: "plan_1",
       periodStart: new Date((renewal - 2_592_000) * 1000),
       periodEnd: new Date(renewal * 1000),
@@ -517,6 +515,20 @@ describe("stateFromSubscription: what a plan change reads", () => {
     expect(stateFromSubscription(subscription({ items: { data: marked } }))?.planId).toBe("plan_2");
     // An extra-seat line alone is not a plan.
     expect(stateFromSubscription(subscription({ items: { data: [lines[0]] } }))).toBeNull();
+    expect(stateFromSubscription(subscription({ items: { data: lines } }))?.oddLines).toBe(false);
+  });
+
+  it("marks a subscription with lines this app did not put there: a third line, two plan lines, or two extra-seat lines", () => {
+    const line = (id: string, product: string) => ({ id, quantity: 1, current_period_start: renewal - 2_592_000, current_period_end: renewal, price: { id: `price_${id}`, product, metadata: {} } });
+    const P = "p3d_patient_education_library";
+    const E = "p3d_patient_education_extra_seats";
+    const odd = (data: ReturnType<typeof line>[]) => stateFromSubscription(subscription({ items: { data } }))?.oddLines;
+    expect(odd([line("a", P)])).toBe(false);
+    expect(odd([line("a", P), line("b", E)])).toBe(false);
+    expect(odd([line("a", P), line("b", E), line("c", "prod_someone_added")])).toBe(true);
+    expect(odd([line("a", P), line("b", P)])).toBe(true);
+    expect(odd([line("a", P), line("b", E), line("c", E)])).toBe(true);
+    expect(odd([line("a", P), line("b", "prod_someone_added")])).toBe(true);
   });
 
   it("gives null, never a guess, for a subscription with no customer or no line", () => {
@@ -688,6 +700,52 @@ describe("the card form's publishable key: test keys only, matching the server's
     expect(isTestPublishableKey("pk_test_madeUpExample123")).toBe(true);
     for (const key of ["pk_live_madeUpExample123", "sk_test_madeUpExample123", "rk_test_madeUp", "pk_test_", "pk_test_has space", "pk_test_x\"><script>", "", undefined, null]) {
       expect(isTestPublishableKey(key)).toBe(false);
+    }
+  });
+});
+
+describe("previewUpgrade makes sure the extra-seat product exists before naming it (review finding, #139)", () => {
+  it("a clinic whose first purchase was one seat asks for a second: the product is made first, then the preview is asked for", async () => {
+    // A fresh copy of the module, so its "both products are ready" memory starts empty, as on a new server.
+    vi.resetModules();
+    vi.stubEnv("STRIPE_SECRET_KEY", "sk_test_madeup_for_vitest_only");
+    const fresh = await import("./stripe");
+    const stripe = fresh.getStripe();
+    // A Stripe account where only the plan product exists, and which refuses a preview naming a product it does not have,
+    // as real Stripe does ("No such product").
+    const products = new Set(["p3d_patient_education_library"]);
+    const order: string[] = [];
+    const missing = () => Object.assign(new Error("No such product"), { type: "StripeInvalidRequestError", code: "resource_missing", rawType: "invalid_request_error" });
+    const retrieve = vi.spyOn(stripe.products, "retrieve").mockImplementation((async (id: string) => {
+      if (!products.has(id)) throw new Stripe.errors.StripeInvalidRequestError({ message: "No such product", code: "resource_missing", type: "invalid_request_error" });
+      return { id } as never;
+    }) as never);
+    const create = vi.spyOn(stripe.products, "create").mockImplementation((async (params: { id: string }) => {
+      order.push(`create ${params.id}`);
+      products.add(params.id);
+      return { id: params.id } as never;
+    }) as never);
+    const preview = vi.spyOn(stripe.invoices, "createPreview").mockImplementation((async (params: Stripe.InvoiceCreatePreviewParams) => {
+      order.push("preview");
+      for (const item of params.subscription_details?.items ?? []) {
+        if (item.price_data && !products.has(item.price_data.product)) throw missing();
+      }
+      return { amount_due: 1333 } as never;
+    }) as never);
+    try {
+      const state = {
+        subscriptionId: "sub_madeup", customerId: "cus_madeup", status: "active", itemId: "si_plan", quantity: 1, extraItem: null, oddLines: false,
+        planId: "plan_1", periodStart: null, periodEnd: null, cancelAt: null, pending: null, schedule: null, openInvoice: null,
+      };
+      const answer = await fresh.stripePlanGateway.previewUpgrade({ state, charge: { perSeatCents: 5900, extraSeatCents: 2000, seats: 2 }, interval: "MONTH", at: new Date("2026-12-02T12:00:00Z") });
+      expect(answer).toEqual({ dueNowCents: 1333 });
+      expect(order).toEqual(["create p3d_patient_education_extra_seats", "preview"]);
+      expect(retrieve).toHaveBeenCalled();
+    } finally {
+      retrieve.mockRestore();
+      create.mockRestore();
+      preview.mockRestore();
+      vi.unstubAllEnvs();
     }
   });
 });

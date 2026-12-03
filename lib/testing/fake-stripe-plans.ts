@@ -25,6 +25,8 @@ import type { PlanGateway, PlanPrices, SubscriptionState } from "../stripe";
  *     NEW id, and the schedule stays attached, with nothing left to do, until
  *     it is released.
  *   - While a schedule is attached, Stripe refuses to cancel the subscription.
+ *   - Stripe refuses a request it would really refuse, so a test cannot pass on it: a line with a quantity below one,
+ *     lines of different intervals on one subscription, and a price (so a product) it never made.
  *
  * It is not Stripe. What Stripe really does is checked separately, against
  * Stripe's own test mode.
@@ -48,6 +50,8 @@ type FakeSubscription = {
   quantity: number;
   /** The extra-seat line, when the plan has one. */
   extra: { itemId: string; priceId: string; quantity: number } | null;
+  /** Lines someone added in Stripe's dashboard, which this app never puts there. */
+  strayLines: number;
   periodStart: Date;
   periodEnd: Date;
   cancelAt: Date | null;
@@ -74,6 +78,8 @@ export function fakePlanStripe(tag: string) {
   const upgradeAnswers = new Map<string, { applied: boolean }>();
   const portalVisits: { customerId: string; returnUrl: string }[] = [];
   const calls = { ensurePrice: 0, previewUpgrade: 0, applyUpgrade: 0, scheduleChange: 0, releaseSchedule: 0, voidInvoice: 0, createPortalSession: 0 };
+  /** Set to make the next upgrade HAPPEN in Stripe and then lose its answer on the way back, as a dropped connection would. */
+  const loseNextAnswer = { applyUpgrade: false };
   /** Set to make the next call of that name throw, as a Stripe outage would. */
   const failNext: Partial<Record<keyof typeof calls | "getState", boolean>> = {};
   /** Runs once, inside applyUpgrade or scheduleChange, before Stripe "does" anything. For forcing an overlap. */
@@ -108,6 +114,19 @@ export function fakePlanStripe(tag: string) {
     return Math.round((newAmount * left) / whole) - Math.round((periodAmount(s) * left) / whole);
   }
 
+  /** What real Stripe refuses: an unknown price, a quantity below one, two intervals on one subscription. */
+  function refuseWhatStripeRefuses(lines: { priceId: string; quantity: number }[]) {
+    const intervals = new Set<Interval>();
+    for (const line of lines) {
+      const price = prices.get(line.priceId);
+      if (!price) throw new Error(`No such price: '${line.priceId}' (made up for a test).`);
+      if (!Number.isInteger(line.quantity) || line.quantity < 1) throw new Error("Invalid quantity: must be at least 1 (made up for a test).");
+      intervals.add(price.interval);
+    }
+    if (intervals.size > 1) throw new Error("Stripe cannot combine prices with different billing intervals on one subscription (made up for a test).");
+  }
+  const allLines = (l: { priceId: string; quantity: number; extra: FakeLine | null }) => [{ priceId: l.priceId, quantity: l.quantity }, ...(l.extra ? [l.extra] : [])];
+
   /** The lines a plan is charged as, priced. */
   const linesOf = (charge: PlanCharge) => chargeLines(charge).map((line) => ({ kind: line.kind, unitAmount: line.unitCents, quantity: line.quantity }));
   const amountOf = (charge: PlanCharge) => linesOf(charge).reduce((sum, line) => sum + line.unitAmount * line.quantity, 0);
@@ -129,6 +148,7 @@ export function fakePlanStripe(tag: string) {
       itemId: s.itemId,
       quantity: s.quantity,
       extraItem: s.extra ? { id: s.extra.itemId, quantity: s.extra.quantity } : null,
+      oddLines: s.strayLines > 0,
       planId: planOn(s),
       periodStart: s.periodStart,
       periodEnd: s.periodEnd,
@@ -167,6 +187,7 @@ export function fakePlanStripe(tag: string) {
       calls.previewUpgrade += 1;
       outage("previewUpgrade");
       sent.push({ call: "previewUpgrade", lines: linesOf(charge) });
+      if (linesOf(charge).some((line) => !Number.isInteger(line.quantity) || line.quantity < 1)) throw new Error("Invalid quantity: must be at least 1 (made up for a test).");
       return { dueNowCents: proration(sub(state.subscriptionId), amountOf(charge), at) };
     },
 
@@ -184,6 +205,7 @@ export function fakePlanStripe(tag: string) {
       if (s.itemId !== state.itemId || (s.extra?.itemId ?? null) !== (state.extraItem?.id ?? null)) throw new Error("No subscription item with this ID on the subscription.");
       sent.push({ call: "applyUpgrade", lines: linesOf(charge) });
       const lines = newLines(planPrices, charge);
+      refuseWhatStripeRefuses(allLines(lines));
       const dueCents = proration(s, amountOf(charge), at);
       const card = cards.get(s.customerId) ?? "good";
       const invoiceId = next("in");
@@ -201,6 +223,10 @@ export function fakePlanStripe(tag: string) {
         answer = { applied: false };
       }
       upgradeAnswers.set(planId, answer);
+      if (loseNextAnswer.applyUpgrade) {
+        loseNextAnswer.applyUpgrade = false;
+        throw Object.assign(new Error("The connection to Stripe dropped before its answer came back (made up for a test)."), { name: "StripeConnectionError" });
+      }
       return { ...answer };
     },
 
@@ -214,7 +240,9 @@ export function fakePlanStripe(tag: string) {
         await run();
       }
       const s = sub(state.subscriptionId);
-      s.schedule = { id: s.schedule?.id ?? next("sub_sched"), next: { ...newLines(planPrices, charge), planId, interval } };
+      const lines = newLines(planPrices, charge);
+      refuseWhatStripeRefuses(allLines(lines));
+      s.schedule = { id: s.schedule?.id ?? next("sub_sched"), next: { ...lines, planId, interval } };
       return { at: s.periodEnd };
     },
 
@@ -267,6 +295,7 @@ export function fakePlanStripe(tag: string) {
     calls,
     sent,
     failNext,
+    loseNextAnswer,
     portalVisits,
     subscriptions,
     newCustomerId: () => next("cus"),
@@ -293,6 +322,7 @@ export function fakePlanStripe(tag: string) {
         priceId,
         quantity: lines[0].quantity,
         extra,
+        strayLines: 0,
         periodStart: args.periodStart,
         periodEnd: new Date(args.periodStart.getTime() + periodLength(args.interval)),
         cancelAt: null,
@@ -301,6 +331,11 @@ export function fakePlanStripe(tag: string) {
         schedule: null,
       });
       return id;
+    },
+
+    /** Someone adds a line of their own to the subscription in Stripe's dashboard. */
+    addStrayLine(subscriptionId: string) {
+      sub(subscriptionId).strayLines += 1;
     },
 
     setCard(customerId: string, card: Card) {

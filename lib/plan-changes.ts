@@ -250,6 +250,7 @@ function stateProblem(state: SubscriptionState | null, basePlanId: string, custo
   if (state.status !== "active") return "Your subscription is not paid up in Stripe right now, so its plan cannot be changed. Settle that first.";
   if (state.cancelAt) return "Your subscription is set to end. Keep it going first, then change your plan.";
   if (state.pending) return "A plan change is waiting for its payment. Pay for it or cancel it first.";
+  if (state.oddLines) return `Your subscription in Stripe has lines this page does not recognise, so its plan cannot be changed here. ${PULSE_CONTACT_WORDS}`;
   if (state.planId !== basePlanId) return PLAN_MOVED_MESSAGE;
   return null;
 }

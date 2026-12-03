@@ -715,6 +715,12 @@ export type SubscriptionState = {
   /** The extra-seat line of a seat price shape plan with more than one seat, or null when there is none. Never kept either. */
   extraItem: { id: string; quantity: number } | null;
   /**
+   * True when the subscription has lines this app did not put there: more than two, or two plan lines, or two
+   * extra-seat lines (someone added one in Stripe's dashboard, say). A plan change only rewrites the lines it knows, so
+   * it refuses such a subscription instead of leaving the stray line billing unnoticed (stateProblem in lib/plan-changes.ts).
+   */
+  oddLines: boolean;
+  /**
    * The accepted plan the subscription is on: the plan its price was made
    * for, or, for a subscription that has never been changed, the plan
    * checkout wrote on the subscription itself.
@@ -747,9 +753,14 @@ export function subscriptionItemsFor<P>(
   const plan = lines.find((line) => line.kind === "plan");
   const extra = lines.find((line) => line.kind === "extra");
   if (!plan) throw new Error("A plan always has a plan line.");
+  // Only an upgrade that starts now and its preview send items, and such an upgrade only ever ADDS (lib/plan-change.ts):
+  // the same pricing version, the same interval, never fewer seats. So a subscription with an extra-seat line always
+  // keeps one, and taking the line away happens only at a renewal, through a schedule (scheduleChange), never here.
+  // A plan with no extra line meeting a subscription that has one means something is wrong, so it stops rather than
+  // deleting a line it was not asked about.
+  if (!extra && state.extraItem) throw new Error("An upgrade never removes the extra-seat line; that happens at a renewal.");
   const items: ({ id?: string; quantity?: number; deleted?: true } & ({ price: P } | { deleted: true }))[] = [{ id: state.itemId, price: plan.price, quantity: plan.quantity }];
   if (extra) items.push(state.extraItem ? { id: state.extraItem.id, price: extra.price, quantity: extra.quantity } : { price: extra.price, quantity: extra.quantity });
-  else if (state.extraItem) items.push({ id: state.extraItem.id, deleted: true });
   return items;
 }
 
@@ -802,6 +813,8 @@ export function stateFromSubscription(subscription: Stripe.Subscription): Subscr
   const item = lines.find((line) => lineKindOf(line.price) === "plan");
   const extra = lines.find((line) => lineKindOf(line.price) === "extra");
   if (!customerId || !item) return null;
+  const planLines = lines.filter((line) => lineKindOf(line.price) === "plan").length;
+  const oddLines = lines.length > 2 || planLines > 1 || lines.length - planLines > 1;
 
   const invoice = typeof subscription.latest_invoice === "object" ? subscription.latest_invoice : null;
   const openInvoice: OpenInvoice | null =
@@ -823,6 +836,7 @@ export function stateFromSubscription(subscription: Stripe.Subscription): Subscr
     itemId: item.id,
     quantity: item.quantity ?? 1,
     extraItem: extra ? { id: extra.id, quantity: extra.quantity ?? 0 } : null,
+    oddLines,
     planId: planIdOnLines(lines) ?? planIdIn(subscription.metadata),
     periodStart: fromUnix(item.current_period_start),
     periodEnd: fromUnix(item.current_period_end),
@@ -924,6 +938,9 @@ export const stripePlanGateway: PlanGateway = {
   },
 
   async previewUpgrade({ state, charge, interval, at }) {
+    // The preview names the products by id, and runs BEFORE ensurePrice. A clinic whose first purchase was one seat
+    // may be the first to need the extra-seat product in this Stripe account, so make sure both exist first.
+    await ensureProduct();
     const recurring = { interval: stripeInterval(interval), interval_count: 1 } as const;
     const lines = chargeLines(charge).map((line) => ({
       kind: line.kind,

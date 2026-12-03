@@ -13,6 +13,7 @@ import type { ChangeRequest, ChangeSeen } from "./plan-change";
 import { cancelWaitingChange, confirmAddSeat, confirmPlanChange, findInvoiceToPay, openBillingPortal, reviewAddSeat, reviewPlanChange, type ConfirmResult, type PlanChangeDeps } from "./plan-changes";
 import { DEFAULT_PRICING_CONFIG, quote, type PricingConfig } from "./pricing";
 import { clinicIsOpen } from "./clinic-status";
+import { PULSE_CONTACT_WORDS } from "./brand";
 import { fakePlanStripe, type FakePlanStripe } from "./testing/fake-stripe-plans";
 
 /**
@@ -59,6 +60,9 @@ let versionA = "";
 let versionB = "";
 /** Version C has the seat price shape: the rung price for the first seat, $20 for each seat after it. */
 let versionC = "";
+/** Version D: the seat price shape with extra seats at $0 (an allowed setting on /pulse/pricing). */
+let versionD = "";
+const CONFIG_D: PricingConfig = { ...DEFAULT_PRICING_CONFIG, extraSeatCents: 0 };
 
 function activeIs(versionId: string, config: PricingConfig) {
   const pricing: CurrentPricing = {
@@ -73,13 +77,13 @@ type Fixture = { clinicId: string; customerId: string; subscriptionId: string; p
 /** A clinic with a paid subscription on version A's prices, as a confirmed first checkout leaves it. */
 async function makePayingClinic(
   label: string,
-  plan: { categories: Category[]; seats: number; interval?: "MONTH" | "YEAR"; seatPrice?: boolean },
+  plan: { categories: Category[]; seats: number; interval?: "MONTH" | "YEAR"; seatPrice?: boolean; version?: { id: string; config: PricingConfig } },
   fake: FakePlanStripe = fakePlanStripe(tag),
 ): Promise<Fixture> {
   const interval = plan.interval ?? "MONTH";
   // `seatPrice`: on version C's prices (the seat price shape, two lines in Stripe) instead of version A's.
-  const config = plan.seatPrice ? DEFAULT_PRICING_CONFIG : OLD_SHAPE_PRICING;
-  const versionId = plan.seatPrice ? versionC : versionA;
+  const config = plan.version?.config ?? (plan.seatPrice ? DEFAULT_PRICING_CONFIG : OLD_SHAPE_PRICING);
+  const versionId = plan.version?.id ?? (plan.seatPrice ? versionC : versionA);
   const quoted = quote(config, { seats: plan.seats, categories: plan.categories, interval: interval === "YEAR" ? "year" : "month", founding: false, practiceType: "clinic", sellable: ALL });
   if (!quoted.ok || !quoted.quote.amounts) throw new Error("The fixture plan cannot be quoted.");
   const { perSeatCents, extraSeatCents, totalCents } = quoted.quote.amounts;
@@ -131,7 +135,8 @@ beforeAll(async () => {
   versionA = (await createPricingVersion(OLD_SHAPE_PRICING, "Vitest plan change fixtures A. Never active.", staff)).id;
   versionB = (await createPricingVersion(CONFIG_B, "Vitest plan change fixtures B. Never active.", staff)).id;
   versionC = (await createPricingVersion(DEFAULT_PRICING_CONFIG, "Vitest plan change fixtures C, the seat price shape. Never active.", staff)).id;
-  createdVersionIds.push(versionA, versionB, versionC);
+  versionD = (await createPricingVersion(CONFIG_D, "Vitest plan change fixtures D, extra seats at $0. Never active.", staff)).id;
+  createdVersionIds.push(versionA, versionB, versionC, versionD);
 });
 
 beforeEach(() => {
@@ -970,6 +975,79 @@ describe("the seat price shape: two lines in Stripe (pricing part 2)", () => {
     const seen = { timing: "now" as const, at: review.now.at, dueNowCents: review.now.dueNowCents, versionId: review.summary.versionId, totalCents: review.summary.totalCents };
     expect((await confirmAddSeat({ clinicId: f.clinicId, seen, actor: owner, deps: depsFor(f.fake) })).kind).toBe("changed");
     expect(f.fake.onStripe(f.subscriptionId).lines).toEqual([plan(5900, 1), extra(2000, 2)]);
+  });
+
+  it("two seats down to one waits for the renewal, and the next period has only the plan line", async () => {
+    const f = await makePayingClinic("seat price two to one", { categories: ["KNEE"], seats: 2, seatPrice: true });
+    expect((await change(f, ask(["KNEE"], 1, "MONTH", 5900, { version: versionC }))).kind).toBe("scheduled");
+    expect(f.fake.sent.at(-1)).toEqual({ call: "scheduleChange", lines: [plan(5900, 1)] });
+    expect(f.fake.onStripe(f.subscriptionId).scheduled).toMatchObject({ quantity: 1, extra: null });
+    expect(f.fake.onStripe(f.subscriptionId).lines).toEqual([plan(5900, 1), extra(2000, 1)]);
+    f.fake.renew(f.subscriptionId);
+    expect(f.fake.onStripe(f.subscriptionId)).toMatchObject({ lines: [plan(5900, 1)], extra: null, periodCents: 5900 });
+  });
+
+  it("twenty seats, the most a card pays for: one plan line and nineteen extra seats", async () => {
+    const f = await makePayingClinic("seat price twenty", { categories: ["KNEE"], seats: 2, seatPrice: true });
+    // $59 + 19 x $20 = $439.
+    expect((await change(f, ask(["KNEE"], 20, "MONTH", 43900, { version: versionC }))).kind).toBe("changed");
+    expect(f.fake.onStripe(f.subscriptionId)).toMatchObject({ lines: [plan(5900, 1), extra(2000, 19)], periodCents: 43900 });
+    expect((await plansOf(f.clinicId))[1]).toMatchObject({ surgeonSeats: 20, totalCents: 43900 });
+  });
+
+  it("an extra-seat price of $0: the extra seats are a $0 line, nothing is charged for them, and the plan still records them", async () => {
+    const f = await makePayingClinic("seat price zero", { categories: ["KNEE"], seats: 1, version: { id: versionD, config: CONFIG_D } });
+    const review = await reviewPlanChange({ clinicId: f.clinicId, request: ask(["KNEE"], 3, "MONTH", 5900, { version: versionD }), deps: depsFor(f.fake) });
+    expect(review).toMatchObject({ kind: "review", now: { dueNowCents: 0 }, summary: { seats: 3, extraSeatCents: 0, totalCents: 5900 } });
+    expect((await change(f, ask(["KNEE"], 3, "MONTH", 5900, { version: versionD }))).kind).toBe("changed");
+    expect(f.fake.onStripe(f.subscriptionId)).toMatchObject({ lines: [plan(5900, 1), extra(0, 2)], periodCents: 5900 });
+    expect((await plansOf(f.clinicId))[1]).toMatchObject({ surgeonSeats: 3, extraSeatCents: 0, totalCents: 5900 });
+    expect(await clinicOf(f.clinicId)).toMatchObject({ surgeonSeats: 3 });
+  });
+
+  it("more seats now on a YEARLY plan: both lines are yearly prices, and the difference is charged at once", async () => {
+    const f = await makePayingClinic("seat price yearly up", { categories: ["KNEE"], seats: 2, seatPrice: true, interval: "YEAR" });
+    // Ten months a year: $590 + $200 = $790 a year for two seats; four seats are $590 + 3 x $200 = $1,190.
+    expect(f.fake.onStripe(f.subscriptionId)).toMatchObject({ interval: "YEAR", lines: [plan(59000, 1), extra(20000, 1)] });
+    const review = await reviewPlanChange({ clinicId: f.clinicId, request: ask(["KNEE"], 4, "YEAR", 119000, { version: versionC }), deps: depsFor(f.fake) });
+    if (review.kind !== "review" || !review.now) throw new Error(`no immediate review: ${review.kind}`);
+    expect(review.now.dueNowCents).toBeGreaterThan(0);
+    expect((await change(f, ask(["KNEE"], 4, "YEAR", 119000, { version: versionC }))).kind).toBe("changed");
+    expect(f.fake.sent.at(-1)).toEqual({ call: "applyUpgrade", lines: [plan(59000, 1), extra(20000, 3)] });
+    expect(f.fake.onStripe(f.subscriptionId)).toMatchObject({ interval: "YEAR", lines: [plan(59000, 1), extra(20000, 3)], periodCents: 119000 });
+  });
+
+  it("a retry after a lost answer (Stripe made the upgrade, the reply never came back) stops before Stripe is asked again", async () => {
+    const f = await makePayingClinic("seat price lost answer", { categories: ["KNEE"], seats: 1, seatPrice: true });
+    const request = ask(["KNEE"], 3, "MONTH", 9900, { version: versionC });
+    const review = await reviewPlanChange({ clinicId: f.clinicId, request, deps: depsFor(f.fake) });
+    if (review.kind !== "review" || !review.now) throw new Error(`no immediate review: ${review.kind}`);
+    const seen: ChangeSeen = { timing: "now", at: review.now.at, dueNowCents: review.now.dueNowCents };
+    f.fake.loseNextAnswer.applyUpgrade = true;
+    await expect(confirmPlanChange({ clinicId: f.clinicId, request, seen, actor: owner, deps: depsFor(f.fake) })).rejects.toThrow("dropped");
+    // Stripe did it: the subscription now has the extra-seat line. Its request body would differ from the first one's
+    // (the line now exists), so a second call under the same idempotency key would be refused by Stripe.
+    expect(f.fake.onStripe(f.subscriptionId).lines).toEqual([plan(5900, 1), extra(2000, 2)]);
+    const sentBefore = f.fake.sent.length;
+
+    const again = await confirmPlanChange({ clinicId: f.clinicId, request, seen, actor: owner, deps: depsFor(f.fake) });
+    expect(again).toEqual({ kind: "changed", message: "That change has already been made." });
+    expect(f.fake.calls.applyUpgrade).toBe(1);
+    expect(f.fake.sent.length).toBe(sentBefore);
+    await notify(f);
+    expect(await clinicOf(f.clinicId)).toMatchObject({ surgeonSeats: 3 });
+  });
+
+  it("a subscription with a line someone added in Stripe's dashboard is refused, with the Pulse 3D sentence, and nothing is sent", async () => {
+    const f = await makePayingClinic("seat price stray line", { categories: ["KNEE"], seats: 2, seatPrice: true });
+    f.fake.addStrayLine(f.subscriptionId);
+    const review = await reviewPlanChange({ clinicId: f.clinicId, request: ask(["KNEE"], 3, "MONTH", 9900, { version: versionC }), deps: depsFor(f.fake) });
+    expect(review).toMatchObject({ kind: "refused" });
+    expect("message" in review && review.message).toContain("lines this page does not recognise");
+    expect("message" in review && review.message).toContain(PULSE_CONTACT_WORDS);
+    const confirmed = await confirmPlanChange({ clinicId: f.clinicId, request: ask(["KNEE"], 3, "MONTH", 9900, { version: versionC }), seen: { timing: "now", at: NOW, dueNowCents: 0 }, actor: owner, deps: depsFor(f.fake) });
+    expect(confirmed.kind).toBe("refused");
+    expect(f.fake.calls.previewUpgrade + f.fake.calls.applyUpgrade + f.fake.calls.scheduleChange).toBe(0);
   });
 
   it("an old-shape clinic's upgrade is unchanged: one line, the per-seat price times the seats", async () => {

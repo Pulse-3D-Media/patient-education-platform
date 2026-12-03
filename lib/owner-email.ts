@@ -137,7 +137,7 @@ function emailText(heading: string, paragraphs: string[], button: { label: strin
  * What it says the role means is only what is true in the app today
  * (docs/areas/auth-and-roles.md, "The account owner"): the owner is always
  * an admin, cannot be removed or have admin switched off on the People page,
- * decides their own seat, and is the one who can hand the account on. It
+ * needs a seat like everyone else, and is the one who can hand the account on. It
  * says nothing about billing, because any office admin can change the plan.
  */
 export function newOwnerEmail(args: { clinicName: string; changedBy: ChangedBy; origin: string; canReply: boolean }): { subject: string; text: string; html: string } {
@@ -147,7 +147,7 @@ export function newOwnerEmail(args: { clinicName: string; changedBy: ChangedBy; 
     args.changedBy === null ? null : "pulse" in args.changedBy ? "Pulse 3D made this change." : `${args.changedBy.handedOverBy} handed the account over to you.`;
   const paragraphs = [
     ...(who ? [who] : []),
-    "As the account owner you are always an admin, and nobody can remove you or switch your admin off on the People page. You also decide for yourself whether you take a seat.",
+    "As the account owner you are always an admin, and nobody can remove you or switch your admin off on the People page. Like everyone in the clinic, you need a seat to use the library.",
     "If someone else should run the account later, you can hand it over to them on the People page.",
   ];
   const button = { label: "Open People", href: peopleLink(args.origin) };

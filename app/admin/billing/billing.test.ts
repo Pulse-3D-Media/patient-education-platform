@@ -80,7 +80,7 @@ describe("getBillingView", () => {
     });
   });
 
-  it("says how many surgeon seats are in use, from our own table", async () => {
+  it("says how many seats are in use, from our own table", async () => {
     const clinicId = await makeClinic({ categories: ["KNEE"], surgeonSeats: 3 });
     for (const who of ["user_vitestbillviewA", "user_vitestbillviewB"]) await reserveSeat(clinicId, who);
 

@@ -155,18 +155,11 @@ describe("checking the seats against the clinic's people", () => {
     expect(seatCheckIsEmpty(result)).toBe(true);
   });
 
-  it("never gives the account owner a seat: the owner takes one only by choice", () => {
-    const result = plan({ seats: 3, members: [member(OWNER, 0), member("user_a", 1)] });
-    expect(result.adopt).toEqual(["user_a"]);
-  });
-
-  it("gives free seats to the people waiting, oldest member first, and never more than are free", () => {
-    const result = plan({ seats: 2, members: [member(OWNER), member("user_late", 30), member("user_first", 10), member("user_second", 20)] });
-    expect(result.adopt).toEqual(["user_first", "user_second"]);
-  });
-
-  it("gives nobody a seat while the clinic has none (it has not paid)", () => {
-    expect(plan({ seats: 0, members: [member(OWNER), member("user_a")] }).adopt).toEqual([]);
+  it("never gives anyone waiting a free seat by itself, the owner included (Evan, 2026-12-02: seats never fill themselves)", () => {
+    // Seats free and people waiting: the check changes nothing. An office admin gives the seat.
+    expect(seatCheckIsEmpty(plan({ seats: 3, members: [member(OWNER, 0), member("user_a", 1)] }))).toBe(true);
+    expect(seatCheckIsEmpty(plan({ seats: 5, members: [member("user_creator", 0), member("user_a", 1)], owner: null }))).toBe(true);
+    expect(seatCheckIsEmpty(plan({ seats: 0, members: [member(OWNER), member("user_a")] }))).toBe(true);
   });
 
   it("lets go the seat of someone who has left", () => {
@@ -190,14 +183,14 @@ describe("checking the seats against the clinic's people", () => {
       holds: [hold("holdnew00001", "orginv_1")],
     });
     expect(result.convert).toEqual([{ holdId: "holdnew00001", userId: "user_new" }]);
-    // The newcomer's seat came from their invitation, so the one seat left goes to the older person waiting.
-    expect(result.adopt).toEqual(["user_old"]);
+    // The newcomer's seat came from their invitation. The one seat left stays free: the older person waiting is not seated by the check.
+    expect(Object.keys(result)).not.toContain("adopt");
   });
 
   it("does not hand an invitation's seat to someone else who is waiting", () => {
     // One seat, held by an open invitation. An older member waiting for a seat does not get it.
     const result = plan({ seats: 1, members: [member(OWNER), member("user_waiting", 1)], holds: [hold("holdopen0001", "orginv_1")], invitations: { pending: [{ id: "orginv_1", seatHoldId: "holdopen0001" }], closed: [] } });
-    expect(result.adopt).toEqual([]);
+    expect(seatCheckIsEmpty(result)).toBe(true);
     expect(result.dropHolds).toEqual([]);
   });
 
@@ -234,19 +227,14 @@ describe("checking the seats against the clinic's people", () => {
     expect(plan({ seats: 1, members: [member(OWNER)] }).ownerLeft).toBe(false);
     expect(plan({ seats: 1, members: [member("user_a")], owner: null }).ownerLeft).toBe(false); // no owner on record: nothing to clear
   });
-
-  it("with no owner on record, everyone needs a seat", () => {
-    expect(plan({ seats: 5, members: [member("user_creator", 0), member("user_a", 1)], owner: null }).adopt).toEqual(["user_creator", "user_a"]);
-  });
 });
 
 describe("where one person stands", () => {
-  it("holds a seat, waits for one, or is the owner without one", () => {
+  it("holds a seat or waits for one, the owner included (no free owner seat since 2026-12-02)", () => {
     const rows = [row("user_held"), row(OWNER)];
-    expect(seatStateOf("user_held", rows, OWNER)).toBe("held");
-    expect(seatStateOf("user_waiting", rows, OWNER)).toBe("waiting");
-    expect(seatStateOf(OWNER, rows, OWNER)).toBe("held"); // an owner who took a seat
-    expect(seatStateOf(OWNER, [], OWNER)).toBe("none");
-    expect(seatStateOf("user_creator", [], null)).toBe("waiting"); // no owner on record
+    expect(seatStateOf("user_held", rows)).toBe("held");
+    expect(seatStateOf("user_waiting", rows)).toBe("waiting");
+    expect(seatStateOf(OWNER, rows)).toBe("held");
+    expect(seatStateOf(OWNER, [])).toBe("waiting");
   });
 });

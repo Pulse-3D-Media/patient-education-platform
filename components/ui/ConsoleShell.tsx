@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useRef, type CSSProperties, type ReactNode } from "react";
 import { AccountButton } from "./AccountButton";
 import { BooksIcon } from "./icons";
+import { usePageFade } from "./motion";
 
 /**
  * The console layout from the approved design (2026-11-18), used by the
@@ -70,6 +71,9 @@ export function ConsoleShell({
   children: ReactNode;
 }) {
   const pills = useRef<HTMLElement>(null);
+  // The page area fades in briefly after a move inside the app; the rail and top bar stay still (components/ui/motion.ts).
+  const page = useRef<HTMLDivElement>(null);
+  usePageFade(page);
   const current = sections.find((section) => section.active)?.href ?? null;
 
   // Bring the current pill into the middle of the phone's row. Only the row scrolls, never the page.
@@ -167,7 +171,7 @@ export function ConsoleShell({
           </div>
         </nav>
 
-        <div className="min-w-0 flex-1">{children}</div>
+        <div ref={page} className="min-w-0 flex-1">{children}</div>
       </div>
     </div>
   );

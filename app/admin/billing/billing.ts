@@ -35,9 +35,9 @@ export type PlanEstimate = {
 
 export type BillingView = {
   plan: ClinicPlan;
-  /** True when the plan has at least one category and one surgeon seat. */
+  /** True when the plan has at least one category and one seat. */
   hasPlan: boolean;
-  /** How many people hold a surgeon seat right now, or null when that could not be read. The page still shows the plan without it. */
+  /** How many people hold a seat right now, or null when that could not be read. The page still shows the plan without it. */
   seatsInUse: number | null;
   /** Null when there is no plan to estimate, or when the estimate could not be worked out (see `problem`). */
   estimate: PlanEstimate | null;

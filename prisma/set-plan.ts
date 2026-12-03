@@ -1,6 +1,6 @@
 /**
  * Set one clinic's plan by hand: which categories it has and how many
- * surgeon seats it pays for. Run with:
+ * seats it pays for. Run with:
  *
  *   npm run db:set-plan -- <clinicId> --categories all --seats 10
  *   npm run db:set-plan -- <clinicId> --categories KNEE,HIP --seats 3
@@ -85,7 +85,7 @@ async function main() {
 
   console.log(`Clinic "${after.name}" (${after.id})`);
   console.log(`  categories: ${before.categories.join(", ") || "(none)"} -> ${after.categories.join(", ") || "(none)"}`);
-  console.log(`  surgeon seats: ${before.surgeonSeats} -> ${after.surgeonSeats}`);
+  console.log(`  seats: ${before.surgeonSeats} -> ${after.surgeonSeats}`);
   console.log(logged ? `  logged: ${logged}` : "  nothing changed, nothing logged");
 }
 

@@ -2,7 +2,8 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useEffect, useId, useRef, type ReactNode } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, type ReactNode } from "react";
+import { usePageFade } from "@/components/ui/motion";
 import { SETUP_PRIMARY, SETUP_SECONDARY } from "./SetupButtons";
 
 /**
@@ -64,8 +65,16 @@ export function StepTypingWatch({ children }: { children: ReactNode }) {
   useEffect(() => {
     typedOnThisStep = false;
   }, [pathname]);
+  // The step itself fades in briefly after Back, Continue or the step list (components/ui/motion.ts).
+  // This wrapper draws no box of its own, so the fade goes on the step's <main>, the box around it in SetupFrame.
+  const watch = useRef<HTMLDivElement>(null);
+  const step = useRef<HTMLElement | null>(null);
+  useLayoutEffect(() => {
+    step.current = watch.current?.parentElement ?? null;
+  });
+  usePageFade(step);
   return (
-    <div className="contents" onInput={(event) => noticeTyping(event.target)} onChange={(event) => noticeTyping(event.target)}>
+    <div ref={watch} className="contents" onInput={(event) => noticeTyping(event.target)} onChange={(event) => noticeTyping(event.target)}>
       {children}
     </div>
   );

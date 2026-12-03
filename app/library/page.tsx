@@ -19,6 +19,8 @@ import { toLibraryItems } from "./items";
 import { LibraryBrowser } from "./LibraryBrowser";
 import { FavoritesRow, VideoRow } from "./VideoRow";
 import { WelcomeDialog } from "./WelcomeDialog";
+import { NoSeatPage } from "@/app/library/NoSeatPage";
+import { librarySeat, seatHelpFor } from "@/app/library/seat-help";
 import { WELCOME_AFTER_SETUP, WELCOME_PARAM, setupLeftWords } from "@/lib/setup";
 
 /**
@@ -51,7 +53,8 @@ import { WELCOME_AFTER_SETUP, WELCOME_PARAM, setupLeftWords } from "@/lib/setup"
  * LibraryBrowser's.
  *
  * Reads, all at once and each bounded: the clinic's access, the published
- * counts, the category sentences, this person's seat, their favorites and
+ * counts, the category sentences, this person's seat (without one, the
+ * no-seat page is drawn instead of all of this), their favorites and
  * most played, and the newest few of each category on the plan.
  *
  * Rendered fresh on every request, because what it shows depends on who is
@@ -80,7 +83,7 @@ export default async function LibraryPage({ searchParams }: { searchParams?: Pro
   const list = await getCategoryList();
   const mine = list.filter((category) => access.categories.includes(category.value));
 
-  const [counts, configs, seat, favorites, mostPlayed, rows] = await Promise.all([
+  const [counts, configs, seatRead, favorites, mostPlayed, rows] = await Promise.all([
     countPublishedVideosByKind(),
     getCategoryConfigs(),
     person ? getSeatFor(clinic.id, person) : null,
@@ -88,6 +91,11 @@ export default async function LibraryPage({ searchParams }: { searchParams?: Pro
     person ? listMostWatchedVideos(clinic.id, person, access) : [],
     Promise.all(mine.map((category) => listUsableVideosInCategory(access, category.value, CATEGORY_ROW_LIMIT))),
   ]);
+
+  // No seat, no library (2026-12-02): the calm no-seat page instead, before anything is drawn. The seat was read above,
+  // side by side with the rest, so someone holding one waits for nothing extra; an owner without one is given a free one here.
+  const seat = await librarySeat(clinic, userId ?? null, seatRead);
+  if (!seat) return <NoSeatPage clinicName={clinic.name} help={await seatHelpFor(clinic)} />;
 
   // The hearts on the other rows' cards: the favorites read above cover most, and one bounded read covers the rest.
   const favoriteIds = new Set(favorites.map((video) => video.id));

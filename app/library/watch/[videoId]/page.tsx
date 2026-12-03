@@ -15,7 +15,8 @@ import { playbackForLibraryVideo } from "@/lib/playback-auth";
 import { libraryStripName } from "@/lib/sender-name";
 import { toLibraryItems } from "../../items";
 import { LibraryBrowser } from "../../LibraryBrowser";
-import { seatHelpFor } from "../../seat-help";
+import { NoSeatPage } from "@/app/library/NoSeatPage";
+import { librarySeat, seatHelpFor } from "@/app/library/seat-help";
 import { BackLink } from "./BackLink";
 import { WatchView } from "./WatchView";
 
@@ -61,12 +62,17 @@ export default async function WatchPage({ params }: PageProps<"/library/watch/[v
   // The person, from Clerk's session (never the browser). requireClinicPage() has just made sure there is one.
   const { userId } = await auth();
   const now = new Date();
-  const [video, source, seat, list] = await Promise.all([
+  const [video, source, seatRead, list] = await Promise.all([
     getUsableVideo(access, videoId),
     playbackForLibraryVideo(clinic.id, videoId, now),
     userId ? getSeatFor(clinic.id, userId) : null,
     getCategoryList(),
   ]);
+
+  // No seat, no library (2026-12-02): the calm no-seat page instead, before anything is drawn. The seat was read above,
+  // side by side with the rest, so someone holding one waits for nothing extra; an owner without one is given a free one here.
+  const seat = await librarySeat(clinic, userId, seatRead);
+  if (!seat) return <NoSeatPage clinicName={clinic.name} help={await seatHelpFor(clinic)} />;
   if (!video || !source) notFound();
 
   // Every video's category is in the list; a missing one (a category added to the schema but not to lib/categories) is not found too.
@@ -88,7 +94,7 @@ export default async function WatchPage({ params }: PageProps<"/library/watch/[v
         <BackLink fallback={`/library/${category.slug}`} label="Back" />
       </div>
       {/* A key per video, so moving from one watch page to the next starts the hearts and the player afresh. */}
-      <LibraryBrowser key={video.id} heartedIds={heartedIds} canSend={seat !== null} clinicName={clinic.name} seatHelp={await seatHelpFor(clinic, seat)}>
+      <LibraryBrowser key={video.id} heartedIds={heartedIds} canSend={seat !== null} clinicName={clinic.name}>
         <WatchView
           video={item}
           category={{ label: category.label, slug: category.slug, image: category.image }}

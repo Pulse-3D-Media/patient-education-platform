@@ -4,6 +4,7 @@ import { INPUT, PRIMARY_BUTTON, SECONDARY_BUTTON } from "@/components/ui/styles"
 import { PULSE_CLINICS_PAGE_SIZE, listClinicsForPulse } from "@/lib/db/clinics";
 import { listFlaggedQrCodesToday, type FlaggedQrCodeRow } from "@/lib/db/qr-codes";
 import { getSettings } from "@/lib/db/settings";
+import { countNeedingAttention } from "@/lib/db/attention";
 import { pageInfo, readPage } from "@/lib/paging";
 import { requirePulseStaff } from "@/lib/pulse";
 import { Pager, StatusBadge, formatDate, statusLabel } from "./ui";
@@ -42,9 +43,10 @@ export default async function PulseClinicsPage({ searchParams }: PageProps<"/pul
   const filtering = Boolean(query) || Boolean(status);
 
   const settings = await getSettings();
-  const [{ rows: clinics, total, page }, flagged] = await Promise.all([
+  const [{ rows: clinics, total, page }, flagged, attentionCount] = await Promise.all([
     listClinicsForPulse({ query, status, page: readPage(params.page) }),
     listFlaggedQrCodesToday(settings.qrDailyFlag),
+    countNeedingAttention(),
   ]);
   const info = pageInfo(page, total, PULSE_CLINICS_PAGE_SIZE);
 
@@ -64,6 +66,18 @@ export default async function PulseClinicsPage({ searchParams }: PageProps<"/pul
         <header>
           <h1 className="text-2xl font-semibold sm:text-3xl">Clinics</h1>
         </header>
+
+        {attentionCount > 0 && (
+          <Link
+            href="/pulse/attention"
+            className="mt-4 flex items-center justify-between gap-3 rounded-2xl border border-[#f3b94d]/40 bg-[#f3b94d]/10 px-5 py-4 text-[15px] font-medium text-white hover:border-[#f3b94d]"
+          >
+            <span>
+              {attentionCount} {attentionCount === 1 ? "thing needs" : "things need"} attention
+            </span>
+            <span className="text-[#f3b94d]">Open</span>
+          </Link>
+        )}
 
         {flagged.rows.length > 0 && (
           <FlaggedCodes rows={flagged.rows} total={flagged.total} flagAt={settings.qrDailyFlag} capAt={settings.qrDailyCap} />

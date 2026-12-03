@@ -41,6 +41,8 @@ export type ConsoleSection = {
   icon: ReactNode;
   /** True for the section the current address belongs to. */
   active: boolean;
+  /** A count drawn beside the label when above zero (Needs attention on /pulse). */
+  badge?: number;
 };
 
 export function ConsoleShell({
@@ -114,11 +116,12 @@ export function ConsoleShell({
               <Link
                 href={section.href}
                 aria-current={section.active ? "page" : undefined}
-                className={`flex h-11 items-center whitespace-nowrap rounded-full border px-4 text-[15px] font-semibold transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-bright ${
+                className={`flex h-11 items-center gap-2 whitespace-nowrap rounded-full border px-4 text-[15px] font-semibold transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-bright ${
                   section.active ? "border-transparent bg-brand text-on-brand" : "border-line-strong text-ink-soft hover:bg-wash hover:text-ink"
                 }`}
               >
                 {section.label}
+                <Badge count={section.badge} />
               </Link>
             </li>
           ))}
@@ -138,7 +141,10 @@ export function ConsoleShell({
                     section.active ? "bg-brand/15 font-semibold text-ink" : "font-medium text-ink-soft hover:bg-wash hover:text-ink"
                   }`}
                 >
-                  <span className={`flex h-5 w-5 shrink-0 items-center justify-center ${section.active ? "text-brand-bright" : ""}`}>{section.icon}</span>
+                  <span className={`relative flex h-5 w-5 shrink-0 items-center justify-center ${section.active ? "text-brand-bright" : ""}`}>
+                    {section.icon}
+                    <Badge count={section.badge} onIcon />
+                  </span>
                   <span className="min-w-0 truncate">{section.label}</span>
                 </Link>
               </li>
@@ -174,5 +180,17 @@ export function ConsoleShell({
         <div ref={page} className="min-w-0 flex-1">{children}</div>
       </div>
     </div>
+  );
+}
+
+/** A section's count, drawn only when above zero. Read aloud as part of the link ("Needs attention, 3"). */
+function Badge({ count, onIcon = false }: { count?: number; onIcon?: boolean }) {
+  if (!count || count <= 0) return null;
+  // On the rail it sits on the icon's corner, so the label keeps its full width; in a phone pill it follows the label.
+  return (
+    <span className={`${onIcon ? "absolute -right-2.5 -top-2 h-[18px] min-w-[18px] text-[11px]" : "min-w-6 text-xs"} inline-flex items-center justify-center rounded-full bg-[#f3b94d] px-1 font-bold leading-none text-black`}>
+      <span className="sr-only">, </span>
+      {count > 99 ? "99+" : count}
+    </span>
   );
 }

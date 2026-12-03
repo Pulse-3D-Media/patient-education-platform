@@ -71,6 +71,7 @@ The state table, first rule that fits wins:
   A different one may take over only when the expected one is over or never started, it carries the id of the plan the clinic accepted and is waiting on (`metadata.billingPlanId` on the **subscription itself**, which checkout must put there: session metadata does not appear on subscription events), and it is not already dead.
   News of an old cancelled subscription therefore cannot touch its replacement.
   A second live subscription changes nothing and is flagged for a person ("Needs a look").
+  A "Needs a look" notification stays on `/pulse/billing`'s "Needs attention" filter until Pulse staff press Dealt with on it under Needs attention on `/pulse` (2026-12-03), which records who and when (`BillingEvent.lookedAt`, `lookedByName`) and changes nothing else; the full list then shows it as dealt with (see "Needs attention" in `docs/areas/pulse-dashboard-and-reports.md`).
   So is any subscription on the clinic's own customer that is being **charged** and is not the plan the clinic accepted last (an earlier attempt's page paid after a newer one was started): nothing is changed, because what it bought cannot be known from here, but a person has to look.
   An unrecognised subscription nobody is paying for is noise and is not flagged.
   **A never-paid subscription that dies (it expired, or was cancelled before paying) clears the waiting plan only when it carried that very plan**: if the admin has started again since, the newer plan stays waiting, or the new checkout would be paid and then not recognised.

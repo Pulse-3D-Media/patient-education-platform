@@ -345,6 +345,8 @@ model BillingEvent {
   lastErrorCode        String? // the kind of error only (a class name or a code), never a message that could carry a secret
   receivedAt           DateTime           @default(now())
   processedAt          DateTime?
+  lookedAt             DateTime? // when Pulse staff marked a "Needs a look" notification as dealt with (Needs attention on /pulse). Set once, never cleared; empty means not dealt with. The row and its outcome stay as they were
+  lookedByName         String? // the staff member who marked it dealt with, by name
 
   @@index([status, receivedAt])
   @@index([clinicId, receivedAt])

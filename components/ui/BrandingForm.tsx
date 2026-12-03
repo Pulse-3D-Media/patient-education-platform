@@ -214,8 +214,7 @@ export function BrandingForm({
             </button>
           </div>
           <p className="mt-2 text-xs text-ink-muted">
-            One colour. It shows on buttons, highlights and the active tab for your team, and as the band at the top of the patient page
-            and its call button. The page&rsquo;s text stays dark on light for every clinic, so patients can always read it.
+            Shows on buttons and highlights, and as the band and call button on the patient page.
           </p>
           {colorIsBad && <p className="mt-1 text-sm text-warn">That is not a hex colour yet. It looks like #2a829b.</p>}
           {adjusted && (
@@ -249,9 +248,6 @@ export function BrandingForm({
               </label>
             ))}
           </div>
-          <p className="mt-2 text-xs text-ink-muted">
-            Every font here is easy to read at the size the patient page uses. The video never waits for a font to arrive.
-          </p>
         </fieldset>
 
         <div>
@@ -272,8 +268,7 @@ export function BrandingForm({
             className={`${INPUT} max-w-xs`}
           />
           <p id="brand-phone-help" className="mt-1 text-xs text-ink-muted">
-            Patients get a tap-to-call button with this number (on a computer, the number written out) when their link has expired or the video will not load. Leave it empty
-            for no button.
+            A call button for patients whose link has expired or whose video will not load. Leave it empty for no button.
           </p>
           {phoneIsBad && <p className="mt-1 text-sm text-warn">A US number has ten digits. Any format is fine.</p>}
         </div>

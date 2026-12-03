@@ -47,8 +47,7 @@ export default async function PulseBillingPage({ searchParams }: PageProps<"/pul
         <header>
           <h1 className="text-2xl font-semibold sm:text-3xl">Billing</h1>
           <p className="mt-1 max-w-2xl text-[#bfbfbf]">
-            Notifications from Stripe and what became of each. Stripe runs in test mode only: no real card is charged. Nothing here shows a key, a
-            secret or what a notification contained.
+            Stripe runs in test mode only: no real card is charged.
           </p>
         </header>
 

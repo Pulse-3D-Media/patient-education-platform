@@ -445,8 +445,7 @@ export function PricingEditor({
           <section className="rounded-2xl border border-[#2a829b]/40 bg-[#0d1113] p-5 sm:p-6">
             <h2 className="text-lg font-semibold">Save as a new version</h2>
             <p className="mt-1 text-sm text-[#bfbfbf]">
-              Saving keeps every earlier version as it was. The new version does nothing until you make it active in the
-              history below.
+              The new version does nothing until you make it active below.
             </p>
             <div className="mt-4">
               <label htmlFor="note" className={LABEL}>
@@ -572,8 +571,7 @@ export function PricingEditor({
       <section>
         <h2 className="text-xl font-semibold">Versions</h2>
         <p className="mt-1 max-w-2xl text-[#bfbfbf]">
-          Every set of prices ever saved, newest first. One is active at a time. Making an older one active does not change
-          what any clinic already on a version pays.
+          Making an older one active does not change what any clinic already on a version pays.
         </p>
         {versions.length === 0 ? (
           <p className="mt-4 rounded-2xl border border-dashed border-white/15 p-6 text-[#bfbfbf]">

@@ -215,7 +215,7 @@ export default async function LibraryPage({ searchParams }: { searchParams?: Pro
               {!canAdd
                 ? "Your clinic’s admin can see the plan under Billing, and ask Pulse 3D about adding one of these."
                 : clinic.isAdmin
-                  ? "Add one on Billing. You see what it comes to there before anything changes."
+                  ? "Add one on Billing."
                   : "Ask your office admin to add one of these."}
             </p>
             {/* One category per row, at every width (decided at the 2026-10-08 huddle: side by side, the names read as a line of blue links and

@@ -322,6 +322,7 @@ describe("/admin/billing: a clinic that already has a subscription", () => {
     // The change form opens from "Change plan"; until then the page stays short.
     expect(html).toContain('href="/admin/billing?change=1#change"');
     expect(html).not.toContain("Review change");
+    expect(html).not.toContain("Keep my current plan");
   });
 
   it("a seat price shape plan: the card names the categories with the first seat, then the extra seats, and the total they make", async () => {
@@ -458,6 +459,9 @@ describe("/admin/billing: a clinic that is paying, whose billing any office admi
     expect(html).toContain("Change your plan");
     expect(html).toContain("Review change");
     expect(html).toContain("Nothing changes until you confirm on the next step.");
+    // The way out without changing anything: back to Billing as it was, no ?change=1.
+    expect(html).toContain("Keep my current plan");
+    expect(html).toContain('href="/admin/billing"');
     // Opened on what the clinic has: its two categories ticked, three seats, and nothing else ticked.
     expect(html).toMatch(/<input[^>]*checked=""[^>]*value="KNEE"|<input[^>]*value="KNEE"[^>]*checked=""/);
     expect(html).toMatch(/<input[^>]*checked=""[^>]*value="HIP"|<input[^>]*value="HIP"[^>]*checked=""/);

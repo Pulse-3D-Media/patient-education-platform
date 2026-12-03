@@ -26,8 +26,7 @@ export default async function PulseSettingsPage() {
         <header>
           <h1 className="text-2xl font-semibold sm:text-3xl">Settings</h1>
           <p className="mt-1 max-w-2xl text-[#bfbfbf]">
-            The platform&rsquo;s numbers. A clinic can be given its own view-days number on its page; everything else applies
-            to everyone. A number marked &ldquo;not active yet&rdquo; is saved but nothing reads it until its feature is built.
+            A number marked &ldquo;not active yet&rdquo; is saved but nothing reads it until its feature is built.
           </p>
         </header>
         <div className="mt-8">

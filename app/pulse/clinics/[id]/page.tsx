@@ -222,7 +222,7 @@ export default async function PulseClinicPage({ params, searchParams }: PageProp
     >
       {ownerMissing && (
         <p className="mb-4 rounded-lg border border-[#f3b94d]/40 bg-[#f3b94d]/10 p-3 text-[15px] text-[#f3b94d]">
-          No account owner. Either this clinic was made before owners existed, or its owner left without handing over. Choose one below.
+          No account owner. Choose one below.
         </p>
       )}
       {board?.ownerNotAdmin && (
@@ -254,8 +254,7 @@ export default async function PulseClinicPage({ params, searchParams }: PageProp
         <div className="mt-6 border-t border-white/10 pt-5">
           <h3 className="text-base font-semibold">Account owner</h3>
           <p className="mt-1 max-w-2xl text-sm text-[#bfbfbf]">
-            The backup for when an owner leaves without handing over, or a clinic made before owners existed. The owner is made an admin if they are not
-            one. Seats are not changed. Logged under your name.
+            The owner is made an admin if they are not one. Seats are not changed. Logged under your name.
           </p>
           {/* Keyed by the owner, so the picker starts again from the new owner after a save. */}
           <OwnerForm key={board?.ownerUserId ?? "none"} clinicId={clinic.id} people={people.map(({ userId, name, email }) => ({ userId, label: `${name} (${email})` }))} ownerUserId={board?.ownerUserId ?? null} />

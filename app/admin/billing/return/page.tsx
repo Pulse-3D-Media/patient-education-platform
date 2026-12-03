@@ -47,7 +47,7 @@ export default async function CheckoutReturnPage() {
   const open = clinicIsOpen(clinic);
 
   return (
-    <AdminFrame clinic={clinic} title="Billing" intro="Your payment, as Stripe reports it to us.">
+    <AdminFrame clinic={clinic} title="Billing">
       <section aria-labelledby="return-heading" className="mt-6 rounded-2xl border border-line bg-surface p-5 sm:p-6">
         {status === "ACTIVE" ? (
           <>

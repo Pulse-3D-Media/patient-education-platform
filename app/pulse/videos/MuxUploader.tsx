@@ -130,8 +130,7 @@ export function MuxUploader({ videoId, configured, uploadState, inFlight, source
             className={`${INPUT} file:mr-3 file:rounded-md file:border-0 file:bg-white/10 file:px-3 file:py-1 file:text-white`}
           />
           <p className="mt-1 text-xs text-[#667085]">
-            MP4 or QuickTime. It is sent straight from this browser to Mux, never through our server, and prepared with the signed playback
-            policy. The video keeps playing what it has until the new file is ready; then every link that points at it plays the new file.
+            MP4 or QuickTime. Links keep playing the old file until the new one is ready.
             For a placeholder: upload, and untick Placeholder below once it is ready.
           </p>
           {fileProblem && (

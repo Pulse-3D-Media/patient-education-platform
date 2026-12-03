@@ -57,7 +57,7 @@ export default async function PulseReportsPage({ searchParams }: PageProps<"/pul
         <header>
           <h1 className="text-2xl font-semibold sm:text-3xl">Reports</h1>
           <p className="mt-1 max-w-2xl text-[#bfbfbf]">
-            How links are made and played across every clinic. Totals only, never anything about a patient. Clinics do not see this page.
+            Totals only. Clinics do not see this page.
           </p>
         </header>
 

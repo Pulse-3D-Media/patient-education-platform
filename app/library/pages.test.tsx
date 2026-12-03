@@ -434,14 +434,14 @@ describe("a category's own page", () => {
       const admin = await renderCategory("hip");
       expect(admin).toContain("your clinic has one free");
       expect(admin).toContain("Take a seat</button>");
-      expect(admin).not.toContain("every seat your clinic pays for is taken");
+      expect(admin).not.toContain("Every seat your clinic pays for is taken");
       expect(admin).not.toContain(hipTitle);
       expect(await prisma.seatAllocation.count({ where: { clinicId: hipAllClinic } })).toBe(0);
 
       // The same admin with every seat taken: the taken sentence, with People and Billing.
       await prisma.seatAllocation.create({ data: { clinicId: hipAllClinic, clerkUserId: "user_vitestsomeoneelse", syncState: "SYNCED" } });
       const adminFull = await renderCategory("hip");
-      expect(adminFull).toContain("every seat your clinic pays for is taken");
+      expect(adminFull).toContain("Every seat your clinic pays for is taken");
       expect(adminFull).toContain('href="/admin/people"');
       expect(adminFull).toContain('href="/admin/billing"');
       expect(adminFull).not.toContain("Take a seat</button>");
@@ -620,7 +620,7 @@ describe("the no-seat page's three versions", () => {
 
   it("an admin or owner with no seat free gets People and Billing, and the taken sentence", () => {
     const html = renderToStaticMarkup(<NoSeatPage clinicName="Vitest Clinic" help="people" />);
-    expect(html).toContain("every seat your clinic pays for is taken");
+    expect(html).toContain("Every seat your clinic pays for is taken");
     expect(html).toContain('href="/admin/people"');
     expect(html).toContain('href="/admin/billing"');
     expect(html).toContain("Sign out");

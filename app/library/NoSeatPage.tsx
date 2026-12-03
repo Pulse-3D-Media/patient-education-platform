@@ -36,8 +36,7 @@ export function NoSeatPage({ clinicName, help }: { clinicName: string; help: NoS
         {help === "people" && (
           <>
             <p className="mt-3 text-ink-soft">
-              Everyone who uses the library needs a seat, admins included, and every seat your clinic pays for is taken. Free one on the People page (take a seat away
-              from someone, who stays in the clinic), or add one on Billing, where you see the price before anything is bought.
+              Every seat your clinic pays for is taken. Free one on the People page, or add one on Billing.
             </p>
             <div className="mt-5 flex flex-wrap gap-3">
               <Link href="/admin/people" className="inline-flex h-11 items-center rounded-lg bg-brand px-5 text-sm font-medium text-on-brand transition hover:bg-brand-hover">

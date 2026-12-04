@@ -7,7 +7,7 @@ import { seatCountWords, type SeatSummary } from "@/lib/seats";
  * admins on /admin/people, never from /pulse.
  *
  * Four groups, in this order:
- *   1. Holds a seat: each person's name, email and role (owner, admin, member).
+ *   1. Holds a seat: each person's name, the name patients see, email and role (owner, admin, member).
  *   2. Waiting: people in the clinic with no seat, so they cannot use the library.
  *   3. Invitations holding a seat: open invitations sent from People.
  *   4. How many seats are free.
@@ -110,10 +110,13 @@ function Group({ title, empty, isEmpty, children }: { title: string; empty: stri
 function PersonTable({ people }: { people: SeatedPerson[] }) {
   return (
     <>
-      <Table head={["Name", "Email", "Role"]}>
+      {/* "Patients see": the name and title the person chose on the join screen (or an admin typed on People), the words on
+          the links they send. The Name column is their Clerk account name, which that screen never changes. */}
+      <Table head={["Name", "Patients see", "Email", "Role"]}>
         {people.slice(0, ROSTER_LIMIT).map((person) => (
           <tr key={person.userId} className="border-b border-white/5 last:border-b-0">
             <td className="px-3 py-2">{person.name}</td>
+            <td className="px-3 py-2 text-[#bfbfbf]">{person.typedPatientName ?? <span className="text-[#667085]">Not chosen yet</span>}</td>
             <td className="px-3 py-2 text-[#bfbfbf]">{person.email}</td>
             <td className="px-3 py-2 text-[#bfbfbf]">{roleWords(person)}</td>
           </tr>
@@ -127,7 +130,7 @@ function PersonTable({ people }: { people: SeatedPerson[] }) {
 function Table({ head, children }: { head: string[]; children: React.ReactNode }) {
   return (
     <div className="overflow-x-auto">
-      <table className="w-full min-w-[520px] text-left text-[15px]">
+      <table className="w-full min-w-[640px] text-left text-[15px]">
         <thead className="text-xs uppercase tracking-wider text-[#667085]">
           <tr className="border-b border-white/10">
             {head.map((label) => (

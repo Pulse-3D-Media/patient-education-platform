@@ -9,6 +9,9 @@ import { PULSE_MADE_KEY } from "@/lib/people";
 import { checkSeats } from "@/lib/seat-changes";
 import { createClinicAction, inviteOwnerAction, setPlanAction } from "./actions";
 import ClinicSetupPage from "./clinics/[id]/setup/page";
+import { SeatRoster } from "./clinics/[id]/SeatRoster";
+import JoinPage from "@/app/onboarding/join/page";
+import { setMyPatientNameAction } from "@/app/library/[category]/actions";
 
 /**
  * "New clinic" on /pulse: Pulse staff start a clinic from nothing. Clerk is the in-memory stand-in; the database is
@@ -17,6 +20,9 @@ import ClinicSetupPage from "./clinics/[id]/setup/page";
 
 vi.mock("@clerk/nextjs/server", async () => (await import("@/lib/testing/fake-clerk")).clerkServerModule());
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
+// The join screen's form asks for the router while it is drawn; redirect() stays the real one.
+vi.mock("next/navigation", async (original) => ({ ...(await original<typeof import("next/navigation")>()), useRouter: () => ({ push: vi.fn() }) }));
+vi.mock("@clerk/nextjs", () => ({ SignOutButton: ({ children }: { children: unknown }) => children }));
 vi.mock("next/headers", () => ({ headers: vi.fn(async () => new Headers({ host: "localhost:3000" })) }));
 vi.setConfig({ testTimeout: 30_000 });
 
@@ -188,5 +194,89 @@ describe("New clinic", () => {
     expect(fakeClerk.roleOf(orgId, boss)).toBe("org:admin");
     // Staff never became a person in the clinic.
     expect(board.people.map((person) => person.userId)).toEqual([boss]);
+  });
+});
+
+describe("the invited owner's first visit (the join screen)", () => {
+  /** Make a clinic on /pulse with a plan and an owner invitation; returns its ids and the invitation. */
+  async function clinicWithOwnerInvitation() {
+    const clinicName = name();
+    const { clinicId } = await press(clinicName);
+    const category = (await prisma.categoryConfig.findFirstOrThrow({ select: { category: true } })).category;
+    await setPlanAction(null, form({ clinicId: clinicId!, categories: category, surgeonSeats: "25" }));
+    await inviteOwnerAction(null, form({ clinicId: clinicId!, email: "boss@example.test" }));
+    const orgId = (await clinicsNamed(clinicName))[0].clerkOrgId!;
+    return { clinicId: clinicId!, orgId, invitation: fakeClerk.invitations(orgId)[0] };
+  }
+  const open = (clinicId: string) => prisma.clinic.update({ where: { id: clinicId }, data: { status: "ACTIVE" } });
+
+  /** Render /onboarding/join: its HTML, or where it sent the person. */
+  async function join(): Promise<string> {
+    try {
+      return renderToString(await JoinPage());
+    } catch (thrown) {
+      const digest = String((thrown as { digest?: unknown }).digest ?? "");
+      const match = digest.match(/NEXT_REDIRECT;[^;]*;([^;]+);/);
+      if (!match) throw thrown;
+      return `redirect:${match[1]}`;
+    }
+  }
+  const skipHref = (html: string) => html.match(/<a [^>]*href="([^"]*)"[^>]*>Skip for now<\/a>/)?.[1].replace(/&amp;/g, "&");
+
+  it("the owner who accepts after the clinic was opened sees the form, and Skip leads to the welcome dialog (the join screen makes them owner)", async () => {
+    const { clinicId, orgId, invitation } = await clinicWithOwnerInvitation();
+    await open(clinicId);
+    const boss = user();
+    fakeClerk.acceptInvitation(orgId, invitation.id, boss);
+    fakeClerk.signIn(boss, orgId);
+    // Nothing has checked the seats yet: the join screen's own check gives the seat and the ownership.
+    const html = await join();
+    expect(html).toContain("Join the library");
+    expect(skipHref(html)).toBe("/library?welcome=1");
+    expect((await prisma.clinic.findUniqueOrThrow({ where: { id: clinicId } })).ownerClerkUserId).toBe(boss);
+  });
+
+  it("the owner already made owner by Clerk's notification also gets the welcome dialog, and their name and title are saved and shown on /pulse", async () => {
+    const { clinicId, orgId, invitation } = await clinicWithOwnerInvitation();
+    await open(clinicId);
+    const boss = user();
+    fakeClerk.acceptInvitation(orgId, invitation.id, boss);
+    await checkSeats(clinicId);
+    fakeClerk.signIn(boss, orgId);
+    expect(skipHref(await join())).toBe("/library?welcome=1");
+
+    const saved = await setMyPatientNameAction({ name: "Jane Smith", credential: "MD", other: "" });
+    expect(saved).toMatchObject({ name: "Dr. Jane Smith, MD" });
+    const board = await checkSeats(clinicId);
+    expect(board.people.find((person) => person.userId === boss)?.typedPatientName).toBe("Dr. Jane Smith, MD");
+    // Back to the join screen after saving (the browser's Back button): straight on to the welcome dialog.
+    expect(await join()).toBe("redirect:/library?welcome=1");
+    // /pulse's roster shows the saved name under "Patients see".
+    fakeClerk.signIn(STAFF, null);
+    expect(renderToString(SeatRoster({ people: board.people, invitations: [], seats: board.summary } as never))).toContain("Dr. Jane Smith, MD");
+  });
+
+  it("the owner who accepts before the clinic is opened goes to the library, as any member of a closed clinic does", async () => {
+    const { orgId, invitation } = await clinicWithOwnerInvitation();
+    const boss = user();
+    fakeClerk.acceptInvitation(orgId, invitation.id, boss);
+    fakeClerk.signIn(boss, orgId);
+    expect(await join()).toBe("redirect:/library");
+  });
+
+  it("an ordinary invited member keeps today's screen: Skip leads to the library, not the welcome dialog", async () => {
+    const { clinicId, orgId, invitation } = await clinicWithOwnerInvitation();
+    await open(clinicId);
+    fakeClerk.acceptInvitation(orgId, invitation.id, user());
+    await checkSeats(clinicId);
+    // A second person, invited as a member from People, accepts.
+    fakeClerk.signIn(STAFF, null);
+    const member = user();
+    fakeClerk.addMember(orgId, { userId: member, identifier: "member@example.test", role: "org:member" });
+    await prisma.seatAllocation.create({ data: { clinicId, clerkUserId: member, syncState: "SYNCED", reservedAt: new Date() } });
+    fakeClerk.signIn(member, orgId);
+    const html = await join();
+    expect(html).toContain("Join the library");
+    expect(skipHref(html)).toBe("/library");
   });
 });

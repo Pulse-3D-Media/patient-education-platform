@@ -96,6 +96,7 @@ describe("paths that never need a signed-in user are not handed to Clerk", () =>
     ["/api/webhooks/stripe", "POST"],
     ["/api/webhooks/mux", "POST"],
     ["/api/cron/setup-reminders", "GET"],
+    ["/robots.txt", "GET"],
   ];
 
   for (const [path, method] of PATHS) {

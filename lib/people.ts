@@ -310,3 +310,43 @@ export async function removeFromClerk(clerkOrgId: string, userId: string) {
   const client = await clerkClient();
   await askClerk(client.organizations.deleteOrganizationMembership({ organizationId: clerkOrgId, userId }), "removing a person");
 }
+
+/**
+ * The mark on an organization our server made from /pulse's "New clinic" (lib/new-clinic.ts): the Clerk user id of
+ * the staff member who pressed it. In the organization's PRIVATE metadata, which only our server can read or set.
+ */
+export const PULSE_MADE_KEY = "pulseNewClinicBy";
+
+/**
+ * Make a new, empty Clerk organization and return its id. ONLY lib/new-clinic.ts calls it.
+ *
+ * `createdBy` is left out on purpose. Clerk's documentation says the user named there "will become an admin for the
+ * Organization", which would put the staff member who pressed the button into the clinic as a person. Without it,
+ * Clerk records no creator and adds nobody, so the clinic starts with no members and no owner, and the owner step
+ * offers the invitation. Made with this deployment's own Clerk keys: a preview's test instance or production's.
+ */
+export async function createOrganizationInClerk(name: string, staffUserId: string): Promise<{ id: string; name: string }> {
+  const client = await clerkClient();
+  const organization = await askClerk(
+    client.organizations.createOrganization({ name, privateMetadata: { [PULSE_MADE_KEY]: staffUserId } }),
+    "creating the clinic's organization",
+  );
+  return { id: organization.id, name: organization.name };
+}
+
+/**
+ * An organization this staff member made from "New clinic" in the last `withinMs`, with exactly this name (capitals
+ * and spaces aside), or null. How a second press or a retry finds the one the first press made instead of making
+ * another. Throws when Clerk cannot be asked, so a press never makes a second organization blind.
+ */
+export async function findRecentPulseMadeOrganization(name: string, staffUserId: string, withinMs: number): Promise<{ id: string; name: string } | null> {
+  const client = await clerkClient();
+  const list = await askClerk(client.organizations.getOrganizationList({ query: name, limit: 100 }), "looking for the clinic's organization");
+  const wanted = name.trim().toLowerCase();
+  const since = Date.now() - withinMs;
+  const match = list.data.find(
+    (organization) =>
+      organization.privateMetadata?.[PULSE_MADE_KEY] === staffUserId && organization.name.trim().toLowerCase() === wanted && organization.createdAt >= since,
+  );
+  return match ? { id: match.id, name: match.name } : null;
+}

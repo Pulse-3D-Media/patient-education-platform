@@ -63,6 +63,8 @@ export const SETUP_DONE_PATH = `${SETUP_PATH}/done`;
 export const WELCOME_PARAM = "welcome";
 export const WELCOME_AFTER_SETUP = "setup";
 export const SETUP_FINISHED_HREF = `/library?${WELCOME_PARAM}=${WELCOME_AFTER_SETUP}`;
+/** The welcome dialog for the account owner (?welcome=1): after a new clinic's first payment, and after an invited owner's join screen. */
+export const OWNER_WELCOME_HREF = `/library?${WELCOME_PARAM}=1`;
 
 export function isSetupStep(value: unknown): value is SetupStepKey {
   return typeof value === "string" && SETUP_STEPS.some((step) => step.key === value);

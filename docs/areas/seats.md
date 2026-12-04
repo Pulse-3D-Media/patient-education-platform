@@ -120,6 +120,10 @@ A person with no row is **waiting for a seat**, and is **shut out of the library
   The page shows the editor only to someone in an open clinic who was given a seat within the last day and has no name chosen, so a surgeon who was seated before this screen existed and never typed a name is never stopped by it.
   When the person has no seat yet and the clinic has an invitation out that Clerk has made (`hasInvitationWaiting()` in `lib/db/seats.ts`), the page runs the seat check once to turn the held seat into theirs; with no such invitation it does not ask Clerk at all.
   Everyone else goes on to the library, and whoever sees the editor can press "Skip for now" to go on without saving, so it never holds anyone.
+  **The account owner invited by Pulse staff** (a clinic set up on `/pulse`, with setup still ahead) sees the same screen, and both "Skip for now" and saving lead to the welcome dialog (`/library?welcome=1`), the one a signed-up owner gets after paying, which offers setup, the tour and the library (2026-12-04).
+  The seat check the page runs is also what makes them the owner, so the page asks who owns the clinic again after it.
+  An owner whose clinic's setup is behind it, and an owner who accepts before the clinic is opened, go to the library as before; once the clinic opens, the "Finish setup" reminder offers setup.
+  The name chosen here is the seat's name for patients, not the Clerk account name: `/pulse`'s seat roster shows it under "Patients see", and People under "Patients see" too.
   It saves through the Send panel's own action (below), so someone who leaves it sets their name later from the Send panel, as before.
   Its button reads "Join the library", and it shows none of the editor's helper sentences, only "Patients will see ..." as the live result (Evan, 2026-11-20); the rules behind them are the same, so a name with "Dr" or a comma is still refused with its own sentence.
   **An office admin** sets anyone's who holds a seat on `/admin/people` (`setPatientName()` in `lib/seat-changes.ts`).

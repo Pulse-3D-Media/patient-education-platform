@@ -9,6 +9,7 @@ import { errorKind } from "@/lib/error-kind";
 import { PULSE_STAFF_LIGHT_THEME, themeVars } from "@/lib/branding";
 import { checkSeats } from "@/lib/seat-changes";
 import { isNewSeat } from "@/lib/seats";
+import { OWNER_WELCOME_HREF, setupIsDue } from "@/lib/setup";
 import { LIBRARY_HOME } from "@/lib/tour";
 import { previewFacts } from "../setup/setup-view";
 import { JoinForm } from "./JoinForm";
@@ -25,7 +26,8 @@ import { JoinForm } from "./JoinForm";
  * invitation, then sends them here (forceRedirectUrl on that form, and the
  * "already accepted" case of the sign-up page).
  *
- * WHO SEES THE FORM: someone in an open clinic, not its account owner, who
+ * WHO SEES THE FORM: someone in an open clinic (its account owner only while
+ * setup is still ahead, which is the owner Pulse staff invited), who
  * was given a seat within the last day and has no name chosen yet. Their
  * invitation's held seat becomes theirs when the seats are checked against
  * Clerk; Clerk's notification usually does that within seconds, and this page
@@ -53,22 +55,33 @@ export const dynamic = "force-dynamic";
 export default async function JoinPage() {
   const clinic = await requireClinicPage();
   const { userId } = await auth();
-  if (!userId || clinic.isOwner) redirect("/library");
+  if (!userId) redirect("/library");
+  // An owner whose clinic's setup is behind it (or never had setup): the library, as before.
+  if (clinic.isOwner && !setupIsDue(clinic.setup ?? null)) redirect("/library");
   // A clinic that is not open: the library's "ask your office admin" note, as before this screen existed.
   if (!clinicIsOpen(clinic)) redirect("/library");
 
+  let isOwner = clinic.isOwner;
   let seat = await getSeatFor(clinic.id, userId);
   if (!seat && (await hasInvitationWaiting(clinic.id))) {
-    // The invitation's seat may not have been turned into theirs yet: check once.
-    await checkSeats(clinic.id).catch((error) => console.error("Join: the seats could not be checked", errorKind(error)));
+    // The invitation's seat may not have been turned into theirs yet: check once. The same check makes the person who
+    // accepted an owner invitation the account owner (a clinic Pulse staff set up by hand), so ask again who owns it.
+    const board = await checkSeats(clinic.id).catch((error) => {
+      console.error("Join: the seats could not be checked", errorKind(error));
+      return null;
+    });
+    if (board) isOwner = board.ownerUserId === userId;
     seat = await getSeatFor(clinic.id, userId);
   }
+  // The account owner who arrived by invitation, with setup still ahead: the welcome dialog after this screen, Skip or
+  // save, exactly as a signed-up owner gets it after paying (it offers setup, the tour and the library). Evan, 2026-12-04.
+  const next = isOwner && setupIsDue(clinic.setup ?? null) ? OWNER_WELCOME_HREF : null;
   // Someone without a seat has no name to choose: straight to the library, whose menu shows "Take the tour" until this
   // browser has started it. Someone who already chose a name has joined before: just the library.
-  if (!seat) redirect(LIBRARY_HOME);
-  if (seat.displayName) redirect("/library");
+  if (!seat) redirect(next ?? LIBRARY_HOME);
+  if (seat.displayName) redirect(next ?? "/library");
   // A seat given more than a day ago: someone already working here, never stopped by this screen.
-  if (!isNewSeat(seat.reservedAt)) redirect("/library");
+  if (!isNewSeat(seat.reservedAt)) redirect(next ?? "/library");
 
   const preview = await previewFacts(clinic);
 
@@ -81,7 +94,7 @@ export default async function JoinPage() {
         <div className="flex w-full max-w-[884px] flex-col gap-10 lg:flex-row lg:items-start lg:justify-between">
           <div className="min-w-0 flex-1 lg:max-w-[480px]">
             <h1 className="text-[2.25rem] font-semibold leading-tight tracking-[-0.02em] text-ink sm:text-[2.5rem]">Join {clinic.name}</h1>
-            <JoinForm defaultName={clinic.defaultPatientName} />
+            <JoinForm defaultName={clinic.defaultPatientName} next={next ?? LIBRARY_HOME} />
           </div>
           <div className="hidden shrink-0 lg:block">
             <PatientPhonePreview {...preview} />

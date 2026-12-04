@@ -38,6 +38,11 @@ The patient surface is never behind it.
   Stripe's signature over the exact bytes it sent stands in for one (`verifyWebhook()` in `lib/stripe.ts`), and nothing is read, stored or done before it has been checked.
 - **`npm run db:link-clinic -- <clinicId> <orgId>`** still exists for a clinic created before its organization (the test clinic was).
   Clinics that sign themselves up never need it.
+- **Our server creates a Clerk organization in one place only: "New clinic" on `/pulse`** (Evan, 2026-12-03), for Pulse staff starting a clinic from nothing.
+  `createOrganizationInClerk()` in `lib/people.ts`, called only from `lib/new-clinic.ts`, leaves out Clerk's `createdBy` on purpose: Clerk makes the user named there an admin of the organization, so without it nobody is added, the staff member is never a person in the clinic, and the clinic starts with no owner (the owner step then offers the invitation).
+  The organization carries `pulseNewClinicBy` (the staff member's Clerk user id) in its private metadata, which only our server can read or write.
+  The row is made by the same `upsertClinicForClerkOrg()` a signed-up clinic's first visit uses, with no owner.
+  **Previews and production stay apart by keys, as for everything else:** the organization is made with the deployment's own Clerk secret key (the test instance on a preview, the production instance on production) and the row goes in that deployment's own database, so an organization made on a preview exists only in the test instance and the `testing` database, and never in production's, or the reverse.
   It refuses a clinic that is already linked to a different organization (re-pointing hands the clinic to whoever signs in with the other one) unless `--relink` is added, and the link goes in the clinic log, under "npm run db:link-clinic", through `linkClinicToClerkOrg()` and `changeClinicWithLog()`.
 - **`CLINIC_ID` is retired.**
   Nothing reads it.

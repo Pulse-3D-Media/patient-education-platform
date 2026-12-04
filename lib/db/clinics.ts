@@ -791,7 +791,7 @@ export async function setClinicOwner(
   newOwner: string,
   words: { newOwnerName: string; oldOwnerName: string | null; how: string },
   changedBy: string,
-  options: { expectedOwner?: string } = {},
+  options: { expectedOwner?: string | null } = {},
 ) {
   if (!isClerkUserId(newOwner)) throw new OwnerChangeRefusedError("That person is not in the clinic.");
   /** The owner as found under the clinic's row lock, just before the change: who was really replaced. */

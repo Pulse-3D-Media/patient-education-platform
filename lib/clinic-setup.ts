@@ -11,8 +11,9 @@
  *   2. how it is paid: managed by Pulse (invoiced by hand). A clinic that
  *      pays by card opens itself when its payment goes through, so it is
  *      never opened from here;
- *   3. an account owner: one on record, or an open invitation with admin
- *      waiting to be accepted.
+ *   3. an account owner: one on record, or the owner invitation sent from the
+ *      guided set-up, waiting to be accepted (whoever accepts it becomes the
+ *      owner by themselves, if the clinic still has none).
  *
  * Opening is the last step, and the server checks all three again, under the
  * clinic's lock, right before it opens (openClinicAfterSetup in
@@ -28,7 +29,7 @@ export type SetupFacts = {
   surgeonSeats: number;
   managedByPulse: boolean;
   hasOwner: boolean;
-  /** An open invitation with admin in the clinic's organization. Null when Clerk could not be asked. */
+  /** An open owner invitation (sent from the guided set-up) in the clinic's organization. Null when Clerk could not be asked. */
   ownerInvited: boolean | null;
 };
 
@@ -36,7 +37,7 @@ export type SetupFacts = {
 export const SETUP_GAP_WORDS: Record<SetupGap, string> = {
   plan: "Plan: at least one category and one seat",
   payment: "Payment: managed by Pulse",
-  owner: "Account owner: one on record, or an invitation with admin",
+  owner: "Account owner: one on record, or an owner invitation",
 };
 
 /** The steps still missing, in order. Empty means the clinic may be opened. */

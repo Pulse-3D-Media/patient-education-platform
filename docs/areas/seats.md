@@ -30,6 +30,7 @@ A person with no row is **waiting for a seat**, and is **shut out of the library
   A seat let go (someone removed, a seat taken away, or a seat row gone) shuts that person out at their very next request; a video already loaded on their screen plays on until its signed address runs out, and is not renewed.
   The page's words come from `noSeatHelp()` in `lib/seats.ts`: a member is told to ask their office admin, an office admin (or the owner with no seat free) gets Go to People and Go to Billing, and every version has Sign out.
   An invitation made outside our page (Clerk's dashboard) holds no seat, so its person lands on that page until someone gives them one.
+  The owner invitation Pulse staff send from the guided set-up on `/pulse` is an ordinary invitation with admin that holds a seat; whoever accepts it keeps that seat and, when the clinic has no owner, becomes the account owner (see "The owner invitation becomes the owner by itself" in `docs/areas/auth-and-roles.md`).
   Pulse staff have no way into a clinic's library of their own: they see it as members of whichever clinic is active for them, and need a seat there like anyone else; `/pulse` itself is unchanged.
 - **A seat is only taken under the clinic's row lock.**
   `reserveSeat()` (a person) and `holdSeatForInvitation()` (an invitation) in `lib/db/seats.ts` lock the clinic, count people and holds, and only then write (`readSeatsLocked()` in `lib/db/seat-lock.ts` is the lock-then-count).

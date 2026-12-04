@@ -8,7 +8,7 @@ import { INPUT, LABEL, PRIMARY_BUTTON, TEXTAREA } from "@/components/ui/styles";
 import { availabilityLabel, type CategoryAvailability } from "@/lib/categories";
 import { MAX_LINK_DAYS, MIN_LINK_DAYS } from "@/lib/expiry";
 import { NOTE_MAX_LENGTH, saveNoteDraft, type NoteOutcome } from "@/lib/note-form";
-import { addNoteAction, inviteOwnerAction, openAfterSetupAction, resetBillingAction, saveDetailsAction, setManagedAction, setOwnerAction, setPlanAction, setPracticeTypeAction, setStatusAction } from "../../actions";
+import { addNoteAction, inviteOwnerAction, openAfterSetupAction, resetBillingAction, revokeOwnerInvitationAction, saveDetailsAction, setManagedAction, setOwnerAction, setPlanAction, setPracticeTypeAction, setStatusAction } from "../../actions";
 import { Outcome, SaveButton, useKeptForm } from "../../FormBits";
 
 /**
@@ -464,6 +464,19 @@ export function OpenAfterSetupForm({ clinicId, ready }: { clinicId: string; read
       <button type="submit" disabled={pending || !ready} className={`${PRIMARY_BUTTON} h-11`}>
         {pending ? "Opening..." : "Open the clinic"}
       </button>
+      <Outcome state={state} />
+    </form>
+  );
+}
+
+/** The guided set-up's owner step: revoke the open owner invitation, freeing the seat it held. */
+export function RevokeOwnerInvitationForm({ clinicId, invitationId }: { clinicId: string; invitationId: string }) {
+  const { state, pending, form } = useKeptForm(revokeOwnerInvitationAction);
+  return (
+    <form {...form} className="flex flex-wrap items-center gap-3">
+      <input type="hidden" name="clinicId" value={clinicId} />
+      <input type="hidden" name="invitationId" value={invitationId} />
+      <SaveButton pending={pending} label="Revoke owner invitation" />
       <Outcome state={state} />
     </form>
   );

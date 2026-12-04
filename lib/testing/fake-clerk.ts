@@ -261,6 +261,18 @@ class FakeClerk {
           this.member(params.organizationId, params.userId).role = params.role as "org:admin" | "org:member";
           return {};
         }),
+      // Merges into the membership's public metadata; a key set to null is removed, as Clerk does.
+      updateOrganizationMembershipMetadata: async (params: { organizationId: string; userId: string; publicMetadata: Record<string, unknown> }) =>
+        this.write("metadata", params.organizationId, params.userId, () => {
+          const member = this.member(params.organizationId, params.userId);
+          const next = { ...member.metadata };
+          for (const [key, value] of Object.entries(params.publicMetadata)) {
+            if (value === null) delete next[key];
+            else next[key] = value;
+          }
+          member.metadata = next;
+          return {};
+        }),
       deleteOrganizationMembership: async (params: { organizationId: string; userId: string }) =>
         this.write("remove", params.organizationId, params.userId, () => {
           this.member(params.organizationId, params.userId);

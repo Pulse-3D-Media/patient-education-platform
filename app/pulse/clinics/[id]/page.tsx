@@ -433,7 +433,7 @@ export default async function PulseClinicPage({ params, searchParams }: PageProp
                   surgeonSeats: clinic.surgeonSeats,
                   managedByPulse: clinic.managedByPulse,
                   hasOwner: !ownerMissing,
-                  ownerInvited: board?.invitations ? board.invitations.some((invitation) => invitation.role === "admin") : null,
+                  ownerInvited: board?.invitations ? board.invitations.some((invitation) => invitation.ownerInvitedBy !== null) : null,
                 })}
               />
               <Link href={`/pulse/clinics/${clinic.id}/setup`} className="mt-3 inline-block text-[15px] font-medium text-[#5fb8d4] hover:text-white">

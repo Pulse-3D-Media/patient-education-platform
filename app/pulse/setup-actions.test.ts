@@ -3,7 +3,9 @@ import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { prisma } from "@/lib/db/client";
 import { setupGaps } from "@/lib/clinic-setup";
 import { fakeClerk } from "@/lib/testing/fake-clerk";
-import { inviteOwnerAction, openAfterSetupAction, setManagedAction, setPlanAction } from "./actions";
+import * as ownerEmail from "@/lib/owner-email";
+import { checkSeats } from "@/lib/seat-changes";
+import { inviteOwnerAction, openAfterSetupAction, revokeOwnerInvitationAction, setManagedAction, setOwnerAction, setPlanAction } from "./actions";
 
 /**
  * The guided set-up on /pulse (/pulse/clinics/<id>/setup): setting up a
@@ -15,6 +17,12 @@ vi.mock("@clerk/nextjs/server", async () => (await import("@/lib/testing/fake-cl
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("next/headers", () => ({ headers: vi.fn(async () => new Headers({ host: "localhost:3000" })) }));
 vi.setConfig({ testTimeout: 30_000 });
+// The owner email, counted (with no email settings in tests, the real send does nothing).
+vi.mock("@/lib/owner-email", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/owner-email")>();
+  return { ...actual, sendOwnerEmails: vi.fn(actual.sendOwnerEmails) };
+});
+const ownerEmails = vi.mocked(ownerEmail.sendOwnerEmails);
 
 const createdClinicIds: string[] = [];
 const id = () => randomBytes(6).toString("hex");
@@ -49,6 +57,7 @@ async function anyCategory() {
 }
 
 beforeEach(() => {
+  ownerEmails.mockClear();
   fakeClerk.reset();
   fakeClerk.addStaff(STAFF);
   vi.spyOn(console, "error").mockImplementation(() => undefined);
@@ -175,5 +184,109 @@ describe("the guided set-up's actions", () => {
     fakeClerk.signIn(STAFF, null);
     expect(await openAfterSetupAction(null, form({ clinicId: "nope" }))).toEqual({ error: "That clinic no longer exists." });
     expect(await inviteOwnerAction(null, form({ clinicId: "", email: "a@example.test" }))).toEqual({ error: "That clinic no longer exists." });
+  });
+});
+
+/** A clinic with a plan, managed by Pulse, no owner, and the owner invitation sent by staff to this address. */
+async function clinicWithOwnerInvitation(email = "boss@example.test") {
+  const made = await makeClinic({ owner: null });
+  fakeClerk.signIn(STAFF, null);
+  await setPlanAction(null, form({ clinicId: made.clinicId, categories: [await anyCategory()], surgeonSeats: "25" }));
+  await setManagedAction(null, form({ clinicId: made.clinicId, managedByPulse: "on" }));
+  expect((await inviteOwnerAction(null, form({ clinicId: made.clinicId, email })))?.ok).toContain("Invitation sent");
+  const [invitation] = fakeClerk.invitations(made.orgId);
+  return { ...made, invitation };
+}
+
+const ownerOf = async (clinicId: string) => (await prisma.clinic.findUniqueOrThrow({ where: { id: clinicId }, select: { ownerClerkUserId: true } })).ownerClerkUserId;
+const notesLike = (clinicId: string, text: string) => prisma.clinicNote.count({ where: { clinicId, body: { contains: text } } });
+
+describe("the owner invitation, accepted (Evan, 2026-12-03: automatic)", () => {
+  it("makes the person who accepts it the account owner and an admin, once, with a log entry naming the staff member", async () => {
+    const { clinicId, orgId, invitation } = await clinicWithOwnerInvitation();
+    expect(invitation.publicMetadata.ownerInvitedBy).toBe("Evan Miller");
+    const boss = user();
+    fakeClerk.acceptInvitation(orgId, invitation.id, boss);
+
+    await checkSeats(clinicId);
+    expect(await ownerOf(clinicId)).toBe(boss);
+    expect(fakeClerk.roleOf(orgId, boss)).toBe("org:admin");
+    expect(await notesLike(clinicId, "they accepted the owner invitation sent by Evan Miller")).toBe(1);
+    expect(ownerEmails).toHaveBeenCalledTimes(1);
+    // The mark is cleared from the membership, and repeat checks do nothing more.
+    expect((await checkSeats(clinicId)).ownerUserId).toBe(boss);
+    await checkSeats(clinicId);
+    expect(await notesLike(clinicId, "owner invitation")).toBe(1);
+    expect(ownerEmails).toHaveBeenCalledTimes(1);
+    // They hold the seat the invitation held.
+    expect(await prisma.seatAllocation.count({ where: { clinicId, clerkUserId: boss } })).toBe(1);
+  });
+
+  it("never displaces an owner made in the meantime: the invited person joins as an admin with a seat, and the log says so", async () => {
+    const { clinicId, orgId, invitation } = await clinicWithOwnerInvitation();
+    const first = user();
+    fakeClerk.addMember(orgId, { userId: first, firstName: "Fay", lastName: "First" });
+    expect((await setOwnerAction(null, form({ clinicId, ownerUserId: first })))?.ok).toContain("is now the account owner");
+    ownerEmails.mockClear();
+
+    const boss = user();
+    fakeClerk.acceptInvitation(orgId, invitation.id, boss);
+    await checkSeats(clinicId);
+    await checkSeats(clinicId);
+    expect(await ownerOf(clinicId)).toBe(first);
+    expect(fakeClerk.roleOf(orgId, boss)).toBe("org:admin");
+    expect(await notesLike(clinicId, "already had an account owner, so they joined as an admin")).toBe(1);
+    expect(ownerEmails).not.toHaveBeenCalled();
+  });
+
+  it("allows one owner invitation at a time, and revoking it clears it: nobody becomes owner from it, and a new one can be sent", async () => {
+    const { clinicId, orgId, invitation } = await clinicWithOwnerInvitation();
+    expect((await inviteOwnerAction(null, form({ clinicId, email: "other@example.test" })))?.error).toContain("already has the owner invitation");
+
+    expect((await revokeOwnerInvitationAction(null, form({ clinicId, invitationId: invitation.id })))?.ok).toBe("Invitation revoked.");
+    expect(fakeClerk.invitations(orgId).find((one) => one.id === invitation.id)?.status).toBe("revoked");
+    expect(await prisma.seatInvitation.count({ where: { clinicId } })).toBe(0);
+    expect((await openAfterSetupAction(null, form({ clinicId })))?.error).toContain("Account owner");
+    expect((await inviteOwnerAction(null, form({ clinicId, email: "other@example.test" })))?.ok).toContain("Invitation sent");
+  });
+
+  it("is finished by the next seat check when Clerk fails part way", async () => {
+    const { clinicId, orgId, invitation } = await clinicWithOwnerInvitation();
+    const boss = user();
+    fakeClerk.acceptInvitation(orgId, invitation.id, boss);
+    // The member was invited with admin; take it off behind the app's back so the first Clerk write is needed, then make it fail.
+    fakeClerk.setRoleOutsideTheApp(orgId, boss, "org:member");
+    fakeClerk.failNextWrites = 1;
+    await checkSeats(clinicId);
+    expect(await ownerOf(clinicId)).toBeNull();
+
+    await checkSeats(clinicId);
+    expect(await ownerOf(clinicId)).toBe(boss);
+    expect(fakeClerk.roleOf(orgId, boss)).toBe("org:admin");
+
+    // And when only the last step (clearing the mark) fails, the next check clears it without logging again.
+    const other = await clinicWithOwnerInvitation("two@example.test");
+    const second = user();
+    fakeClerk.acceptInvitation(other.orgId, other.invitation.id, second);
+    fakeClerk.failNextWrites = 1; // the mark: the role is already admin, so the clear is the first write
+    await checkSeats(other.clinicId);
+    expect(await ownerOf(other.clinicId)).toBe(second);
+    await checkSeats(other.clinicId);
+    expect(await notesLike(other.clinicId, "owner invitation sent by")).toBe(1);
+    expect(fakeClerk.writes.filter((write) => write.op === "metadata" && write.orgId === other.orgId && !write.failed)).toHaveLength(1);
+  });
+
+  it("cannot be sent or revoked by a clinic admin, a member or someone signed out", async () => {
+    const { clinicId, orgId, invitation } = await clinicWithOwnerInvitation();
+    const admin = user();
+    const member = user();
+    fakeClerk.addMember(orgId, { userId: admin, role: "org:admin" });
+    fakeClerk.addMember(orgId, { userId: member });
+    for (const who of [null, member, admin]) {
+      fakeClerk.signIn(who, who ? orgId : null);
+      await expect(revokeOwnerInvitationAction(null, form({ clinicId, invitationId: invitation.id }))).rejects.toMatchObject({ digest: expect.stringContaining("404") });
+      await expect(inviteOwnerAction(null, form({ clinicId, email: "x@example.test" }))).rejects.toMatchObject({ digest: expect.stringContaining("404") });
+    }
+    expect(fakeClerk.invitations(orgId).filter((one) => one.status === "pending")).toHaveLength(1);
   });
 });

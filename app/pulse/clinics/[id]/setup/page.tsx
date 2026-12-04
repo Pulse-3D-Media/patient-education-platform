@@ -11,7 +11,7 @@ import { checkSeats } from "@/lib/seat-changes";
 import { seatSummary } from "@/lib/seats";
 import { StatusBadge } from "../../../ui";
 import { SetupChecklist } from "./SetupChecklist";
-import { DetailsForm, InviteOwnerForm, ManagedForm, OpenAfterSetupForm, OwnerForm, PlanForm, PracticeTypeForm } from "../forms";
+import { DetailsForm, InviteOwnerForm, ManagedForm, OpenAfterSetupForm, OwnerForm, PlanForm, PracticeTypeForm, RevokeOwnerInvitationForm } from "../forms";
 
 /**
  * The guided set-up: setting up a clinic by hand, start to finish, on one
@@ -47,17 +47,20 @@ export default async function ClinicSetupPage({ params }: PageProps<"/pulse/clin
   const seats = board?.summary ?? storedSeats ?? seatSummary(clinic.surgeonSeats, 0);
 
   const ownerUserId = board ? board.ownerUserId : clinic.ownerClerkUserId;
-  const adminInvitations = board?.invitations?.filter((invitation) => invitation.role === "admin") ?? null;
+  // The open owner invitation, sent from this page (at most one at a time). Null when Clerk could not be read.
+  const ownerInvitation = board?.invitations ? (board.invitations.find((invitation) => invitation.ownerInvitedBy !== null) ?? null) : undefined;
   const gaps = setupGaps({
     categories: clinic.categories,
     surgeonSeats: clinic.surgeonSeats,
     managedByPulse: clinic.managedByPulse,
     hasOwner: ownerUserId !== null,
-    ownerInvited: adminInvitations === null ? null : adminInvitations.length > 0,
+    ownerInvited: ownerInvitation === undefined ? null : ownerInvitation !== null,
   });
   const openByHand = clinic.staffAccess === "OPEN";
   const people = board?.people ?? null;
   const owner = people?.find((person) => person.userId === ownerUserId) ?? null;
+  // Accepted the owner invitation, but making them owner has not finished (Clerk failed part way): the next seat check finishes it.
+  const ownerPending = people?.find((person) => person.ownerInvitedBy && person.userId !== ownerUserId) ?? null;
 
   return (
     <main className="px-5 py-6 sm:px-8">
@@ -122,13 +125,25 @@ export default async function ClinicSetupPage({ params }: PageProps<"/pulse/clin
               <div className="flex flex-col gap-5">
                 {people === null ? (
                   <p className="text-[15px] text-[#f3b94d]">Could not read this clinic&apos;s people from Clerk right now. Reload in a moment.</p>
-                ) : (
-                  <p className="text-[15px] text-[#bfbfbf]">
-                    {owner ? `Owner now: ${owner.name} (${owner.email}).` : "No account owner yet."}
-                    {adminInvitations && adminInvitations.length > 0 && ` Invited with admin: ${adminInvitations.map((invitation) => invitation.email).join(", ")}.`}
+                ) : owner ? (
+                  <p className="text-[15px] text-[#bfbfbf]">Owner now: {owner.name} ({owner.email}).</p>
+                ) : ownerPending ? (
+                  <p className="text-[15px] text-[#f3b94d]">
+                    {ownerPending.name} accepted the owner invitation, but making them owner has not finished. Reload this page in a moment.
                   </p>
+                ) : ownerInvitation ? (
+                  <>
+                    <p className="text-[15px] text-[#bfbfbf]">
+                      Owner invitation open: {ownerInvitation.email}, sent by {ownerInvitation.ownerInvitedBy}. They become the account owner when they accept.
+                    </p>
+                    <RevokeOwnerInvitationForm clinicId={clinic.id} invitationId={ownerInvitation.id} />
+                  </>
+                ) : (
+                  <>
+                    <p className="text-[15px] text-[#bfbfbf]">No account owner yet. Invite them; they become the owner when they accept.</p>
+                    <InviteOwnerForm clinicId={clinic.id} />
+                  </>
                 )}
-                <InviteOwnerForm clinicId={clinic.id} />
                 {people && people.length > 0 && (
                   <OwnerForm
                     key={ownerUserId ?? "none"}

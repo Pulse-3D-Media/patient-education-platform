@@ -44,7 +44,7 @@ import { validatePricingConfig, type FieldError } from "@/lib/pricing";
 import { requirePulseStaff } from "@/lib/pulse";
 import { checkStripeIds } from "@/lib/stripe";
 import { qrDailyProblem } from "@/lib/qr-code";
-import { inviteOwnerByStaff, ownerInvitationOpen, setOwnerByStaff } from "@/lib/seat-changes";
+import { inviteOwnerByStaff, ownerInvitationOpen, revokeInvitationByStaff, setOwnerByStaff } from "@/lib/seat-changes";
 import { pickTrustedOrigin } from "@/lib/trusted-origin";
 import { MAX_VIDEO_SECONDS, hasPlayableSource } from "@/lib/video";
 import { isAllowedPictureUrl, pictureHostRefusal } from "@/lib/picture-hosts";
@@ -289,7 +289,7 @@ export async function setOwnerAction(_previous: FormState, formData: FormData): 
  * account, with admin, holding a seat. lib/seat-changes.ts holds the seat
  * first and is refused, with nothing sent, when the plan has no free seat (so
  * the plan comes first). Pressed twice, the second finds the open invitation
- * and sends nothing.
+ * and sends nothing. Whoever accepts it becomes the account owner by themselves (adoptInvitedOwner in lib/seat-changes.ts).
  */
 export async function inviteOwnerAction(_previous: FormState, formData: FormData): Promise<FormState> {
   const staff = await requirePulseStaff();
@@ -302,11 +302,23 @@ export async function inviteOwnerAction(_previous: FormState, formData: FormData
     const origin = pickTrustedOrigin((await headers()).get("host"), process.env);
     const outcome = await inviteOwnerByStaff({ clinicId: clinic.id, email: formData.get("email"), staffName: staff.name, acceptUrl: origin ? `${origin}/sign-up` : null });
     refreshClinic(clinic.id);
-    return outcome.ok ? { ok: `${outcome.message ?? "Invitation sent."} Once they have joined, make them the account owner here.` } : { error: outcome.message };
+    return outcome.ok ? { ok: `${outcome.message ?? "Invitation sent."} They become the account owner when they accept, if the clinic still has none.` } : { error: outcome.message };
   } catch (error) {
     console.error(`Pulse: the owner invitation failed (${errorKind(error)}).`);
     return { error: "We could not confirm the invitation went out. Reload this page: if it is not listed, send it again." };
   }
+}
+
+/** The guided set-up's owner step: revoke the open owner invitation (sent to the wrong address, say), freeing its seat. */
+export async function revokeOwnerInvitationAction(_previous: FormState, formData: FormData): Promise<FormState> {
+  const staff = await requirePulseStaff();
+
+  const clinic = await clinicFromForm(formData);
+  if (!clinic) return { error: "That clinic no longer exists." };
+
+  const outcome = await revokeInvitationByStaff({ clinicId: clinic.id, invitationId: formData.get("invitationId"), staffName: staff.name });
+  refreshClinic(clinic.id);
+  return outcome.ok ? { ok: outcome.message ?? "Invitation revoked." } : { error: outcome.message };
 }
 
 /**

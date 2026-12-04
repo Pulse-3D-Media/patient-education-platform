@@ -13,6 +13,7 @@ import AdminOverviewPage from "./page";
 import PeoplePage from "./people/page";
 import { PAYMENT_FAILED_NOTICE } from "@/components/ui/PaymentFailedNotice";
 import PrintPage from "./print/[code]/page";
+import AdminLayout from "./layout";
 import PrintedCodePage from "./qr-codes/[id]/page";
 import ReactivatePage from "./reactivate/[id]/page";
 
@@ -40,6 +41,7 @@ vi.mock("@clerk/nextjs/server", () => ({
 
 // The client pieces from Clerk, which need a browser and a real session.
 vi.mock("@clerk/nextjs", () => ({
+  ClerkProvider: ({ children }: { children: React.ReactNode }) => <>{children}</>,
   UserButton: () => <span data-testid="user-button" />,
   SignOutButton: ({ children }: { children: React.ReactNode }) => <>{children}</>,
   // If anything drew Clerk's organization panel again, this mark would show in the page.
@@ -204,16 +206,25 @@ afterAll(async () => {
   await prisma.$disconnect();
 });
 
+/**
+ * Put a page inside the admin layout, as a real request does: since
+ * 2026-12-04 the frame (rail, top bar, pills, the failed-payment line) is
+ * drawn by the layout (AdminChrome), not by the page.
+ */
+async function inLayout(page: React.ReactElement) {
+  return renderToStaticMarkup(await AdminLayout({ children: page, params: Promise.resolve({}) } as never));
+}
+
 /** Render one route the way the server does, and return its HTML. */
 async function render(page: () => Promise<React.ReactElement>, path: string) {
   currentPath = path;
-  return renderToStaticMarkup(await page());
+  return inLayout(await page());
 }
 
 /** Render a list page opened on one item, the way an address like /admin/people?person=... does. */
 async function renderWith(page: (props: { searchParams: Promise<Record<string, string>> }) => Promise<React.ReactElement>, path: string, params: Record<string, string>) {
   currentPath = path;
-  return renderToStaticMarkup(await page({ searchParams: Promise.resolve(params) }));
+  return inLayout(await page({ searchParams: Promise.resolve(params) }));
 }
 
 /** A page's HTML after the shell's top bar (which holds the library search box), so a check about the page's own forms is about the page. */
@@ -600,7 +611,8 @@ describe("an admin of an ACTIVE clinic", () => {
       signInAs(orgActive, "admin", "Vitest pages clinic (active)");
       const branding = await render(BrandingPage, "/admin/branding");
       expect(branding).toMatch(/role="radio" aria-checked="true"[^>]*>Dark</);
-      expect(branding.match(/data-theme="dark"/g)).toHaveLength(1);
+      // Two marks, both dark: the admin layout's wrapper and the frame it draws (AdminChrome). The form's preview of the patient page is light, so it adds none.
+      expect(branding.match(/data-theme="dark"/g)).toHaveLength(2);
 
       // Another clinic, asked in the same breath, is light: it never chose, and light is the default.
       signInAs(orgManaged, "admin", "Vitest pages clinic (managed)");
@@ -627,7 +639,9 @@ describe("an admin of an ACTIVE clinic", () => {
   it("with no branding set, gets the default: the Pulse colours in light, in the staff fonts with Schibsted Grotesk headings", async () => {
     signInAs(orgActive, "admin", "Vitest pages clinic (active)");
     const html = await render(AdminOverviewPage, "/admin");
-    expect(html).toMatch(/^<div data-theme="light" class="[^"]*staff-headings/);
+    expect(html).toMatch(/^<div data-theme="light"/);
+    // The frame (drawn by the layout since 2026-12-04, inside its wrapper) carries the staff heading font.
+    expect(html).toMatch(/<div data-theme="light" class="[^"]*staff-headings/);
     expect(html).toContain("--brand-accent:#1e5668");
     expect(html).toContain("--brand-accent-bright:#1e5668");
     // The dark-ground shades ride along, for the video player, which is black in both modes.

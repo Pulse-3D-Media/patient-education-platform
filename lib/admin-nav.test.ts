@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ADMIN_SECTIONS, activeAdminSection } from "./admin-nav";
+import { ADMIN_SECTIONS, activeAdminSection, adminPathHasFrame, adminPathShowsPaymentNotice } from "./admin-nav";
 
 /** The rule that marks the current section in the admin navigation. Pure, no database. */
 describe("activeAdminSection", () => {
@@ -47,5 +47,32 @@ describe("activeAdminSection", () => {
       expect(section.href.startsWith("/admin")).toBe(true);
       expect(activeAdminSection(section.href)).toBe(section.href);
     }
+  });
+});
+
+describe("adminPathHasFrame", () => {
+  it("draws the frame on every admin page", () => {
+    for (const path of ["/admin", "/admin/links", "/admin/people", "/admin/branding", "/admin/billing", "/admin/billing/return", "/admin/reactivate/abc", "/admin/reports"]) {
+      expect(adminPathHasFrame(path), path).toBe(true);
+    }
+  });
+  it("leaves out the printable pages and the QR picture", () => {
+    for (const path of ["/admin/print/abc", "/admin/qr-codes/abc", "/admin/qr/abc"]) {
+      expect(adminPathHasFrame(path), path).toBe(false);
+    }
+  });
+  it("does not mistake a page that only starts with the same letters", () => {
+    expect(adminPathHasFrame("/admin/printers")).toBe(true);
+  });
+});
+
+describe("adminPathShowsPaymentNotice", () => {
+  it("is on every admin page but Billing and its return page", () => {
+    expect(adminPathShowsPaymentNotice("/admin")).toBe(true);
+    expect(adminPathShowsPaymentNotice("/admin/links")).toBe(true);
+    expect(adminPathShowsPaymentNotice("/admin/people")).toBe(true);
+    expect(adminPathShowsPaymentNotice("/admin/branding")).toBe(true);
+    expect(adminPathShowsPaymentNotice("/admin/billing")).toBe(false);
+    expect(adminPathShowsPaymentNotice("/admin/billing/return")).toBe(false);
   });
 });

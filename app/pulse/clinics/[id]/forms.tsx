@@ -4,11 +4,11 @@ import type { PracticeType, StaffAccess } from "@prisma/client";
 import type { Category } from "@/lib/categories";
 import { unstable_rethrow } from "next/navigation";
 import { useActionState, useState } from "react";
-import { INPUT, LABEL, TEXTAREA } from "@/components/ui/styles";
+import { INPUT, LABEL, PRIMARY_BUTTON, TEXTAREA } from "@/components/ui/styles";
 import { availabilityLabel, type CategoryAvailability } from "@/lib/categories";
 import { MAX_LINK_DAYS, MIN_LINK_DAYS } from "@/lib/expiry";
 import { NOTE_MAX_LENGTH, saveNoteDraft, type NoteOutcome } from "@/lib/note-form";
-import { addNoteAction, resetBillingAction, saveDetailsAction, setManagedAction, setOwnerAction, setPlanAction, setPracticeTypeAction, setStatusAction } from "../../actions";
+import { addNoteAction, inviteOwnerAction, openAfterSetupAction, resetBillingAction, revokeOwnerInvitationAction, saveDetailsAction, setManagedAction, setOwnerAction, setPlanAction, setPracticeTypeAction, setStatusAction } from "../../actions";
 import { Outcome, SaveButton, useKeptForm } from "../../FormBits";
 
 /**
@@ -303,7 +303,7 @@ export function OwnerForm({ clinicId, people, ownerUserId }: { clinicId: string;
           ))}
         </select>
       </div>
-      <div className="flex flex-wrap items-center gap-3">
+      <div className="flex min-w-0 flex-col items-start gap-2">
         <SaveButton pending={pending} label="Make account owner" />
         <Outcome state={state} />
       </div>
@@ -427,6 +427,57 @@ export function NoteForm({ clinicId }: { clinicId: string }) {
             : `${(-left).toLocaleString("en-US")} over the limit of ${NOTE_MAX_LENGTH.toLocaleString("en-US")} characters`}
         </p>
       </div>
+    </form>
+  );
+}
+
+/**
+ * The guided set-up's owner step (setup/page.tsx): invite the person who will
+ * run the clinic's account, with admin. The invitation holds a seat, so it is
+ * refused while the plan has no free seat.
+ */
+export function InviteOwnerForm({ clinicId }: { clinicId: string }) {
+  const { state, pending, form } = useKeptForm(inviteOwnerAction);
+  return (
+    <form {...form} className="flex flex-col gap-3 sm:flex-row sm:items-end">
+      <input type="hidden" name="clinicId" value={clinicId} />
+      <div className="sm:w-96">
+        <label htmlFor="ownerEmail" className={LABEL}>
+          Email of the account owner
+        </label>
+        <input id="ownerEmail" name="email" type="email" required autoComplete="off" placeholder="name@hospital.org" className={INPUT} />
+      </div>
+      <div className="flex min-w-0 flex-col items-start gap-2">
+        <SaveButton pending={pending} label="Send invitation with admin" />
+        <Outcome state={state} />
+      </div>
+    </form>
+  );
+}
+
+/** The guided set-up's last step. The server checks every earlier step again before it opens anything. */
+export function OpenAfterSetupForm({ clinicId, ready }: { clinicId: string; ready: boolean }) {
+  const { state, pending, form } = useKeptForm(openAfterSetupAction);
+  return (
+    <form {...form} className="flex min-w-0 flex-col items-start gap-2">
+      <input type="hidden" name="clinicId" value={clinicId} />
+      <button type="submit" disabled={pending || !ready} className={`${PRIMARY_BUTTON} h-11`}>
+        {pending ? "Opening..." : "Open the clinic"}
+      </button>
+      <Outcome state={state} />
+    </form>
+  );
+}
+
+/** The guided set-up's owner step: revoke the open owner invitation, freeing the seat it held. */
+export function RevokeOwnerInvitationForm({ clinicId, invitationId }: { clinicId: string; invitationId: string }) {
+  const { state, pending, form } = useKeptForm(revokeOwnerInvitationAction);
+  return (
+    <form {...form} className="flex min-w-0 flex-col items-start gap-2">
+      <input type="hidden" name="clinicId" value={clinicId} />
+      <input type="hidden" name="invitationId" value={invitationId} />
+      <SaveButton pending={pending} label="Revoke owner invitation" />
+      <Outcome state={state} />
     </form>
   );
 }

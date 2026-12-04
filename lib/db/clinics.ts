@@ -6,6 +6,7 @@ import { labelsInOrder, type CategoryDetails } from "../categories";
 import { getCategoryList } from "./category-config";
 import { UNNAMED_CLINIC, nameFromClerk } from "../clinic-identity";
 import { clinicIsOpen } from "../clinic-status";
+import { SETUP_OPEN_REASON, setupGaps, setupRefusal } from "../clinic-setup";
 import { clampPage } from "../paging";
 import { formatUsPhone } from "../phone";
 import { SETUP_START } from "../setup";
@@ -555,6 +556,62 @@ export async function setClinicStatusByStaff(clinicId: string, staffAccess: Staf
   return { clinic, logged, stillCharging };
 }
 
+/** An opening from the guided set-up refused because a step is still missing. The message says which. */
+export class SetupIncompleteError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "SetupIncompleteError";
+  }
+}
+
+/**
+ * The last step of the guided set-up on /pulse (/pulse/clinics/<id>/setup):
+ * open a clinic Pulse staff set up by hand, by setting its access to Open by
+ * hand, with the set-up's own reason, logged under the staff member's name.
+ *
+ * The three steps that must come first (lib/clinic-setup.ts: the plan, managed
+ * by Pulse, an account owner) are checked again here, under the clinic's row
+ * lock, from the row as it is now, so a plan or "managed" changed by another
+ * staff member a moment ago is seen. `ownerInvited` is Clerk's answer, asked
+ * by the caller just before (Clerk cannot be asked inside a transaction); it
+ * only matters when there is no owner on record.
+ *
+ * Throws SetupIncompleteError, with nothing written, when a step is missing.
+ * Pressed twice, or by two staff at once, the second finds the clinic already
+ * open by hand and writes nothing (logged: null).
+ */
+export async function openClinicAfterSetup(clinicId: string, ownerInvited: boolean | null, changedBy: string): Promise<AccessChange> {
+  const { clinic, logged } = await changeClinicWithLog(
+    clinicId,
+    async (before, tx) => {
+      if (before.staffAccess === "OPEN") return {};
+      const gaps = setupGaps({
+        categories: before.categories,
+        surgeonSeats: before.surgeonSeats,
+        managedByPulse: before.managedByPulse,
+        hasOwner: before.ownerClerkUserId !== null,
+        ownerInvited,
+      });
+      if (gaps.length > 0) throw new SetupIncompleteError(setupRefusal(gaps));
+      const { access } = await accessData(tx, clinicId, "OPEN", before.managedByPulse);
+      return {
+        staffAccess: "OPEN",
+        status: access.status,
+        graceEndsAt: access.graceEndsAt,
+        statusReason: SETUP_OPEN_REASON,
+        statusChangedBy: changedBy,
+        statusChangedAt: new Date(),
+      };
+    },
+    (before, data) => {
+      if (before.staffAccess === "OPEN") return null;
+      return `Opened from the guided set-up: ${SETUP_OPEN_REASON} Access set by hand to Open. Status is now ${STATUS_WORDS[data.status as ClinicStatus]}.`;
+    },
+    changedBy,
+  );
+  return { clinic, logged, stillCharging: false };
+}
+
 /**
  * Record what kind of practice a clinic is, and log it. Set only by Pulse
  * staff, on the clinic's /pulse page: a clinic is never asked. A hospital
@@ -734,7 +791,7 @@ export async function setClinicOwner(
   newOwner: string,
   words: { newOwnerName: string; oldOwnerName: string | null; how: string },
   changedBy: string,
-  options: { expectedOwner?: string } = {},
+  options: { expectedOwner?: string | null } = {},
 ) {
   if (!isClerkUserId(newOwner)) throw new OwnerChangeRefusedError("That person is not in the clinic.");
   /** The owner as found under the clinic's row lock, just before the change: who was really replaced. */

@@ -30,6 +30,8 @@ import {
   revokeInvitationInClerk,
   sendInvitationFromClerk,
   setRoleInClerk,
+  organizationExists,
+  clearOwnerInviteMark,
   type OpenInvitation,
   type Person,
 } from "./people";
@@ -132,6 +134,14 @@ function logFailure(what: string, error: unknown) {
 
 const byAdmin = (actor: Actor) => `${actor.name} (clinic admin)`;
 
+/** Said, in place of "try again", when the clinic's organization no longer exists in Clerk: it will never come back. */
+export const ORGANIZATION_GONE = "This clinic's organization no longer exists in Clerk, so nobody can be invited or made owner.";
+
+/** ORGANIZATION_GONE when Clerk says the organization is gone, otherwise the sentence given. Asked only after a failed read. */
+async function goneOr(orgId: string, otherwise: string): Promise<string> {
+  return (await organizationExists(orgId)) === false ? ORGANIZATION_GONE : otherwise;
+}
+
 /** The clinic and its organization, or a refusal. */
 async function clinicFor(clinicId: string) {
   const clinic = await getSeatClinic(clinicId);
@@ -194,6 +204,43 @@ async function underAdminLock<T extends { ok: true }>(clinicId: string, work: (s
  * first; refused, with nothing sent, when none is free.
  */
 export async function inviteSomeone(args: { clinicId: string; email: unknown; role: unknown; actor: Actor; acceptUrl?: string | null }): Promise<Outcome> {
+  return invite(args, { userId: args.actor.userId, authorName: byAdmin(args.actor) });
+}
+
+/**
+ * Pulse staff invite a clinic's account owner from the guided set-up on
+ * /pulse: always with admin, holding a seat like any invitation. The staff
+ * member is not in the clinic, so Clerk is not told who invited, and the log
+ * says "(Pulse 3D staff)". The invitation carries OWNER_INVITE_KEY, so whoever
+ * accepts it becomes the account owner by themselves if the clinic has none
+ * (adoptInvitedOwner, below). One owner invitation at a time: a second is
+ * refused while the first is open. Safe to press twice.
+ */
+export async function inviteOwnerByStaff(args: { clinicId: string; email: unknown; staffName: string; acceptUrl?: string | null }): Promise<Outcome> {
+  return invite({ ...args, role: "admin" }, { userId: null, authorName: `${args.staffName} (Pulse 3D staff)`, ownerInvitedBy: args.staffName });
+}
+
+/**
+ * Whether the clinic's organization has an open OWNER invitation (sent from
+ * the guided set-up): the owner step when nobody is owner yet. Asked of Clerk,
+ * which is where invitations live. Null when Clerk cannot be asked.
+ */
+export async function ownerInvitationOpen(clinicId: string): Promise<boolean | null> {
+  const clinic = await clinicFor(clinicId);
+  if (!clinic) return false;
+  try {
+    return (await listOpenInvitations(clinic.orgId)).some((invitation) => invitation.ownerInvitedBy !== null);
+  } catch (error) {
+    logFailure("could not read the clinic's open invitations", error);
+    return null;
+  }
+}
+
+/** The one way an invitation is sent: by a clinic admin, or by Pulse staff (inviter.userId null). */
+async function invite(
+  args: { clinicId: string; email: unknown; role: unknown; acceptUrl?: string | null },
+  inviter: { userId: string | null; authorName: string; ownerInvitedBy?: string },
+): Promise<Outcome> {
   const email = parseEmail(args.email);
   if (!email) return { ok: false, message: "Enter an email address, like name@clinic.com." };
   const role = parseRole(args.role);
@@ -209,9 +256,14 @@ export async function inviteSomeone(args: { clinicId: string; email: unknown; ro
     if (invitations.some((invitation) => invitation.email.toLowerCase() === email)) {
       return { ok: false, message: `${email} already has an open invitation. Revoke it first to send a new one.` };
     }
+    // One owner invitation at a time: a second, to anyone, is refused while the first is open.
+    const openOwnerInvite = invitations.find((invitation) => invitation.ownerInvitedBy !== null);
+    if (inviter.ownerInvitedBy && openOwnerInvite) {
+      return { ok: false, message: `${openOwnerInvite.email} already has the owner invitation. Revoke it first to send one to someone else.` };
+    }
   } catch (error) {
     logFailure("could not read the clinic's people before inviting", error);
-    return { ok: false, message: NOT_SAVED };
+    return { ok: false, message: await goneOr(clinic.orgId, NOT_SAVED) };
   }
 
   let hold = await holdSeatForInvitation(args.clinicId);
@@ -224,11 +276,15 @@ export async function inviteSomeone(args: { clinicId: string; email: unknown; ro
     });
     if (board && board.released > 0) hold = await holdSeatForInvitation(args.clinicId);
   }
-  if (!hold.held) return { ok: false, message: hold.scheduledSeats !== undefined ? scheduledSeatsMessage(hold.scheduledSeats) : seatsFullMessage(hold.summary) };
+  if (!hold.held) {
+    // Pulse staff on the guided set-up set the plan themselves, so they are told where, not to go to Billing.
+    if (inviter.ownerInvitedBy) return { ok: false, message: "This clinic has no free seat. Raise the seats in the Plan step first." };
+    return { ok: false, message: hold.scheduledSeats !== undefined ? scheduledSeatsMessage(hold.scheduledSeats) : seatsFullMessage(hold.summary) };
+  }
 
   let invitationId: string;
   try {
-    invitationId = await sendInvitationFromClerk(clinic.orgId, { email, role, inviterUserId: args.actor.userId, seatHoldId: hold.holdId,
+    invitationId = await sendInvitationFromClerk(clinic.orgId, { email, role, inviterUserId: inviter.userId, seatHoldId: hold.holdId, ownerInvitedBy: inviter.ownerInvitedBy ?? null,
       // The clinic's name rides in the accept address, as words for the invited person's heading only (lib/invitation-name.ts).
       acceptUrl: args.acceptUrl ? invitationAcceptUrl(args.acceptUrl, clinic.name) : null,
     });
@@ -244,7 +300,7 @@ export async function inviteSomeone(args: { clinicId: string; email: unknown; ro
   }
 
   const log: SeatLog = {
-    authorName: byAdmin(args.actor),
+    authorName: inviter.authorName,
     describe: (summary) => `Invitation sent as ${ROLE_WORDS[role]}, holding a seat until it is accepted, revoked or expires. Now ${seatCountWords(summary)}.`,
   };
   await linkSeatHold(args.clinicId, hold.holdId, invitationId, log).catch((error) =>
@@ -256,6 +312,20 @@ export async function inviteSomeone(args: { clinicId: string; email: unknown; ro
 
 /** Revoke one of the clinic's open invitations, and free the seat it held. */
 export async function revokeInvitation(args: { clinicId: string; invitationId: unknown; actor: Actor }): Promise<Outcome> {
+  return revoke(args, { userId: args.actor.userId, authorName: byAdmin(args.actor) });
+}
+
+/**
+ * Pulse staff revoke an open invitation of a clinic from the guided set-up on /pulse: the owner invitation sent
+ * to the wrong address, before anyone is in the clinic to revoke it. Frees the seat it held, exactly as a
+ * clinic admin's revoke does; a revoked owner invitation never becomes a membership, so nobody becomes owner from it.
+ */
+export async function revokeInvitationByStaff(args: { clinicId: string; invitationId: unknown; staffName: string }): Promise<Outcome> {
+  return revoke(args, { userId: null, authorName: `${args.staffName} (Pulse 3D staff)` });
+}
+
+/** The one way an invitation is revoked: by a clinic admin, or by Pulse staff (who.userId null). */
+async function revoke(args: { clinicId: string; invitationId: unknown }, who: { userId: string | null; authorName: string }): Promise<Outcome> {
   const invitationId = typeof args.invitationId === "string" ? args.invitationId.trim() : "";
   if (!/^[A-Za-z0-9_]{1,100}$/.test(invitationId)) return { ok: false, message: "That invitation could not be found." };
 
@@ -269,7 +339,7 @@ export async function revokeInvitation(args: { clinicId: string; invitationId: u
       await checkSeats(args.clinicId).catch((error) => logFailure("the seats could not be checked against Clerk", error));
       return { ok: true, message: "That invitation is no longer open." };
     }
-    await revokeInvitationInClerk(clinic.orgId, invitationId, args.actor.userId);
+    await revokeInvitationInClerk(clinic.orgId, invitationId, who.userId);
   } catch (error) {
     logFailure("Clerk did not revoke the invitation", error);
     return { ok: false, message: failedWrite(error) };
@@ -278,7 +348,7 @@ export async function revokeInvitation(args: { clinicId: string; invitationId: u
   const hold = await getSeatHoldForInvitation(args.clinicId, invitationId).catch(() => null);
   if (hold) {
     await releaseSeatHold(args.clinicId, hold.id, {
-      authorName: byAdmin(args.actor),
+      authorName: who.authorName,
       describe: (summary) => `An invitation was revoked, so the seat it held is free. Now ${seatCountWords(summary)}.`,
     }).catch((error) => logFailure("a revoked invitation's hold could not be let go; the next check does it", error));
   }
@@ -789,7 +859,7 @@ export async function setOwnerByStaff(args: { clinicId: string; toUserId: unknow
   if (!clinic) return { ok: false, message: "This clinic has no Clerk organization, so it has no people to choose from." };
 
   const member = await memberOf(clinic.orgId, typeof args.toUserId === "string" ? args.toUserId : "");
-  if (member === null) return { ok: false, message: "Could not reach Clerk to check that person. Nothing was changed. Try again in a moment." };
+  if (member === null) return { ok: false, message: await goneOr(clinic.orgId, "Could not reach Clerk to check that person. Nothing was changed. Try again in a moment.") };
   if (member === "not-a-member") return { ok: false, message: "That person is not a member of this clinic." };
 
   // Two steps: admin on in Clerk (when needed), then the owner on our row. If the second fails after the
@@ -858,6 +928,60 @@ export async function setOwnerByStaff(args: { clinicId: string; toUserId: unknow
   }
   await checkSeats(args.clinicId).catch((error) => logFailure("the seats could not be checked after an owner change", error));
   return { ok: true, message: logged ? `${member.name} is now the account owner.` : `${member.name} was already the account owner.` };
+}
+
+/**
+ * The owner invitation, accepted (decided by Evan, 2026-12-03): the person who accepted the owner invitation
+ * Pulse staff sent from the guided set-up becomes the account owner by themselves, but ONLY when the clinic has
+ * no owner at that moment; an owner made in the meantime is never displaced, and they stay an admin with a seat.
+ * Run by the seat check (so by every /pulse clinic page, /admin/people and the Clerk webhook). Each step is safe
+ * to repeat, and the mark on their membership is cleared last, so a Clerk that fails part way is finished by the
+ * next check:
+ *   1. admin on in Clerk, if it is not (it was invited with admin, so usually nothing to do);
+ *   2. the owner on our row, under the clinic's lock, refused if an owner appeared (expectedOwner: null), logged;
+ *      or, when there already is an owner, one log entry saying they joined as an admin;
+ *   3. the mark cleared from their membership.
+ * The owner email is sent as for any owner change, only when step 2 wrote the change. Returns the owner now.
+ */
+async function adoptInvitedOwner(clinicId: string, orgId: string, people: Person[], owner: string | null): Promise<string | null> {
+  for (const person of people) {
+    const staffName = person.ownerInvitedBy;
+    if (!staffName) continue;
+    try {
+      if (owner === null) {
+        if (person.role !== "admin") await setRoleInClerk(orgId, person.userId, "admin");
+        try {
+          const saved = await setClinicOwner(
+            clinicId,
+            person.userId,
+            { newOwnerName: person.name, oldOwnerName: null, how: `they accepted the owner invitation sent by ${staffName}` },
+            `${staffName} (Pulse 3D staff), owner invitation`,
+            { expectedOwner: null },
+          );
+          owner = person.userId;
+          if (saved.noteId) {
+            sendOwnerEmailsLater({ clinicId, changeId: saved.noteId, newOwnerId: person.userId, changedBy: { pulse: true }, tellFormerOwner: null }, sendOwnerEmails);
+          }
+        } catch (error) {
+          if (!(error instanceof OwnerChangeRefusedError)) throw error;
+          // Someone was made owner a moment ago: read who, and fall through to "joined as an admin".
+          owner = (await getSeatClinic(clinicId))?.ownerClerkUserId ?? null;
+          if (owner === null) throw error;
+        }
+      }
+      if (owner !== person.userId) {
+        await addClinicNote(clinicId, {
+          kind: "STATUS",
+          authorName: `${staffName} (Pulse 3D staff), owner invitation`,
+          body: `${person.name} accepted the owner invitation sent by ${staffName}, but the clinic already had an account owner, so they joined as an admin with a seat and the owner was not changed.`,
+        });
+      }
+      await clearOwnerInviteMark(orgId, person.userId);
+    } catch (error) {
+      logFailure("an accepted owner invitation could not be finished; the next seat check tries again", error);
+    }
+  }
+  return owner;
 }
 
 // ---------------------------------------------------------------------------
@@ -977,6 +1101,11 @@ export async function checkSeats(clinicId: string, now: Date = new Date()): Prom
       // The page still shows where everyone stands; the check runs again next time.
       logFailure("the seat check could not be applied", error);
     }
+  }
+
+  // Someone who accepted the owner invitation is made the account owner, when the clinic has none.
+  if (clinic.clerkOrgId && people.some((person) => person.ownerInvitedBy)) {
+    owner = await adoptInvitedOwner(clinicId, clinic.clerkOrgId, people, owner);
   }
 
   const heldHoldIds = new Set(holds.map((hold) => hold.id));

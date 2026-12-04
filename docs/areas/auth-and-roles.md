@@ -147,7 +147,7 @@ The second waits, finds it is no longer an admin, and is refused (`lib/seat-chan
 Pulse staff setting the owner (`setOwnerByStaff()`) is two steps, admin on in Clerk, then the owner; if the second fails after the first, staff are told admin was switched on, never "Nothing was changed", and a Clerk that timed out is "we cannot be sure".
 
 **The account owner** (`Clinic.ownerClerkUserId`, a Clerk user id) is the one person who runs the clinic's account.
-Exactly one per clinic: whoever created the clinic's Clerk organization, recorded when the clinic's row is first made.
+Exactly one per clinic: whoever created the clinic's Clerk organization, recorded when the clinic's row is first made, or, for a clinic set up by hand on `/pulse` with no owner, whoever accepts its owner invitation (below).
 The owner:
 
 - is always an admin, and cannot have admin switched off or be removed on our screens while they are owner.
@@ -171,6 +171,12 @@ The two paths that hand the account to someone both send it, from `lib/seat-chan
 
 Nothing else sends it.
 The person who creates a clinic at sign-up becomes its owner without being handed anything, so they get nothing.
+
+**The owner invitation becomes the owner by itself** (Evan, 2026-12-03): an invitation sent from the guided set-up on `/pulse` carries the staff member's name in its Clerk metadata (`OWNER_INVITE_KEY` in `lib/seats.ts`), which Clerk copies onto the membership when it is accepted.
+The next seat check (`adoptInvitedOwner()` in `lib/seat-changes.ts`) switches admin on in Clerk if needed, makes them the account owner under the clinic's row lock **only if the clinic has no owner at that moment**, logs "they accepted the owner invitation sent by <staff name>", sends the owner email as for any owner change, then clears the mark from the membership.
+If an owner was made in the meantime, nobody is displaced: they stay an admin with a seat and the log says so.
+Each step is safe to repeat and the mark is cleared last, so a Clerk that fails part way is finished by the next check; no column of ours holds it, and a revoked or expired owner invitation never becomes a membership.
+One owner invitation at a time: a second is refused while the first is open, and staff can revoke it from the set-up page.
 No automatic repair picks a new owner: the seat check (and the Clerk webhook, which runs it) only clears an owner who has left the clinic, so it sends nothing, and Pulse staff set the next owner by hand, which sends the email above.
 **Once per change.** The email is sent only when `setClinicOwner()` wrote a clinic-log entry, so a second click, a second tab or a retried request (refused, or "was already the account owner") sends nothing; the send carries an idempotency key built from the clinic, the person and that log entry's id (`ownerEmailKey()`), so Resend drops a repeat within a day; and the clinic's row is read again right before sending, so nothing goes to someone who is no longer the owner.
 **Never in the way.** It is started after the change has committed, handed to Next.js's `after()`, and never throws: a send that fails leaves the owner change and its log entry exactly as they are, with one log line in words and a reason (never an address, a name or the clinic's name).

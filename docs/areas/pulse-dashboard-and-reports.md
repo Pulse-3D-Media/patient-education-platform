@@ -57,7 +57,7 @@ The plan form records no agreed price; what a managed clinic pays is agreed and 
 
 ### Downloading a clinic's data
 
-Added on 2026-12-04 (plan row D8, the export half; deleting a clinic is not built and waits for Evan's decisions).
+Added on 2026-12-04 (plan row D8, the export half; deleting is the section below).
 A clinic's page has **Download clinic data** in its header, for when a clinic asks Pulse to hand over what the platform holds about it.
 It is a plain download link to a route handler, `app/pulse/clinics/[id]/export/route.ts`, not a Server Action, and it checks Pulse staff on every request; anyone else gets a plain 404 and nothing is read.
 The file is one JSON file (several lists of different shapes, and no zip package), named `clinic-data-<end of the clinic's id>-<UTC day>.json`, with no clinic name in the name.
@@ -70,6 +70,26 @@ The Notes log is internal to Pulse and is in the file, so staff read the file be
 Each download writes "Clinic data downloaded on /pulse by <staff> (<UTC day> UTC)." in the clinic's Notes, under the clinic's row lock and after every read succeeded, and only when the newest entry is not already that sentence, so a double press, two tabs or a retry on the same day log once.
 Nothing is asked of Clerk, Stripe or Mux; Mux holds nothing per clinic.
 
+### Deleting a clinic
+
+Added on 2026-12-04 (plan row D8), on Evan's eight decisions of that day (listed in `docs/decisions.md`).
+A clinic's Overview has **Delete this clinic** only while the clinic is paused or cancelled by hand; it offers the data download first, says "This cannot be undone", and asks for the clinic's name typed in full and a reason.
+The action (`app/pulse/clinics/[id]/delete-actions.ts`) calls `requirePulseStaff()` first; anyone else gets not-found and nothing changes.
+Every rule is checked again on the server, under the clinic's row lock: the clinic exists, is not deleted already, is paused or cancelled by hand, and the typed name matches its name as it is now (spaces at the ends and doubled spaces do not count; letters and case do).
+**Delete means blank, not remove.**
+The clinic's row and its links stay, so the Pulse reports' link counts, play starts and procedures for past months do not change; the clinic is named "Deleted clinic" everywhere it still appears, and a surgeon's links in it are no longer told apart (one surgeon row with no name).
+Blanked or removed, all in one transaction (`markClinicDeleted()` in `lib/db/clinic-deletion.ts`): the name, phone, logo address, colour, font, theme, notice, old notes box, status reason and owner; every seat, invitation hold and library heart and play; the names and Clerk ids on its links, printed codes, office requests and accepted plans, and a printed code's label; the free text and Stripe ids on its Stripe notifications (a notification still waiting to be tried again is set aside); and the whole Notes log, which the deletion record replaces.
+Its access is set to Cancelled by hand, and the clinic counts as gone for every writer afterwards: `readClinicLocked()` answers null for a deleted clinic, and the `/pulse` forms find no clinic, so nothing can change, reopen or add to it.
+Its page then shows only the deletion record.
+**Links and printed codes stop at once:** every link still working gets its deadline moved to the moment of deletion, every live printed code is retired, and the patient's link, a paused link and a printed code all get the existing calm "We couldn't find this link" page (`getShareByCode()`, `getQrCodeByCode()` and `requestShareRenewal()` answer a deleted clinic's code like a code nobody has), so no clinic name or logo is shown; no patient wording was changed.
+**The record** (`ClinicDeletion`, one per clinic, kept for good, Pulse only): who, when, why, and where the Stripe and Clerk steps stand, with the kind of each step's last failure (never its message).
+**The order** (`lib/clinic-deletion.ts`): our database first, in the one transaction that also writes the record with "Stripe to do, Clerk to do"; then Stripe, which cancels the subscription now (no refund from the app; the customer stays in Stripe; it is the clean-up's own cancel, which only touches a subscription carrying this clinic's id in its metadata and counts one already ended or missing as done); then Clerk, which deletes the organization (one already gone counts as done; members' own accounts are not touched).
+The deletion moves the subscription id off the clinic's billing row onto the record, so a Stripe notification arriving later finds no clinic and is ignored.
+The organization id is copied onto the record and stays on the clinic until Clerk has deleted it: until then a former member who signs in lands on the closed clinic, nothing from Clerk is copied back (`upsertClinicForClerkOrg()` leaves a deleted clinic alone), and a Clerk notification about it is ignored (`lib/clerk-webhook.ts`).
+When Stripe or Clerk fails, the clinic is already gone from the app; the clinic's page shows "Try again" (`retryClinicDeletionAction`), Needs attention lists it, and each step is safe to repeat; a failed Stripe step does not stop the Clerk step.
+Nothing is emailed to anyone.
+The daily setup reminder job never reaches a deleted clinic: it only writes to open clinics with an owner.
+
 ## Needs attention
 
 Added on 2026-12-03 (audit finding D5).
@@ -78,7 +98,7 @@ It is the first section in the rail, named "Needs attention", with an amber coun
 When nothing is waiting the page says "Nothing needs attention." and there is no badge or line.
 Pulse staff only, like every page here; nothing on it reaches a clinic, and it holds no patient data because none exists.
 
-Four groups, each with its count and at most ten rows (`ATTENTION_LIMIT`), then "and N more" linking to the page that has the rest; every count and row is read in the database (`lib/db/attention.ts`), and nothing asks Stripe, Mux or Clerk.
+Five groups, each with its count and at most ten rows (`ATTENTION_LIMIT`), then "and N more" linking to the page that has the rest; every count and row is read in the database (`lib/db/attention.ts`), and nothing asks Stripe, Mux or Clerk.
 
 - **Payment failed:** clinics whose status is PAST_DUE, the same effective status the clinic's own Billing page reads; when the renewal failed (`ClinicBilling.paymentFailedAt`) and when grace ends (`Clinic.graceEndsAt`), or "Grace has ended; closed." The soonest deadline first; each row opens the clinic's page.
 - **No account owner:** clinics with a Clerk organization and no owner on record, the same rule as the "No account owner" flag in the clinics table; newest first; each row opens the clinic's People tab, where "Make account owner" is.
@@ -90,7 +110,9 @@ Four groups, each with its count and at most ten rows (`ATTENTION_LIMIT`), then 
   A dealt-with notification leaves this list and `/pulse/billing`'s "Needs attention" filter, and `/pulse/billing`'s full list shows it with "Dealt with by <name>, <when>".
   Failed and unfinished notifications are not in this group: Try again on `/pulse/billing` deals with those.
 
-**The badge is read in the `/pulse` layout**, after its staff check: four COUNTs in one transaction, on small tables.
+- **Clinic deletion unfinished:** a clinic deleted on `/pulse` whose Stripe or Clerk step is not done yet (see "Deleting a clinic" above), oldest first, with what is left; each row opens the clinic's page, where Try again is.
+
+**The badge is read in the `/pulse` layout**, after its staff check: five COUNTs in one transaction, on small tables.
 A layout is drawn on a full page load and again when an action refreshes it (Dealt with does), not on every move between dashboard pages, so the badge can lag a few clicks behind; the Needs attention page and the line on `/pulse` always read fresh.
 
 ## The Pulse reports

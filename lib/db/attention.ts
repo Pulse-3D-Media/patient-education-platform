@@ -49,8 +49,10 @@ function stuckUploadWhere(now: Date) {
 }
 
 const PAST_DUE_WHERE = { status: "PAST_DUE" as const };
-const NO_OWNER_WHERE = { clerkOrgId: { not: null }, ownerClerkUserId: null };
+const NO_OWNER_WHERE = { clerkOrgId: { not: null }, ownerClerkUserId: null, deletedAt: null }; // a deleted clinic has no owner on purpose
 const BILLING_LOOK_WHERE = { outcome: { startsWith: NEEDS_LOOK }, lookedAt: null };
+// A clinic deleted on /pulse whose Stripe or Clerk step is not done yet (lib/clinic-deletion.ts).
+const DELETION_LEFT_WHERE = { OR: [{ stripeDoneAt: null }, { clerkDoneAt: null }] };
 
 /**
  * How many things need attention, in total. Four COUNTs sent in one
@@ -63,13 +65,14 @@ export async function countNeedingAttention(now: Date = new Date()): Promise<num
     prisma.clinic.count({ where: NO_OWNER_WHERE }),
     prisma.video.count({ where: stuckUploadWhere(now) }),
     prisma.billingEvent.count({ where: BILLING_LOOK_WHERE }),
+    prisma.clinicDeletion.count({ where: DELETION_LEFT_WHERE }),
   ]);
   return counts.reduce((sum, n) => sum + n, 0);
 }
 
 /** Everything the Needs attention page shows: each group's count and its first rows. */
 export async function listNeedingAttention(now: Date = new Date()) {
-  const [pastDueTotal, pastDue, noOwnerTotal, noOwner, uploadsTotal, uploads, billingTotal, billing] = await prisma.$transaction([
+  const [pastDueTotal, pastDue, noOwnerTotal, noOwner, uploadsTotal, uploads, billingTotal, billing, deletionsTotal, deletions] = await prisma.$transaction([
     prisma.clinic.count({ where: PAST_DUE_WHERE }),
     prisma.clinic.findMany({
       where: PAST_DUE_WHERE,
@@ -99,15 +102,23 @@ export async function listNeedingAttention(now: Date = new Date()) {
       take: ATTENTION_LIMIT,
       select: { id: true, type: true, clinicId: true, outcome: true, receivedAt: true },
     }),
+    prisma.clinicDeletion.count({ where: DELETION_LEFT_WHERE }),
+    prisma.clinicDeletion.findMany({
+      where: DELETION_LEFT_WHERE,
+      orderBy: [{ deletedAt: "asc" }, { id: "asc" }],
+      take: ATTENTION_LIMIT,
+      select: { clinicId: true, deletedAt: true, stripeDoneAt: true, clerkDoneAt: true },
+    }),
   ]);
 
   return {
-    total: pastDueTotal + noOwnerTotal + uploadsTotal + billingTotal,
+    total: pastDueTotal + noOwnerTotal + uploadsTotal + billingTotal + deletionsTotal,
     pastDue: {
       total: pastDueTotal,
       rows: pastDue.map((c) => ({ id: c.id, name: c.name, failedAt: c.billing?.paymentFailedAt ?? null, graceEndsAt: c.graceEndsAt })),
     },
     noOwner: { total: noOwnerTotal, rows: noOwner },
+    deletions: { total: deletionsTotal, rows: deletions },
     uploads: { total: uploadsTotal, rows: uploads },
     billing: {
       total: billingTotal,

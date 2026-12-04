@@ -305,6 +305,22 @@ export async function setRoleInClerk(clerkOrgId: string, userId: string, role: R
   await askClerk(client.organizations.updateOrganizationMembership({ organizationId: clerkOrgId, userId, role: clerkRole(role) }), "changing a role");
 }
 
+/**
+ * Delete a clinic's organization, for a clinic deleted on /pulse at its own
+ * request (lib/clinic-deletion.ts). Its members lose the clinic; their own
+ * Clerk accounts are left alone (Evan, 2026-12-04). An organization that is
+ * already gone counts as done, so a retry is harmless.
+ */
+export async function deleteOrganizationInClerk(clerkOrgId: string): Promise<void> {
+  const client = await clerkClient();
+  try {
+    await askClerk(client.organizations.deleteOrganization(clerkOrgId), "deleting the clinic's organization");
+  } catch (error) {
+    if (isClerkNotFound(error)) return;
+    throw error;
+  }
+}
+
 /** Take one person out of the organization. */
 export async function removeFromClerk(clerkOrgId: string, userId: string) {
   const client = await clerkClient();

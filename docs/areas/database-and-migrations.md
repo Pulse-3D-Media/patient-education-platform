@@ -56,8 +56,8 @@ An applied migration is never edited, never deleted from the folder, and never r
 
 ## The database
 
-Fifteen models and nine enums (the tenth, `Category`, became plain text in K2, approved by Evan on 2026-10-24; see "Categories are text" below; `QrCode` was the thirteenth, approved by Evan on 2026-10-08 for Prompt 9; `PersonalVideo` the fourteenth, approved by Evan on 2026-10-15 for the library rows; `OfficeSendRequest` the fifteenth, added on 2026-12-02 under Evan's standing word for additive schema changes, for "Ask the office to send it", migration `20261202120000_add_office_send_request`).
-If a task seems to need a sixteenth model, stop and ask. (`Video` and `Clinic` also list `personalVideos PersonalVideo[]`: a back-reference Prisma needs, with no column of its own.)
+Fifteen models and nine enums (the tenth, `Category`, became plain text in K2, approved by Evan on 2026-10-24; see "Categories are text" below; `QrCode` was the thirteenth, approved by Evan on 2026-10-08 for Prompt 9; `PersonalVideo` the fourteenth, approved by Evan on 2026-10-15 for the library rows; `OfficeSendRequest` the fifteenth, added on 2026-12-02 under Evan's standing word for additive schema changes, for "Ask the office to send it", migration `20261202120000_add_office_send_request`; `ClinicDeletion` the sixteenth, with `Clinic.deletedAt`, approved by Evan on 2026-12-04 for deleting a clinic at its request, migration `20261204120000_add_clinic_deletion`).
+If a task seems to need a seventeenth model, stop and ask. (`Video` and `Clinic` also list `personalVideos PersonalVideo[]`: a back-reference Prisma needs, with no column of its own.)
 
 **Setup progress (`Clinic.setupStep`, `Clinic.setupDone`, migration `20261119180000_add_clinic_setup_progress`, approved by Evan on 2026-11-18).**
 Two additive columns on `Clinic`, no new model: `setupStep` (optional text: the step to come back to, or "finished") and `setupDone` (a list of the steps completed, empty by default).

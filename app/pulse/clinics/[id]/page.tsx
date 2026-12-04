@@ -27,6 +27,9 @@ import { seatCountWords, seatSummary } from "@/lib/seats";
 import { saveBrandingAction } from "../../actions";
 import { Pager, Section, StatusBadge, formatDate, formatDateTime } from "../../ui";
 import { ClinicTabs } from "./ClinicTabs";
+import { DeleteClinicForm, RetryDeletionForm } from "./DeleteClinic";
+import { deletableAccess } from "@/lib/clinic-deletion-rules";
+import { getClinicDeletion } from "@/lib/db/clinic-deletion";
 import { SetupChecklist } from "./setup/SetupChecklist";
 import { setupGaps } from "@/lib/clinic-setup";
 import { clinicIsOpen } from "@/lib/clinic-status";
@@ -71,6 +74,8 @@ export default async function PulseClinicPage({ params, searchParams }: PageProp
   const { id } = await params;
   const clinic = await getClinicForPulse(id);
   if (!clinic) notFound();
+  // A deleted clinic has nothing left to change: only its deletion record is shown (lib/clinic-deletion.ts).
+  if (clinic.deletedAt) return <DeletedClinic clinicId={clinic.id} />;
 
   // First, because it may add an entry to the log that is read just below. Null when Clerk cannot be read.
   const board = clinic.clerkOrgId ? await checkSeats(clinic.id).catch(() => null) : null;
@@ -170,6 +175,13 @@ export default async function PulseClinicPage({ params, searchParams }: PageProp
       >
         <PracticeTypeForm clinicId={clinic.id} practiceType={clinic.practiceType} />
       </Section>
+
+      {/* Only for a clinic paused or cancelled by hand; the server checks that again (lib/clinic-deletion.ts). */}
+      {deletableAccess(clinic.staffAccess) && (
+        <Section title="Delete this clinic" blurb="Only when the clinic has asked for its data to be removed.">
+          <DeleteClinicForm clinicId={clinic.id} clinicName={clinic.name} />
+        </Section>
+      )}
     </>
   );
 
@@ -548,5 +560,48 @@ function PrintedCodesTable({ rows, flagAt, capAt }: { rows: PulseQrCodeRow[]; fl
         </tbody>
       </table>
     </div>
+  );
+}
+
+/** A deleted clinic's page: the record of who deleted it, when and why, and where Stripe and Clerk stand, with Try again while either is left. */
+async function DeletedClinic({ clinicId }: { clinicId: string }) {
+  const deletion = await getClinicDeletion(clinicId);
+  const step = (done: Date | null | undefined, errorKind: string | null | undefined) =>
+    done ? `Done ${formatDateTime(done)}` : errorKind ? `Not done yet: the last try failed (${errorKind})` : "Not done yet";
+  return (
+    <main className="px-5 py-6 sm:px-8">
+      <div className="mx-auto max-w-5xl">
+        <header className="mb-6">
+          <p className="text-sm text-[#667085]">
+            <Link href="/pulse" className="hover:text-white">
+              Clinics
+            </Link>
+            <span className="mx-2">/</span>
+            <span className="text-[#bfbfbf]">Deleted clinic</span>
+          </p>
+          <h1 className="mt-1 text-2xl font-semibold sm:text-3xl">Deleted clinic</h1>
+        </header>
+        <Section title="Deletion" blurb="Its details were blanked at its request. Its links and play starts still count in the reports, under this name.">
+          {deletion ? (
+            <>
+              <dl className="grid gap-x-8 gap-y-3 text-[15px] sm:grid-cols-2">
+                <Fact label="Deleted by">{deletion.deletedByName}</Fact>
+                <Fact label="When">{formatDateTime(deletion.deletedAt)}</Fact>
+                <Fact label="Why">{deletion.reason}</Fact>
+                <Fact label="Stripe subscription cancelled">{step(deletion.stripeDoneAt, deletion.stripeErrorKind)}</Fact>
+                <Fact label="Clerk organization deleted">{step(deletion.clerkDoneAt, deletion.clerkErrorKind)}</Fact>
+              </dl>
+              {(!deletion.stripeDoneAt || !deletion.clerkDoneAt) && (
+                <div className="mt-4">
+                  <RetryDeletionForm clinicId={clinicId} />
+                </div>
+              )}
+            </>
+          ) : (
+            <p className="text-[15px] text-[#bfbfbf]">No record of the deletion was found.</p>
+          )}
+        </Section>
+      </div>
+    </main>
   );
 }

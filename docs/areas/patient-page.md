@@ -100,6 +100,8 @@ The rule is `renewalState()` in `lib/expiry.ts`: a first-play link that has been
 - **Email setup**, done by Evan, not by code: a Resend account, the sending domain verified there (the DNS records Resend lists, added at the domain's registrar, so the emails are not treated as spam), then `RESEND_API_KEY` and `EMAIL_FROM` in `.env` and in Vercel.
   Until then requests are recorded and listed, and nobody is emailed.
 
+A link of a clinic deleted on `/pulse` gets the calm "We couldn't find this link" page, with no clinic name or logo, and its "ask my clinic" request is refused (see "Deleting a clinic" in `docs/areas/pulse-dashboard-and-reports.md`).
+
 ## The disclaimer record
 
 The patient page's "for education only" box (decided by Evan and Van on 2026-10-08) leaves an **anonymous record on the link**, never about the person (decided by Evan the same day; schema approved, three additive columns on `Share`, migration `20261009180000_add_share_disclaimer_record`): `disclaimerFirstAcceptedAt` (set once), `disclaimerAcceptances` (one per recorded tick) and `disclaimerVersion` (the wording ticked last).

@@ -167,6 +167,14 @@ model Clinic {
   // once send one email. Nothing about the person it went to is stored.
   setupReminder   Int       @default(0)
   setupReminderAt DateTime?
+
+  // Deleted on /pulse at a clinic's request (lib/clinic-deletion.ts; Evan, 2026-12-04).
+  // Set once, in the transaction that blanks the clinic's details; empty means not
+  // deleted. A deleted clinic's row stays, named "Deleted clinic", so its links
+  // and play starts still count in the Pulse reports. readClinicLocked() treats it
+  // as gone, so nothing can change or reopen it.
+  deletedAt DateTime?
+  deletion  ClinicDeletion?
 }
 
 /// Whether Clerk's copy of a seat agrees with ours yet. From the seat model
@@ -551,4 +559,30 @@ model OfficeSendRequest {
   dismissedAt     DateTime? // when an office admin dismissed it
 
   @@index([clinicId, createdAt]) // the overview's open list, the open cap and the daily email count
+}
+
+/// The record kept, for good, that a clinic was deleted on /pulse at its own
+/// request (Evan, 2026-12-04): who, when and why, and whether its Stripe
+/// subscription and Clerk organization have been dealt with yet. Pulse only,
+/// never shown to anyone else. Replaces the clinic's Notes log, which the
+/// deletion empties. Written with the deletion, under the clinic's row lock,
+/// so two presses at once make one record (clinicId is unique).
+///
+/// The Stripe subscription id and the Clerk organization id are moved here
+/// from the clinic's rows by the deletion, so news about them no longer finds
+/// the clinic, and each is cleared once its outside step is done.
+model ClinicDeletion {
+  id                   String    @id @default(cuid())
+  clinicId             String    @unique
+  clinic               Clinic    @relation(fields: [clinicId], references: [id], onDelete: Restrict)
+  reason               String // why, typed by the staff member (at most 500 characters)
+  deletedById          String // the staff member's Clerk user id
+  deletedByName        String // their name
+  deletedAt            DateTime  @default(now())
+  stripeSubscriptionId String? // the subscription still to cancel; empty once done or when there was none
+  stripeDoneAt         DateTime? // when the Stripe step finished (cancelled, already ended, gone, or nothing to do)
+  stripeErrorKind      String? // the kind of the last failure only (a class name or a code), never a message
+  clerkOrgId           String? // the organization still to delete; empty once done or when there was none
+  clerkDoneAt          DateTime? // when the Clerk step finished (deleted, already gone, or nothing to do)
+  clerkErrorKind       String? // the kind of the last failure only
 }

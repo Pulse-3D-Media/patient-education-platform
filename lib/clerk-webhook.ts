@@ -39,7 +39,7 @@ export async function handleClerkEvent(
   options: { env?: EmailEnv; send?: typeof sendEmail } = {},
 ): Promise<ClerkEventOutcome> {
   const clinic = await getClinicByClerkOrgId(event.orgId);
-  if (!clinic) return "no-clinic";
+  if (!clinic || clinic.deletedAt) return "no-clinic"; // a deleted clinic is left alone (lib/clinic-deletion.ts)
 
   let finding: OwnerFinding | null = null;
   if (event.kind === "organization-deleted") {

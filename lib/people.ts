@@ -3,7 +3,7 @@ import { auth, clerkClient } from "@clerk/nextjs/server";
 import { SignInUnavailableError, askClerk } from "./clerk-timeout";
 import { TimeoutError } from "./timeout";
 import { ADMIN_ROLE, clerkRole, type Role } from "./role-names";
-import { SEAT_HOLD_KEY, holdIdFromMetadata } from "./seats";
+import { OWNER_INVITE_KEY, SEAT_HOLD_KEY, holdIdFromMetadata, ownerInviterFromMetadata } from "./seats";
 import { defaultSenderName } from "./sender-name";
 
 /**
@@ -43,6 +43,8 @@ export type Person = {
   joinedAt: number;
   /** The seat hold their membership carries, when they accepted an invitation sent from our People page. See lib/seats.ts. */
   seatHoldId: string | null;
+  /** The staff name, when they joined by accepting the clinic's owner invitation and have not been made owner from it yet (OWNER_INVITE_KEY in lib/seats.ts). */
+  ownerInvitedBy?: string | null;
   /**
    * "Jane Smith", their first and last name in Clerk as they are (no "Dr." added since 2026-11-16): what patients
    * see on links they send unless an admin typed another name for them
@@ -71,6 +73,7 @@ function toPerson(membership: Membership): Person | null {
     role: membership.role === ADMIN_ROLE ? "admin" : "member",
     joinedAt: membership.createdAt,
     seatHoldId: holdIdFromMetadata(membership.publicMetadata),
+    ownerInvitedBy: ownerInviterFromMetadata(membership.publicMetadata),
     defaultPatientName: defaultSenderName(user.firstName, user.lastName),
   };
 }
@@ -156,6 +159,8 @@ export type OpenInvitation = {
   role: Role;
   /** The seat hold it carries, or null for an invitation made outside our People page (it holds no seat). */
   seatHoldId: string | null;
+  /** The staff name when this is the clinic's owner invitation, sent from the guided set-up on /pulse; otherwise null. */
+  ownerInvitedBy: string | null;
   /** When it was sent, in milliseconds. */
   createdAt: number;
 };
@@ -173,6 +178,7 @@ export async function listOpenInvitations(clerkOrgId: string): Promise<OpenInvit
       email: invitation.emailAddress,
       role: (invitation.role === ADMIN_ROLE ? "admin" : "member") as Role,
       seatHoldId: holdIdFromMetadata(invitation.publicMetadata as Record<string, unknown> | null),
+      ownerInvitedBy: ownerInviterFromMetadata(invitation.publicMetadata as Record<string, unknown> | null),
       createdAt: invitation.createdAt,
     }))
     .sort((a, b) => b.createdAt - a.createdAt);
@@ -230,7 +236,7 @@ export function parseEmail(value: unknown): string | null {
  */
 export async function sendInvitationFromClerk(
   clerkOrgId: string,
-  args: { email: string; role: Role; inviterUserId: string; seatHoldId: string; acceptUrl: string | null },
+  args: { email: string; role: Role; inviterUserId: string | null; seatHoldId: string; acceptUrl: string | null; ownerInvitedBy?: string | null },
 ) {
   const client = await clerkClient();
   const invitation = await askClerk(
@@ -238,10 +244,11 @@ export async function sendInvitationFromClerk(
       organizationId: clerkOrgId,
       emailAddress: args.email,
       role: clerkRole(args.role),
-      inviterUserId: args.inviterUserId,
+      // Null when Pulse staff invite from /pulse: they are not in the clinic, so Clerk is not told who invited.
+      ...(args.inviterUserId ? { inviterUserId: args.inviterUserId } : {}),
       // Clerk copies this onto the membership when the invitation is accepted,
       // which is how the seat check knows whose seat the hold was.
-      publicMetadata: { [SEAT_HOLD_KEY]: args.seatHoldId },
+      publicMetadata: { [SEAT_HOLD_KEY]: args.seatHoldId, ...(args.ownerInvitedBy ? { [OWNER_INVITE_KEY]: args.ownerInvitedBy } : {}) },
       ...(args.acceptUrl ? { redirectUrl: args.acceptUrl } : {}),
     }),
     "sending an invitation",
@@ -250,9 +257,46 @@ export async function sendInvitationFromClerk(
 }
 
 /** Revoke one invitation of this organization. */
-export async function revokeInvitationInClerk(clerkOrgId: string, invitationId: string, requestingUserId: string) {
+export async function revokeInvitationInClerk(clerkOrgId: string, invitationId: string, requestingUserId: string | null) {
   const client = await clerkClient();
-  await askClerk(client.organizations.revokeOrganizationInvitation({ organizationId: clerkOrgId, invitationId, requestingUserId }), "revoking an invitation");
+  // Null when Pulse staff revoke from /pulse: they are not in the clinic, so Clerk is not told who asked.
+  await askClerk(
+    client.organizations.revokeOrganizationInvitation({ organizationId: clerkOrgId, invitationId, ...(requestingUserId ? { requestingUserId } : {}) }),
+    "revoking an invitation",
+  );
+}
+
+/** Take the owner invitation's mark off a membership, once the seat check has acted on it. Clerk removes a key set to null. */
+export async function clearOwnerInviteMark(clerkOrgId: string, userId: string) {
+  const client = await clerkClient();
+  await askClerk(
+    client.organizations.updateOrganizationMembershipMetadata({ organizationId: clerkOrgId, userId, publicMetadata: { [OWNER_INVITE_KEY]: null } }),
+    "clearing an owner invitation's mark",
+  );
+}
+
+/**
+ * True when Clerk answered "not found" (a 404), as for an organization that was deleted in Clerk, rather than
+ * failing to answer. askClerk wraps the failure, so the answer is on the error itself or on its cause.
+ */
+export function isClerkNotFound(error: unknown): boolean {
+  const statusOf = (value: unknown) => (typeof value === "object" && value !== null ? (value as { status?: unknown }).status : undefined);
+  return statusOf(error) === 404 || statusOf(typeof error === "object" && error !== null ? (error as { cause?: unknown }).cause : undefined) === 404;
+}
+
+/**
+ * Whether this organization still exists in Clerk: false when Clerk says it does not (deleted, say an old test
+ * clinic's), true when it does, null when Clerk could not be asked. Read only, to tell "gone for good" from
+ * "try again in a minute".
+ */
+export async function organizationExists(clerkOrgId: string): Promise<boolean | null> {
+  const client = await clerkClient();
+  try {
+    await askClerk(client.organizations.getOrganization({ organizationId: clerkOrgId }), "the clinic's organization");
+    return true;
+  } catch (error) {
+    return isClerkNotFound(error) ? false : null;
+  }
 }
 
 /** Switch one member's role between admin and member. */
@@ -265,4 +309,44 @@ export async function setRoleInClerk(clerkOrgId: string, userId: string, role: R
 export async function removeFromClerk(clerkOrgId: string, userId: string) {
   const client = await clerkClient();
   await askClerk(client.organizations.deleteOrganizationMembership({ organizationId: clerkOrgId, userId }), "removing a person");
+}
+
+/**
+ * The mark on an organization our server made from /pulse's "New clinic" (lib/new-clinic.ts): the Clerk user id of
+ * the staff member who pressed it. In the organization's PRIVATE metadata, which only our server can read or set.
+ */
+export const PULSE_MADE_KEY = "pulseNewClinicBy";
+
+/**
+ * Make a new, empty Clerk organization and return its id. ONLY lib/new-clinic.ts calls it.
+ *
+ * `createdBy` is left out on purpose. Clerk's documentation says the user named there "will become an admin for the
+ * Organization", which would put the staff member who pressed the button into the clinic as a person. Without it,
+ * Clerk records no creator and adds nobody, so the clinic starts with no members and no owner, and the owner step
+ * offers the invitation. Made with this deployment's own Clerk keys: a preview's test instance or production's.
+ */
+export async function createOrganizationInClerk(name: string, staffUserId: string): Promise<{ id: string; name: string }> {
+  const client = await clerkClient();
+  const organization = await askClerk(
+    client.organizations.createOrganization({ name, privateMetadata: { [PULSE_MADE_KEY]: staffUserId } }),
+    "creating the clinic's organization",
+  );
+  return { id: organization.id, name: organization.name };
+}
+
+/**
+ * An organization this staff member made from "New clinic" in the last `withinMs`, with exactly this name (capitals
+ * and spaces aside), or null. How a second press or a retry finds the one the first press made instead of making
+ * another. Throws when Clerk cannot be asked, so a press never makes a second organization blind.
+ */
+export async function findRecentPulseMadeOrganization(name: string, staffUserId: string, withinMs: number): Promise<{ id: string; name: string } | null> {
+  const client = await clerkClient();
+  const list = await askClerk(client.organizations.getOrganizationList({ query: name, limit: 100 }), "looking for the clinic's organization");
+  const wanted = name.trim().toLowerCase();
+  const since = Date.now() - withinMs;
+  const match = list.data.find(
+    (organization) =>
+      organization.privateMetadata?.[PULSE_MADE_KEY] === staffUserId && organization.name.trim().toLowerCase() === wanted && organization.createdAt >= since,
+  );
+  return match ? { id: match.id, name: match.name } : null;
 }

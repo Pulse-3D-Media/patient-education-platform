@@ -3,7 +3,8 @@ import type { ReactNode } from "react";
 import { notFound } from "next/navigation";
 import { allFontClasses } from "@/app/brand-look";
 import { BrandingForm } from "@/components/ui/BrandingForm";
-import { PLACEHOLDER_BADGE } from "@/components/ui/styles";
+import { PLACEHOLDER_BADGE, SECONDARY_BUTTON } from "@/components/ui/styles";
+import { organizationExists } from "@/lib/people";
 import { BILLING_STATUS_WORDS, STAFF_ACCESS_WORDS, hasLiveSubscription } from "@/lib/billing-state";
 import { parseLogoUrl, readBranding } from "@/lib/branding";
 import { labelOf, type CategoryDetails } from "@/lib/categories";
@@ -21,11 +22,14 @@ import { formatUsPhone } from "@/lib/phone";
 import { formatCents, priceBreakdownWords } from "@/lib/pricing";
 import { requirePulseStaff } from "@/lib/pulse";
 import { shortLinkId } from "@/lib/renewal-note";
-import { checkSeats } from "@/lib/seat-changes";
+import { ORGANIZATION_GONE, checkSeats } from "@/lib/seat-changes";
 import { seatCountWords, seatSummary } from "@/lib/seats";
 import { saveBrandingAction } from "../../actions";
 import { Pager, Section, StatusBadge, formatDate, formatDateTime } from "../../ui";
 import { ClinicTabs } from "./ClinicTabs";
+import { SetupChecklist } from "./setup/SetupChecklist";
+import { setupGaps } from "@/lib/clinic-setup";
+import { clinicIsOpen } from "@/lib/clinic-status";
 import { SeatRoster } from "./SeatRoster";
 import { DetailsForm, ManagedForm, NoteForm, OwnerForm, PlanForm, PracticeTypeForm, ResetBillingForm, StatusForm } from "./forms";
 
@@ -70,6 +74,8 @@ export default async function PulseClinicPage({ params, searchParams }: PageProp
 
   // First, because it may add an entry to the log that is read just below. Null when Clerk cannot be read.
   const board = clinic.clerkOrgId ? await checkSeats(clinic.id).catch(() => null) : null;
+  // When Clerk could not be read: is the organization gone for good (deleted in Clerk), rather than Clerk being down?
+  const orgGone = clinic.clerkOrgId && !board ? (await organizationExists(clinic.clerkOrgId)) === false : false;
 
   const [settings, shares, shareCount, noteCount, availability, billing, storedSeats, printed, list] = await Promise.all([
     getSettings(),
@@ -215,7 +221,9 @@ export default async function PulseClinicPage({ params, searchParams }: PageProp
     <Section
       title="People"
       blurb={
-        people === null
+        orgGone
+          ? `${ORGANIZATION_GONE} From our own records: ${seatCountWords(seats)}.`
+          : people === null
           ? `Could not read this clinic's people from Clerk right now. From our own records: ${seatCountWords(seats)}.`
           : `${people.length} ${people.length === 1 ? "person" : "people"}. ${seatCountWords(seats)}. Everyone needs a seat to use the library, the account owner included; an open invitation holds one.`
       }
@@ -414,12 +422,31 @@ export default async function PulseClinicPage({ params, searchParams }: PageProp
                 Managed by Pulse
               </span>
             )}
+            {/* Always here, so the guided set-up (and the owner invitation's state, once the clinic is open) is never lost. */}
+            <Link href={`/pulse/clinics/${clinic.id}/setup`} className={`${SECONDARY_BUTTON} h-10 sm:ml-auto`}>
+              {clinicIsOpen(clinic, now) ? "Owner and set-up" : "Set up by hand"}
+            </Link>
           </div>
           <p className="mt-1 text-sm text-[#667085]">
             Created {formatDate(clinic.createdAt)}
             {clinic.phone && <> · {formatUsPhone(clinic.phone)}</>}
             {!clinic.clerkOrgId && <> · Not linked to a Clerk organization yet</>}
           </p>
+          {/* A clinic that is not open: what the guided set-up still needs (the way in is the button above). */}
+          {!clinicIsOpen(clinic, now) && clinic.staffAccess !== "PAUSED" && clinic.staffAccess !== "CANCELED" && (
+            <div className="mt-3 rounded-lg border border-white/15 p-4">
+              <SetupChecklist
+                open={false}
+                gaps={setupGaps({
+                  categories: clinic.categories,
+                  surgeonSeats: clinic.surgeonSeats,
+                  managedByPulse: clinic.managedByPulse,
+                  hasOwner: !ownerMissing,
+                  ownerInvited: board?.invitations ? board.invitations.some((invitation) => invitation.ownerInvitedBy !== null) : null,
+                })}
+              />
+            </div>
+          )}
         </header>
 
         <ClinicTabs

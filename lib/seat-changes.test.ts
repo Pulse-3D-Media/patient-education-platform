@@ -955,7 +955,7 @@ describe("the owner email", () => {
 
 describe("the only way round the seats", () => {
   it("only lib/seat-changes.ts uses the Clerk writes in lib/people.ts", () => {
-    const writers = ["sendInvitationFromClerk", "revokeInvitationInClerk", "setRoleInClerk", "removeFromClerk"];
+    const writers = ["sendInvitationFromClerk", "revokeInvitationInClerk", "setRoleInClerk", "removeFromClerk", "clearOwnerInviteMark"];
     const root = process.cwd().replace(/\\/g, "/");
     const offenders: string[] = [];
     const walk = (dir: string) => {

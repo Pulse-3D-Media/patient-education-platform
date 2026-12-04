@@ -8,6 +8,7 @@ import { countNeedingAttention } from "@/lib/db/attention";
 import { pageInfo, readPage } from "@/lib/paging";
 import { requirePulseStaff } from "@/lib/pulse";
 import { Pager, StatusBadge, formatDate, statusLabel } from "./ui";
+import { NewClinicForm } from "./NewClinicForm";
 
 /**
  * The clinics table: every clinic on the platform, one row each, sorted by
@@ -63,8 +64,9 @@ export default async function PulseClinicsPage({ searchParams }: PageProps<"/pul
   return (
     <main className="px-5 py-6 sm:px-8">
       <div className="mx-auto max-w-6xl">
-        <header>
+        <header className="flex flex-wrap items-start justify-between gap-3">
           <h1 className="text-2xl font-semibold sm:text-3xl">Clinics</h1>
+          <NewClinicForm />
         </header>
 
         {attentionCount > 0 && (
@@ -149,6 +151,11 @@ export default async function PulseClinicsPage({ searchParams }: PageProps<"/pul
                       </Link>
                       {/* Made before owners existed, or its owner left without handing over. Set one on the clinic's People tab. */}
                       {!clinic.hasOwner && clinic.clerkOrgId && <span className="ml-2 whitespace-nowrap text-xs text-[#f3b94d]">No account owner</span>}
+                      {clinic.status === "PENDING" && clinic.clerkOrgId && (
+                        <Link href={`/pulse/clinics/${clinic.id}/setup`} className="ml-2 whitespace-nowrap text-xs text-[#5fb8d4] hover:text-white">
+                          Not open: set up
+                        </Link>
+                      )}
                     </td>
                     <td className="px-4 py-3">
                       <StatusBadge status={clinic.status} />

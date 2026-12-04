@@ -5,7 +5,6 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { setMyPatientNameAction } from "@/app/library/[category]/actions";
 import { SenderNameForm } from "@/components/ui/SenderNameForm";
-import { LIBRARY_HOME } from "@/lib/tour";
 
 /**
  * The join screen's form: the shared name and credential editor (the same one
@@ -17,8 +16,11 @@ import { LIBRARY_HOME } from "@/lib/tour";
  *
  * "Skip for now" goes on to the library without saving anything, so nobody is
  * ever held here: the name can be set later from the Send panel.
+ *
+ * Both go to `next`: the library home, or, for the account owner of a clinic
+ * whose setup is still ahead (invited by Pulse staff), the welcome dialog.
  */
-export function JoinForm({ defaultName }: { defaultName: string | null }) {
+export function JoinForm({ defaultName, next }: { defaultName: string | null; next: string }) {
   const router = useRouter();
   return (
     <div className="mt-6">
@@ -30,11 +32,11 @@ export function JoinForm({ defaultName }: { defaultName: string | null }) {
         // Evan, 2026-11-20: no helper sentences under the boxes here; "Patients will see" stays as the live result.
         plain
         onSave={(choice) => setMyPatientNameAction(choice)}
-        // The library home. Its menu shows "Take the tour" until the tour is started in this browser (components/tour/TourNotice.tsx).
-        onSaved={() => router.push(LIBRARY_HOME)}
+        // The library home (or the owner's welcome dialog). Its menu shows "Take the tour" until the tour is started in this browser (components/tour/TourNotice.tsx).
+        onSaved={() => router.push(next)}
       />
       <p className="mt-4">
-        <Link href={LIBRARY_HOME} className="inline-flex min-h-11 items-center text-[15px] font-semibold text-brand underline-offset-2 hover:underline">
+        <Link href={next} className="inline-flex min-h-11 items-center text-[15px] font-semibold text-brand underline-offset-2 hover:underline">
           Skip for now
         </Link>
       </p>

@@ -81,6 +81,23 @@ export function isHoldId(value: unknown): value is string {
 /** The key the hold's id is kept under on a Clerk invitation, and so on the membership it turns into. */
 export const SEAT_HOLD_KEY = "seatHold";
 
+/**
+ * The key on an invitation's public metadata that marks it as the clinic's OWNER invitation, sent by Pulse
+ * staff from the guided set-up on /pulse. Its value is the staff member's name, for the log. Clerk copies it
+ * onto the membership when the invitation is accepted, and the seat check then makes that person the account
+ * owner if the clinic has none (adoptInvitedOwner in lib/seat-changes.ts), and clears it from the membership.
+ * No column of ours holds it: an invitation revoked or run out simply never becomes a membership.
+ */
+export const OWNER_INVITE_KEY = "ownerInvitedBy";
+
+/** Read the staff name out of an owner invitation's (or the membership's) public metadata. Anything else is null. */
+export function ownerInviterFromMetadata(metadata: Record<string, unknown> | null | undefined): string | null {
+  const value = metadata?.[OWNER_INVITE_KEY];
+  if (typeof value !== "string") return null;
+  const name = value.trim();
+  return name.length > 0 && name.length <= 200 ? name : null;
+}
+
 /** Read a hold id out of an invitation's or a membership's public metadata. Anything else is null. */
 export function holdIdFromMetadata(metadata: Record<string, unknown> | null | undefined): string | null {
   const value = metadata?.[SEAT_HOLD_KEY];

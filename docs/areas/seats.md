@@ -30,6 +30,7 @@ A person with no row is **waiting for a seat**, and is **shut out of the library
   A seat let go (someone removed, a seat taken away, or a seat row gone) shuts that person out at their very next request; a video already loaded on their screen plays on until its signed address runs out, and is not renewed.
   The page's words come from `noSeatHelp()` in `lib/seats.ts`: a member is told to ask their office admin, an office admin (or the owner with no seat free) gets Go to People and Go to Billing, and every version has Sign out.
   An invitation made outside our page (Clerk's dashboard) holds no seat, so its person lands on that page until someone gives them one.
+  The owner invitation Pulse staff send from the guided set-up on `/pulse` is an ordinary invitation with admin that holds a seat; whoever accepts it keeps that seat and, when the clinic has no owner, becomes the account owner (see "The owner invitation becomes the owner by itself" in `docs/areas/auth-and-roles.md`).
   Pulse staff have no way into a clinic's library of their own: they see it as members of whichever clinic is active for them, and need a seat there like anyone else; `/pulse` itself is unchanged.
 - **A seat is only taken under the clinic's row lock.**
   `reserveSeat()` (a person) and `holdSeatForInvitation()` (an invitation) in `lib/db/seats.ts` lock the clinic, count people and holds, and only then write (`readSeatsLocked()` in `lib/db/seat-lock.ts` is the lock-then-count).
@@ -119,6 +120,10 @@ A person with no row is **waiting for a seat**, and is **shut out of the library
   The page shows the editor only to someone in an open clinic who was given a seat within the last day and has no name chosen, so a surgeon who was seated before this screen existed and never typed a name is never stopped by it.
   When the person has no seat yet and the clinic has an invitation out that Clerk has made (`hasInvitationWaiting()` in `lib/db/seats.ts`), the page runs the seat check once to turn the held seat into theirs; with no such invitation it does not ask Clerk at all.
   Everyone else goes on to the library, and whoever sees the editor can press "Skip for now" to go on without saving, so it never holds anyone.
+  **The account owner invited by Pulse staff** (a clinic set up on `/pulse`, with setup still ahead) sees the same screen, and both "Skip for now" and saving lead to the welcome dialog (`/library?welcome=1`), the one a signed-up owner gets after paying, which offers setup, the tour and the library (2026-12-04).
+  The seat check the page runs is also what makes them the owner, so the page asks who owns the clinic again after it.
+  An owner whose clinic's setup is behind it, and an owner who accepts before the clinic is opened, go to the library as before; once the clinic opens, the "Finish setup" reminder offers setup.
+  The name chosen here is the seat's name for patients, not the Clerk account name: `/pulse`'s seat roster shows it under "Patients see", and People under "Patients see" too.
   It saves through the Send panel's own action (below), so someone who leaves it sets their name later from the Send panel, as before.
   Its button reads "Join the library", and it shows none of the editor's helper sentences, only "Patients will see ..." as the live result (Evan, 2026-11-20); the rules behind them are the same, so a name with "Dr" or a comma is still refused with its own sentence.
   **An office admin** sets anyone's who holds a seat on `/admin/people` (`setPatientName()` in `lib/seat-changes.ts`).

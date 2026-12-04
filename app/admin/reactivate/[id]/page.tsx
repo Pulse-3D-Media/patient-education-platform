@@ -2,7 +2,6 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { AdminsOnly } from "@/components/ui/AdminsOnly";
 import { ClinicClosed } from "@/components/ui/ClinicClosed";
-import { ClinicShell } from "@/components/ui/ClinicShell";
 import { PLACEHOLDER_BADGE, SECONDARY_BUTTON } from "@/components/ui/styles";
 import { planBlockFor, planBlockMessage } from "@/lib/access";
 import { addToPlanHref, addToPlanOffer } from "@/lib/add-to-plan";
@@ -59,9 +58,7 @@ export default async function ReactivatePage({ params }: PageProps<"/admin/react
 
   if (!clinic.isAdmin) {
     return (
-      <ClinicShell clinic={clinic}>
-        <AdminsOnly />
-      </ClinicShell>
+      <AdminsOnly />
     );
   }
 

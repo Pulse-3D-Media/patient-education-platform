@@ -1,7 +1,6 @@
 import { headers } from "next/headers";
 import Link from "next/link";
 import { AdminsOnly } from "@/components/ui/AdminsOnly";
-import { ClinicShell } from "@/components/ui/ClinicShell";
 import { ClinicClosed } from "@/components/ui/ClinicClosed";
 import { PLACEHOLDER_BADGE } from "@/components/ui/styles";
 import { labelOf } from "@/lib/categories";
@@ -68,9 +67,7 @@ export default async function LinksPage(props: LinksProps = {}) {
   // A member, not an admin: say so. This is the check that counts.
   if (!clinic.isAdmin) {
     return (
-      <ClinicShell clinic={clinic}>
-        <AdminsOnly />
-      </ClinicShell>
+      <AdminsOnly />
     );
   }
 

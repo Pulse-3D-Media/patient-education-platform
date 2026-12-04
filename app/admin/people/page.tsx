@@ -2,7 +2,6 @@ import { auth } from "@clerk/nextjs/server";
 import Link from "next/link";
 import { staffLook } from "@/app/brand-look";
 import { AdminsOnly } from "@/components/ui/AdminsOnly";
-import { ClinicShell } from "@/components/ui/ClinicShell";
 import { PatientPhonePreview } from "@/components/ui/PatientPhonePreview";
 import { requireClinicPage } from "@/lib/clinic";
 import { clinicIsOpen } from "@/lib/clinic-status";
@@ -62,9 +61,7 @@ export default async function PeoplePage(props: PeopleProps = {}) {
 
   if (!clinic.isAdmin) {
     return (
-      <ClinicShell clinic={clinic}>
-        <AdminsOnly />
-      </ClinicShell>
+      <AdminsOnly />
     );
   }
 

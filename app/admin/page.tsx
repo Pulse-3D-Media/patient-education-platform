@@ -2,7 +2,6 @@ import Link from "next/link";
 import { headers } from "next/headers";
 import { staffLook } from "@/app/brand-look";
 import { AdminsOnly } from "@/components/ui/AdminsOnly";
-import { ClinicShell } from "@/components/ui/ClinicShell";
 import { ClinicClosed } from "@/components/ui/ClinicClosed";
 import { PatientPhonePreview } from "@/components/ui/PatientPhonePreview";
 import { PLACEHOLDER_BADGE, SECONDARY_BUTTON } from "@/components/ui/styles";
@@ -76,9 +75,7 @@ export default async function AdminOverviewPage(props: OverviewProps = {}) {
 
   if (!clinic.isAdmin) {
     return (
-      <ClinicShell clinic={clinic}>
-        <AdminsOnly />
-      </ClinicShell>
+      <AdminsOnly />
     );
   }
 

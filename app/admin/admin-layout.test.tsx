@@ -10,13 +10,16 @@ import { describe, expect, it, vi } from "vitest";
 
 vi.mock("@/components/ui/StaffClerkProvider", () => ({ StaffClerkProvider: ({ children }: { children: React.ReactNode }) => <>{children}</> }));
 vi.mock("@/lib/clinic", () => ({ getClinicForShell: vi.fn() }));
+// A printable address, which the frame leaves out (AdminChrome), so these checks are about the wrapper alone.
+vi.mock("next/navigation", () => ({ usePathname: () => "/admin/print/made-up" }));
 
 const { getClinicForShell } = await import("@/lib/clinic");
 const { default: AdminLayout } = await import("./layout");
 const { default: AdminNotFound } = await import("./not-found");
 
 const draw = async () => renderToStaticMarkup(await AdminLayout({ children: <AdminNotFound />, params: Promise.resolve({}) } as never));
-const shell = (theme: "light" | "dark") => ({ branding: { theme, font: "inter", color: null } }) as never;
+const shell = (theme: "light" | "dark") =>
+  ({ name: "Made-up Clinic", status: "ACTIVE", isAdmin: true, logoUrl: null, phone: null, planCategories: [], setup: { step: 0, done: [] }, branding: { theme, font: "inter", color: null } }) as never;
 
 describe("the admin layout's wrapper", () => {
   it("is light when the clinic cannot be read (the default), so the error and not-found pages are too", async () => {

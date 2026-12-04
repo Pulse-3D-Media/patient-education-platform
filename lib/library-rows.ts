@@ -55,6 +55,19 @@ export const SEARCH_MAX_LENGTH = 80;
 export const SEARCH_LIMIT = 60;
 
 /**
+ * The categories whose name (as people read it: "Knee", "Orthopedic Spine")
+ * contains the words of a search, ignoring capitals, so searching "knee"
+ * finds every knee video even when "knee" is not in its title. Pure: it
+ * takes the category list the server already read and returns their keys.
+ * The search query (searchUsableVideos() in lib/db/videos.ts) still limits
+ * the result to the categories on the clinic's plan.
+ */
+export function categoriesNamed(list: { value: string; label: string }[], query: string): string[] {
+  const asked = query.toLowerCase();
+  return list.filter((entry) => entry.label.toLowerCase().includes(asked)).map((entry) => entry.value);
+}
+
+/**
  * What a search asked for, from the address: trimmed, inner spaces folded to
  * one, cut to SEARCH_MAX_LENGTH. Null for nothing usable (empty, missing, or
  * sent twice, which a person typing never does).

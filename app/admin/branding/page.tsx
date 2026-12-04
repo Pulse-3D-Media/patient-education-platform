@@ -2,7 +2,6 @@ import { allFontClasses, staffLook } from "@/app/brand-look";
 import { AdminsOnly } from "@/components/ui/AdminsOnly";
 import { ClinicClosed } from "@/components/ui/ClinicClosed";
 import { ClinicLogo } from "@/components/ui/ClinicLogo";
-import { ClinicShell } from "@/components/ui/ClinicShell";
 import { requireClinicPage } from "@/lib/clinic";
 import { clinicIsOpen } from "@/lib/clinic-status";
 import { getShareTerms } from "@/lib/db/shares";
@@ -45,9 +44,7 @@ export default async function BrandingPage() {
 
   if (!clinic.isAdmin) {
     return (
-      <ClinicShell clinic={clinic}>
-        <AdminsOnly />
-      </ClinicShell>
+      <AdminsOnly />
     );
   }
 

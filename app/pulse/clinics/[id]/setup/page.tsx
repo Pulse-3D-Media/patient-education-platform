@@ -29,8 +29,8 @@ import { DetailsForm, InviteOwnerForm, ManagedForm, OpenAfterSetupForm, OwnerFor
  * Every step is one of the clinic page's own forms and Server Actions, so
  * the rules are the same ones, written once. Each step saves on its own and
  * logs on its own, so leaving half way loses nothing, and coming back shows
- * what is still missing. Nothing here makes a Clerk organization: the clinic
- * has to exist first (see docs/areas/pulse-dashboard-and-reports.md).
+ * what is still missing. A clinic started from nothing comes here from "New clinic"
+ * on /pulse (lib/new-clinic.ts), which made its Clerk organization first.
  *
  * Staff only. Rendered fresh on every request.
  */

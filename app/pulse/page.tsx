@@ -8,6 +8,7 @@ import { countNeedingAttention } from "@/lib/db/attention";
 import { pageInfo, readPage } from "@/lib/paging";
 import { requirePulseStaff } from "@/lib/pulse";
 import { Pager, StatusBadge, formatDate, statusLabel } from "./ui";
+import { NewClinicForm } from "./NewClinicForm";
 
 /**
  * The clinics table: every clinic on the platform, one row each, sorted by
@@ -63,8 +64,9 @@ export default async function PulseClinicsPage({ searchParams }: PageProps<"/pul
   return (
     <main className="px-5 py-6 sm:px-8">
       <div className="mx-auto max-w-6xl">
-        <header>
+        <header className="flex flex-wrap items-start justify-between gap-3">
           <h1 className="text-2xl font-semibold sm:text-3xl">Clinics</h1>
+          <NewClinicForm />
         </header>
 
         {attentionCount > 0 && (

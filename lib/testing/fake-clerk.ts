@@ -60,13 +60,15 @@ let counter = 0;
 const nextId = (prefix: string) => `${prefix}_fake${(counter += 1).toString().padStart(6, "0")}`;
 
 class FakeClerk {
-  private orgs = new Map<string, { name: string; createdBy: string | null; members: StoredMember[]; invitations: StoredInvitation[] }>();
+  private orgs = new Map<string, { name: string; createdBy: string | null; members: StoredMember[]; invitations: StoredInvitation[]; privateMetadata?: Record<string, unknown>; createdAt?: number }>();
   private session: { userId: string | null; orgId: string | null } = { userId: null, orgId: null };
   /** Pulse 3D staff: users whose Clerk public metadata says pulseStaff: true. In no organization. */
   private staff = new Map<string, { firstName: string; lastName: string }>();
 
   /** How many of the next writes (role, removal, invitation sent or revoked) fail, the way a Clerk outage would. */
   failNextWrites = 0;
+  /** How many of the next writes land in "Clerk" and then fail anyway, the way a timeout after Clerk acted would. */
+  failAfterNextWrites = 0;
   /** When set, member and invitation lists fail, the way a Clerk outage would. */
   failReads = false;
   /** Every write that reached "Clerk", in order, failed ones included. */
@@ -92,6 +94,7 @@ class FakeClerk {
     this.session = { userId: null, orgId: null };
     this.staff.clear();
     this.failNextWrites = 0;
+    this.failAfterNextWrites = 0;
     this.failReads = false;
     this.writes = [];
     this.beforeWrite = null;
@@ -119,6 +122,17 @@ class FakeClerk {
   addOrg(orgId: string, name: string, members: FakeMember[] = [], createdBy: string | null = null) {
     this.orgs.set(orgId, { name, createdBy, members: [], invitations: [] });
     for (const member of members) this.addMember(orgId, member);
+  }
+
+  /** Every organization's id and name, newest last. For the "New clinic" tests. */
+  orgList(): { id: string; name: string; createdBy: string | null; memberCount: number; privateMetadata: Record<string, unknown> }[] {
+    return [...this.orgs.entries()].map(([id, org]) => ({ id, name: org.name, createdBy: org.createdBy, memberCount: org.members.length, privateMetadata: { ...(org.privateMetadata ?? {}) } }));
+  }
+
+  /** Make an organization look older than it is, to step outside the "New clinic" look-back window. */
+  ageOrg(orgId: string, byMs: number) {
+    const org = this.org(orgId);
+    org.createdAt = (org.createdAt ?? Date.now()) - byMs;
   }
 
   /** Organizations deleted in Clerk: every read about one answers 404, as real Clerk does. */
@@ -223,6 +237,10 @@ class FakeClerk {
     try {
       const result = change();
       this.writes.push({ op, orgId, target, failed: false });
+      if (this.failAfterNextWrites > 0) {
+        this.failAfterNextWrites -= 1;
+        throw new Error("fake Clerk: no answer after the write landed");
+      }
       return result;
     } catch (error) {
       this.writes.push({ op, orgId, target, failed: true });
@@ -256,6 +274,25 @@ class FakeClerk {
         const org = this.orgs.get(params.organizationId);
         if (!org) throw notFound();
         return { id: params.organizationId, name: org.name };
+      }),
+      // Made from /pulse's "New clinic". With createdBy, Clerk makes that user an admin of it; without, nobody is added.
+      createOrganization: async (params: { name: string; createdBy?: string; privateMetadata?: Record<string, unknown> }) => {
+        const id = nextId("org");
+        return this.write("createOrg", id, params.name, () => {
+          this.orgs.set(id, { name: params.name, createdBy: params.createdBy ?? null, members: [], invitations: [], privateMetadata: { ...(params.privateMetadata ?? {}) }, createdAt: Date.now() });
+          if (params.createdBy) this.addMember(id, { userId: params.createdBy, role: "org:admin" });
+          return { id, name: params.name, createdAt: Date.now(), privateMetadata: { ...(params.privateMetadata ?? {}) } };
+        });
+      },
+      // Clerk's query is a partial match on name or slug (exact on id), newest first.
+      getOrganizationList: (params: { query?: string; limit?: number }) => this.read(() => {
+        if (this.failReads) throw new Error("fake Clerk: reads are failing");
+        const query = (params.query ?? "").toLowerCase();
+        const all = [...this.orgs.entries()]
+          .filter(([id, org]) => !query || id === params.query || org.name.toLowerCase().includes(query))
+          .map(([id, org]) => ({ id, name: org.name, createdAt: org.createdAt ?? 0, privateMetadata: { ...(org.privateMetadata ?? {}) } }))
+          .reverse();
+        return { data: all.slice(0, params.limit ?? 10), totalCount: all.length };
       }),
       getOrganizationMembershipList: (params: { organizationId: string; userId?: string[]; limit?: number; offset?: number }) => this.read(() => {
         if (this.failReads) throw new Error("fake Clerk: reads are failing");

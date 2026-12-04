@@ -42,6 +42,7 @@ import { renameClerkOrganization } from "@/lib/organization";
 import { isPlaybackIdShape } from "@/lib/playback-source";
 import { validatePricingConfig, type FieldError } from "@/lib/pricing";
 import { requirePulseStaff } from "@/lib/pulse";
+import { startClinicFromPulse } from "@/lib/new-clinic";
 import { checkStripeIds } from "@/lib/stripe";
 import { qrDailyProblem } from "@/lib/qr-code";
 import { inviteOwnerByStaff, ownerInvitationOpen, revokeInvitationByStaff, setOwnerByStaff } from "@/lib/seat-changes";
@@ -1034,4 +1035,16 @@ export async function activatePricingVersionAction(_previous: FormState, formDat
     if (error instanceof PricingError) return { error: error.message };
     throw error;
   }
+}
+
+/**
+ * "New clinic" on /pulse: makes the clinic's Clerk organization (with nobody in it) and our clinic row, logs it under
+ * the staff member's name, and lands on the clinic's "Set up by hand" page. Safe to press twice: see lib/new-clinic.ts.
+ */
+export async function createClinicAction(_previous: FormState, formData: FormData): Promise<FormState> {
+  const staff = await requirePulseStaff();
+  const outcome = await startClinicFromPulse({ name: formData.get("name"), staffUserId: staff.userId, staffName: staff.name });
+  if ("error" in outcome) return { error: outcome.error };
+  revalidatePath("/pulse");
+  redirect(`/pulse/clinics/${outcome.clinicId}/setup`);
 }

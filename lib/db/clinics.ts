@@ -1069,3 +1069,43 @@ export async function includeInFullLibraries(category: Category, label: string):
     after = page[page.length - 1]?.id;
   }
 }
+
+/** How every clinic-log entry for a clinic made from /pulse's "New clinic" begins. */
+export const CREATED_ON_PULSE = "Clinic created on /pulse";
+
+/** What the "New clinic" lock is for. Different from every other lock's first number. */
+const NEW_CLINIC_LOCK = 20261203;
+
+/**
+ * Run `work` while holding a named Postgres lock (an "advisory lock") for one staff member and one clinic name, so
+ * two presses of "New clinic" at the same moment (a double press, two tabs) take turns: the second one waits, then
+ * finds the organization the first one made instead of making another (lib/new-clinic.ts). Generous, because up to
+ * three Clerk calls of five seconds each happen under it.
+ */
+export async function withNewClinicLock<T>(key: string, work: () => Promise<T>): Promise<T> {
+  return prisma.$transaction(
+    async (tx) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(${NEW_CLINIC_LOCK}::int, hashtext(${key}))`;
+      return work();
+    },
+    { maxWait: 20_000, timeout: 30_000 },
+  );
+}
+
+/**
+ * Write "Clinic created on /pulse by <staff>" in the clinic's log, once. Under the clinic's row lock, so a retry or
+ * a second press that reaches here again finds the entry and writes nothing. Returns true when it wrote it.
+ */
+export async function logClinicCreatedOnce(clinicId: string, staffName: string): Promise<boolean> {
+  return prisma.$transaction(async (tx) => {
+    const clinic = await readClinicLocked(tx, clinicId, { id: true });
+    if (!clinic) throw new Error(`No clinic has the id "${clinicId}".`);
+    const already = await tx.clinicNote.findFirst({ where: { clinicId, kind: "STATUS", body: { startsWith: CREATED_ON_PULSE } }, select: { id: true } });
+    if (already) return false;
+    await tx.clinicNote.create({
+      data: { clinicId, kind: "STATUS", body: `${CREATED_ON_PULSE} by ${staffName}, with no account owner yet.`, authorName: staffName },
+      select: { id: true },
+    });
+    return true;
+  });
+}

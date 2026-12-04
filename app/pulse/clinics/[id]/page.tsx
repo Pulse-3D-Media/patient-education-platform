@@ -426,6 +426,10 @@ export default async function PulseClinicPage({ params, searchParams }: PageProp
             <Link href={`/pulse/clinics/${clinic.id}/setup`} className={`${SECONDARY_BUTTON} h-10 sm:ml-auto`}>
               {clinicIsOpen(clinic, now) ? "Owner and set-up" : "Set up by hand"}
             </Link>
+            {/* A plain download link to the route handler, which checks Pulse staff again and logs the download in Notes. */}
+            <a href={`/pulse/clinics/${clinic.id}/export`} download className={`${SECONDARY_BUTTON} h-10`}>
+              Download clinic data
+            </a>
           </div>
           <p className="mt-1 text-sm text-[#667085]">
             Created {formatDate(clinic.createdAt)}

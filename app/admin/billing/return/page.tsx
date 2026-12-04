@@ -1,6 +1,5 @@
 import Link from "next/link";
 import { AdminsOnly } from "@/components/ui/AdminsOnly";
-import { ClinicShell } from "@/components/ui/ClinicShell";
 import { PRIMARY_BUTTON, SECONDARY_BUTTON } from "@/components/ui/styles";
 import { requireClinicPage } from "@/lib/clinic";
 import { clinicIsOpen } from "@/lib/clinic-status";
@@ -35,9 +34,7 @@ export default async function CheckoutReturnPage() {
   const clinic = await requireClinicPage();
   if (!clinic.isAdmin) {
     return (
-      <ClinicShell clinic={clinic}>
-        <AdminsOnly billing />
-      </ClinicShell>
+      <AdminsOnly billing />
     );
   }
 
@@ -47,7 +44,7 @@ export default async function CheckoutReturnPage() {
   const open = clinicIsOpen(clinic);
 
   return (
-    <AdminFrame clinic={clinic} title="Billing" paymentNotice={false}>
+    <AdminFrame clinic={clinic} title="Billing">
       <section aria-labelledby="return-heading" className="mt-6 rounded-2xl border border-line bg-surface p-5 sm:p-6">
         {status === "ACTIVE" ? (
           <>

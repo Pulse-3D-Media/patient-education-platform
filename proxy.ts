@@ -56,7 +56,8 @@ import { NextResponse, type NextFetchEvent, type NextRequest } from "next/server
 const STAFF_PATHS = ["/admin", "/library", "/pulse", "/onboarding"];
 
 /** Path prefixes that never need to know who is signed in, so Clerk is not asked. Everything under them too. */
-const NO_CLERK_PATHS = ["/watch", "/q", "/api/health", "/api/webhooks", "/api/cron"];
+// /robots.txt is the note to search engines (app/robots.ts): the same text for everyone, so Clerk is never asked.
+const NO_CLERK_PATHS = ["/watch", "/q", "/api/health", "/api/webhooks", "/api/cron", "/robots.txt"];
 
 function isUnder(pathname: string, prefixes: string[]) {
   return prefixes.some((path) => pathname === path || pathname.startsWith(`${path}/`));

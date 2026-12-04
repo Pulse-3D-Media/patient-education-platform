@@ -48,3 +48,7 @@ A section name in quotes ("Billing state", "Roles") is a heading in one of the f
   It is a live vendor setting, added and changed by Evan in the Vercel dashboard, never by code; Vercel's counters are per region, so it slows a script down rather than stopping one exactly.
 - **The daily jobs under `/api/cron` are public by address and check a secret** (`CRON_SECRET`, sent by Vercel as `Authorization: Bearer <secret>`, compared in constant time; no secret set means every call is refused).
   They answer with counts only, are not under the `/watch` and `/q` rate-limit rule, and are nowhere near the patient paths (see "The daily job: setup reminder emails").
+- **`/robots.txt` asks search engines to stay out of everything but the landing page** (`app/robots.ts`, added 2026-12-04): `/watch/`, `/q/`, `/library`, `/admin`, `/pulse`, `/onboarding`, `/api/`, `/sign-in` and `/sign-up` are disallowed, and `/` is allowed.
+  It is a request to well-behaved crawlers, not protection: anyone can ignore it, and the file itself is public.
+  The protection is the sign-in check on staff pages, the link codes, and the `noindex` header and page setting the patient pages already have.
+  It is in `NO_CLERK_PATHS` in `proxy.ts`, so Clerk is never asked about it.

@@ -4,6 +4,8 @@ import { accessFromClinic } from "../access";
 import { prisma } from "./client";
 import { createShare, getShareByCode } from "./shares";
 import { playAfterTick } from "@/lib/testing/ticked-play";
+import { getCategoryList } from "./category-config";
+import { labelOf } from "../categories";
 import {
   countPublishedVideosByCategory,
   countPublishedVideosByKind,
@@ -16,6 +18,7 @@ import {
   listUsableVideos,
   listUsableVideosInCategory,
   listMoreInCategory,
+  searchUsableVideos,
   listVideosForPulse,
   updateVideo,
   type VideoInput,
@@ -336,5 +339,49 @@ describe("the Mux fields and getVideoForPlayback", () => {
     const playbackId = `Vitest${randomBytes(6).toString("hex")}`;
     await makeVideo({ muxPlaybackId: playbackId });
     await expect(createVideo(input({ muxPlaybackId: playbackId }))).rejects.toMatchObject({ code: "P2002" });
+  });
+});
+
+describe("the library search", () => {
+  const ids = (videos: { id: string }[]) => videos.map((v) => v.id);
+
+  it("finds a video by its title, ignoring capitals, and only within the clinic's plan", async () => {
+    const word = `zq${tag()}`;
+    const knee = await makeVideo({ category: "KNEE", title: `Vitest ${word} knee` });
+    const hip = await makeVideo({ category: "HIP", title: `Vitest ${word} hip` });
+    const hidden = await makeVideo({ category: "KNEE", title: `Vitest ${word} unpublished`, isPublished: false });
+    const kneeOnly = await accessOf(await makeClinic({ categories: ["KNEE"] }));
+    const found = ids(await searchUsableVideos(kneeOnly, word.toUpperCase(), 60));
+    expect(found).toEqual([knee.id]);
+    expect(found).not.toContain(hip.id);
+    expect(found).not.toContain(hidden.id);
+  });
+
+  it("finds every video in a category by the category's name, but never a category off the plan", async () => {
+    const list = await getCategoryList();
+    const kneeName = labelOf(list, "KNEE");
+    const hipName = labelOf(list, "HIP");
+    // Titles that do not hold the category's name, sorted first so the limit cannot push them out.
+    const knee = await makeVideo({ category: "KNEE", title: `!!! Vitest ${tag()}` });
+    const hip = await makeVideo({ category: "HIP", title: `!!! Vitest ${tag()}` });
+    const kneeOnly = await accessOf(await makeClinic({ categories: ["KNEE"] }));
+
+    const byKnee = await searchUsableVideos(kneeOnly, kneeName.toLowerCase(), 60);
+    expect(ids(byKnee)).toContain(knee.id);
+    expect(byKnee.every((v) => v.category === "KNEE" && v.isPublished)).toBe(true);
+
+    // The clinic does not have Hip: its name finds nothing from it.
+    const byHip = await searchUsableVideos(kneeOnly, hipName, 60);
+    expect(ids(byHip)).not.toContain(hip.id);
+    expect(byHip.every((v) => v.category === "KNEE")).toBe(true);
+  });
+
+  it("stays bounded, reads % as itself, and finds nothing for a closed clinic or an empty search", async () => {
+    const both = await accessOf(await makeClinic({ categories: ["KNEE", "HIP"] }));
+    expect((await searchUsableVideos(both, "e", 3)).length).toBeLessThanOrEqual(3);
+    expect(ids(await searchUsableVideos(both, `%${tag()}`, 60))).toEqual([]);
+    expect(await searchUsableVideos(both, "", 60)).toEqual([]);
+    const paused = await accessOf(await makeClinic({ status: "PAUSED" }));
+    expect(await searchUsableVideos(paused, "knee", 60)).toEqual([]);
   });
 });

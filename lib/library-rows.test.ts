@@ -10,6 +10,7 @@ import {
   VIDEO_ID_MAX_LENGTH,
   WATCH_PATH,
   readSearchQuery,
+  categoriesNamed,
   readWatchVideoId,
   showMostWatched,
   watchPageHref,
@@ -68,5 +69,20 @@ describe("the watch page's address", () => {
 
   it("bounds the More in list", () => {
     expect(MORE_IN_CATEGORY_LIMIT).toBe(30);
+  });
+});
+
+describe("categoriesNamed", () => {
+  const list = [
+    { value: "KNEE", label: "Knee" },
+    { value: "SPINE", label: "Orthopedic Spine" },
+  ];
+  it("matches part of a category's name, ignoring capitals", () => {
+    expect(categoriesNamed(list, "knee")).toEqual(["KNEE"]);
+    expect(categoriesNamed(list, "SPINE")).toEqual(["SPINE"]);
+    expect(categoriesNamed(list, "ortho")).toEqual(["SPINE"]);
+  });
+  it("matches nothing for a word in no name", () => {
+    expect(categoriesNamed(list, "ACL")).toEqual([]);
   });
 });

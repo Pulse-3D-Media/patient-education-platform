@@ -2,6 +2,7 @@ import type { Category } from "../categories";
 import type { ClinicAccess, PublishedCounts } from "../access";
 import type { CategoryDetails } from "../categories";
 import { getCategoryList } from "./category-config";
+import { categoriesNamed } from "../library-rows";
 import type { Chapter } from "../chapters";
 import { hasPlayableSource } from "../video";
 import { keepUnchangedFields, type GuardedVideoValues, type ShownVideoValues } from "../video-form-guard";
@@ -148,22 +149,40 @@ export async function listMoreInCategory(access: ClinicAccess, category: Categor
 
 /**
  * The search box in the library's top bar: the videos this clinic may use
- * whose title contains the words asked for, ignoring capitals, in the order
+ * whose title contains the words asked for, or whose category's name does
+ * (searching "knee" finds every knee video), ignoring capitals, in the order
  * lib/categories lists the categories and then by title. Bounded by `limit`.
  * The same access rule as every other list, in the query, so a search never
- * finds a video off the plan, unpublished, or a hidden placeholder. Empty,
- * without a query, when the clinic is not open or has no categories.
+ * finds a video off the plan, unpublished, or a hidden placeholder: a
+ * category matched by name still has to be on the plan. Empty, without a
+ * query, when the clinic is not open or has no categories.
+ *
+ * Nothing else is searched: a video has no description or other words of its
+ * own, and its staff notes are never shown to a clinic.
  */
 export async function searchUsableVideos(access: ClinicAccess, query: string, limit: number) {
   if (!access.open || access.categories.length === 0 || !query) return [];
+  // The category list is cached for the request (the search page has already read it), so this costs no extra read.
+  const list = await getCategoryList();
+  const namedCategories = categoriesNamed(list, query);
   const videos = await prisma.video.findMany({
-    // Prisma hands `contains` to Postgres's LIKE as it is, where % and _ mean "anything"; escaped here so a search for
-    // "%" finds a title with a % in it, not every title (the clinics search on /pulse does the same).
-    where: { ...usableClause(access), title: { contains: query.replace(/[\\%_]/g, "\\$&"), mode: "insensitive" } },
+    where: {
+      AND: [
+        usableClause(access),
+        {
+          OR: [
+            // Prisma hands `contains` to Postgres's LIKE as it is, where % and _ mean "anything"; escaped here so a search
+            // for "%" finds a title with a % in it, not every title (the clinics search on /pulse does the same).
+            { title: { contains: query.replace(/[\\%_]/g, "\\$&"), mode: "insensitive" } },
+            ...(namedCategories.length > 0 ? [{ category: { in: namedCategories } }] : []),
+          ],
+        },
+      ],
+    },
     orderBy: [{ title: "asc" }, { id: "asc" }],
     take: limit,
   });
-  return sortByLibraryOrder(videos, await getCategoryList());
+  return sortByLibraryOrder(videos, list);
 }
 
 /**

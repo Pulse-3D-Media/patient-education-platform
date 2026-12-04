@@ -47,6 +47,26 @@ export function activeAdminSection(pathname: string): AdminSection["href"] | nul
   return null;
 }
 
+/**
+ * Whether an address under /admin is drawn inside the admin frame (the side
+ * rail, the top bar and the row of pills, AdminChrome). The printable pages
+ * are not: the pamphlet (/admin/print/<code>) and a printed code's page
+ * (/admin/qr-codes/<id>) are meant for paper, and /admin/qr/<code> is a
+ * picture. Everything else under /admin is.
+ */
+export function adminPathHasFrame(pathname: string): boolean {
+  return !(under(pathname, "/admin/print") || under(pathname, "/admin/qr-codes") || under(pathname, "/admin/qr"));
+}
+
+/**
+ * Whether the failed-payment line (PaymentFailedNotice) belongs under the
+ * pills on this admin address: every admin page but Billing and its return
+ * page, which lead with the problem itself.
+ */
+export function adminPathShowsPaymentNotice(pathname: string): boolean {
+  return !under(pathname, "/admin/billing");
+}
+
 /** True when the address is this path or something beneath it ("/admin/people" and "/admin/people/anything", not "/admin/peoples"). */
 function under(pathname: string, path: string) {
   return pathname === path || pathname.startsWith(`${path}/`);

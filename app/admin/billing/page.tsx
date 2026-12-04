@@ -5,7 +5,6 @@ import { Suspense, type ReactNode } from "react";
 import { AdminsOnly } from "@/components/ui/AdminsOnly";
 import { PastDueReturnCheck } from "@/components/ui/PastDueReturnCheck";
 import { checkWithStripeAction } from "./actions";
-import { ClinicShell } from "@/components/ui/ClinicShell";
 import { PRIMARY_BUTTON } from "@/components/ui/styles";
 import { ADD_ANCHOR, ADD_PARAM, readSuggestedCategory } from "@/lib/add-to-plan";
 import { PULSE_CONTACT_URL } from "@/lib/brand";
@@ -86,9 +85,7 @@ export default async function BillingPage(props: BillingPageProps = {}) {
   // Members never see billing; it is an admin page.
   if (!clinic.isAdmin) {
     return (
-      <ClinicShell clinic={clinic}>
-        <AdminsOnly billing />
-      </ClinicShell>
+      <AdminsOnly billing />
     );
   }
 
@@ -130,7 +127,7 @@ export default async function BillingPage(props: BillingPageProps = {}) {
   const plainlyOpen = open && clinic.status === "ACTIVE";
 
   return (
-    <AdminFrame clinic={clinic} title="Billing" bare paymentNotice={false}>
+    <AdminFrame clinic={clinic} title="Billing" bare>
       {/* Past due: look at Stripe again when the admin comes back (from Stripe's invoice page, say), so the page is never stale. */}
       {clinic.status === "PAST_DUE" && <PastDueReturnCheck check={checkWithStripeAction} />}
       <div className="px-4 py-6 md:px-9 md:py-8">

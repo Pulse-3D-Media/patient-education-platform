@@ -8,15 +8,16 @@ Built by [Pulse 3D Media](https://www.pulse3dmedia.com).
 
 ## Status
 
-**Phase 1 done, Phase 2 in development.** Create a link, watch a video, link expires. Staff sign in with Clerk, a new sign-up sets up their own clinic (a Clerk organization), admins invite their team and mark who is a surgeon. Billing and real video hosting come next.
+**Phase 1 done, Phase 2 in development.** Create a link, watch a video, link expires. Staff sign in with Clerk, a new sign-up sets up their own clinic (a Clerk organization), admins invite their team and mark who is a surgeon. Billing (Stripe test mode only) and video hosting on Mux are built; what is still to come is in `docs/areas/product-scope.md`.
 
-## Three surfaces
+## Four surfaces
 
 | Route | Who it is for |
 |---|---|
 | `/watch/[code]` | The patient, on their own phone. No login, ever. |
 | `/library` | The surgeon, mid-consult. Browse and play on a tablet. |
-| `/admin` | The office manager (clinic admin). Create share links and QR codes, manage people. |
+| `/admin` | The office manager (clinic admin). Create share links and QR codes, manage people, billing and branding. |
+| `/pulse` | Pulse 3D staff only. The master dashboard. |
 
 ## Stack
 
@@ -24,16 +25,20 @@ Next.js (App Router) and TypeScript on Vercel, Postgres on Neon, Prisma for data
 
 ## Running it locally
 
-```bash
-npm install
-cp .env.example .env     # then fill in the values
-npx prisma migrate deploy   # build the tables, on a development or test database only (never production; see rule 3 in CLAUDE.md)
-npm run dev
-```
+Read `CLAUDE.md` first. Rule 3 in it decides how the database is touched, and the steps below follow it.
 
-`.env.example` lists the variables you need: two Neon connection strings, two Clerk keys, and two Stripe values (test mode only; the app runs without them, and refuses a live key). Real values never go in this repository.
+1. **Install the packages:** `npm install` (or `npm ci` for exactly what `package-lock.json` lists).
+2. **Make your `.env`:** copy `.env.example` to `.env` and fill in the values. `.env` is ignored by git and never committed. The two database strings in it are the Neon **`testing`** branch, never production. Production's strings live only in a separate file, `.env.release`, which nothing reads except `npm run on-production -- <command>`, and only Evan runs that, after reviewing a pull request.
+3. **Bring the testing database up to date:** `npx prisma migrate deploy`. This only applies migrations already committed in `prisma/migrations`. Never run `prisma migrate dev`, `prisma migrate reset` or `prisma db push` against any shared database: they can rewrite or wipe it. How a new migration is written (with `prisma migrate diff`, without connecting to anything) is in `docs/areas/database-and-migrations.md`.
+4. **Start the app:** `npm run dev`, then open http://localhost:3000.
 
-`npm test` runs the tests against a separate test database: a local PostgreSQL copy for everyday runs, or the Neon `testing` branch (see `docs/areas/tests.md`). Never production: the test setup refuses it.
+Most settings are optional on your own computer: with the Stripe, Mux, Resend or alert values empty, the matching feature stays off and the rest of the app still runs. Stripe is test mode only, and the app refuses a live key.
+
+### Tests
+
+`npm test` runs the tests against a separate test database, named by `TEST_DATABASE_URL` in a file of its own, `.env.test` (also ignored by git): a local PostgreSQL copy for everyday runs, or the Neon `testing` branch for a last run before a release. The test setup refuses to start if that address could be production, and that refusal is never worked around. Setting up the local copy is described in `docs/areas/tests.md`.
+
+Before calling a change done: `npm run lint`, `npx tsc --noEmit`, `npm test` and `npm run build`.
 
 ## Conventions
 

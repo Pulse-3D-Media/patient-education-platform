@@ -63,3 +63,7 @@ Both are Server Actions in `app/admin/office-actions.ts` with the Create link ga
 The office is emailed when a request is made, following the paused-link email exactly: every office admin, each a copy of their own, at most ten per clinic per UTC day, an address from a trusted origin to `/admin?item=office-<id>`, and only a one-word reason in the log (`lib/office-request-email.ts`).
 **It is never a history:** a request with a link made or dismissed leaves the list at once and is never shown on the clinic side again, an open one drops off after seven days, and no number of requests is shown anywhere or added to the Pulse reports.
 This sits beside the decision of 2026-11-20, "no front-desk list of sent links", which still stands: this lists only requests waiting for the office, never links that were sent.
+
+**While an admin page is being read** (added 2026-12-04), `app/admin/loading.tsx` draws the same frame the page would (the side rail and the row of pills, in the clinic's look) with a few still grey blocks and "Loading" for screen readers, so moving between admin pages keeps the rail and pills in place.
+The clinic comes from the same cached read the admin layout already made, for looks only; someone who is not an admin, or a clinic that cannot be read, gets the grey blocks with no frame.
+No plan, price or billing detail, no spinner and no pulsing.

@@ -303,7 +303,7 @@ export function OwnerForm({ clinicId, people, ownerUserId }: { clinicId: string;
           ))}
         </select>
       </div>
-      <div className="flex flex-wrap items-center gap-3">
+      <div className="flex min-w-0 flex-col items-start gap-2">
         <SaveButton pending={pending} label="Make account owner" />
         <Outcome state={state} />
       </div>
@@ -447,7 +447,7 @@ export function InviteOwnerForm({ clinicId }: { clinicId: string }) {
         </label>
         <input id="ownerEmail" name="email" type="email" required autoComplete="off" placeholder="name@hospital.org" className={INPUT} />
       </div>
-      <div className="flex flex-wrap items-center gap-3">
+      <div className="flex min-w-0 flex-col items-start gap-2">
         <SaveButton pending={pending} label="Send invitation with admin" />
         <Outcome state={state} />
       </div>
@@ -459,7 +459,7 @@ export function InviteOwnerForm({ clinicId }: { clinicId: string }) {
 export function OpenAfterSetupForm({ clinicId, ready }: { clinicId: string; ready: boolean }) {
   const { state, pending, form } = useKeptForm(openAfterSetupAction);
   return (
-    <form {...form} className="flex flex-wrap items-center gap-3">
+    <form {...form} className="flex min-w-0 flex-col items-start gap-2">
       <input type="hidden" name="clinicId" value={clinicId} />
       <button type="submit" disabled={pending || !ready} className={`${PRIMARY_BUTTON} h-11`}>
         {pending ? "Opening..." : "Open the clinic"}
@@ -473,7 +473,7 @@ export function OpenAfterSetupForm({ clinicId, ready }: { clinicId: string; read
 export function RevokeOwnerInvitationForm({ clinicId, invitationId }: { clinicId: string; invitationId: string }) {
   const { state, pending, form } = useKeptForm(revokeOwnerInvitationAction);
   return (
-    <form {...form} className="flex flex-wrap items-center gap-3">
+    <form {...form} className="flex min-w-0 flex-col items-start gap-2">
       <input type="hidden" name="clinicId" value={clinicId} />
       <input type="hidden" name="invitationId" value={invitationId} />
       <SaveButton pending={pending} label="Revoke owner invitation" />

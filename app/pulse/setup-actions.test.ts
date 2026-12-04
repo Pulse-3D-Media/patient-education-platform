@@ -4,7 +4,7 @@ import { prisma } from "@/lib/db/client";
 import { setupGaps } from "@/lib/clinic-setup";
 import { fakeClerk } from "@/lib/testing/fake-clerk";
 import * as ownerEmail from "@/lib/owner-email";
-import { checkSeats } from "@/lib/seat-changes";
+import { ORGANIZATION_GONE, checkSeats } from "@/lib/seat-changes";
 import { inviteOwnerAction, openAfterSetupAction, revokeOwnerInvitationAction, setManagedAction, setOwnerAction, setPlanAction } from "./actions";
 
 /**
@@ -121,7 +121,7 @@ describe("the guided set-up's actions", () => {
     const { clinicId, orgId } = await makeClinic({ owner: null });
     fakeClerk.signIn(STAFF, null);
 
-    expect((await inviteOwnerAction(null, form({ clinicId, email: "boss@example.test" })))?.error).toBeTruthy();
+    expect((await inviteOwnerAction(null, form({ clinicId, email: "boss@example.test" })))?.error).toBe("This clinic has no free seat. Raise the seats in the Plan step first.");
     expect(fakeClerk.invitations(orgId)).toHaveLength(0);
     expect((await inviteOwnerAction(null, form({ clinicId, email: "not an email" })))?.error).toContain("email address");
 
@@ -288,5 +288,30 @@ describe("the owner invitation, accepted (Evan, 2026-12-03: automatic)", () => {
       await expect(inviteOwnerAction(null, form({ clinicId, email: "x@example.test" }))).rejects.toMatchObject({ digest: expect.stringContaining("404") });
     }
     expect(fakeClerk.invitations(orgId).filter((one) => one.status === "pending")).toHaveLength(1);
+  });
+});
+
+describe("a clinic whose Clerk organization no longer exists", () => {
+  it("says so plainly, instead of 'try again', when inviting or making an owner, and changes nothing", async () => {
+    const { clinicId, orgId } = await makeClinic({ owner: null });
+    fakeClerk.signIn(STAFF, null);
+    await setPlanAction(null, form({ clinicId, categories: [await anyCategory()], surgeonSeats: "5" }));
+    fakeClerk.deleteOrgOutsideTheApp(orgId);
+
+    expect(await inviteOwnerAction(null, form({ clinicId, email: "boss@example.test" }))).toEqual({ error: ORGANIZATION_GONE });
+    expect(await setOwnerAction(null, form({ clinicId, ownerUserId: user() }))).toEqual({ error: ORGANIZATION_GONE });
+    expect(await prisma.seatInvitation.count({ where: { clinicId } })).toBe(0);
+    expect(await ownerOf(clinicId)).toBeNull();
+    expect(await prisma.clinic.count({ where: { id: clinicId } })).toBe(1);
+  });
+
+  it("still says 'try again' when Clerk is only down", async () => {
+    const { clinicId } = await makeClinic({ owner: null });
+    fakeClerk.signIn(STAFF, null);
+    await setPlanAction(null, form({ clinicId, categories: [await anyCategory()], surgeonSeats: "5" }));
+    fakeClerk.failReads = true;
+    const refused = await inviteOwnerAction(null, form({ clinicId, email: "boss@example.test" }));
+    expect(refused?.error).toBeTruthy();
+    expect(refused?.error).not.toBe(ORGANIZATION_GONE);
   });
 });

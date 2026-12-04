@@ -6,8 +6,10 @@ import { getClinicForPulse } from "@/lib/db/clinics";
 import { getSeatSummary } from "@/lib/db/seats";
 import { getSettings } from "@/lib/db/settings";
 import { setupGaps } from "@/lib/clinic-setup";
+import { SECONDARY_BUTTON } from "@/components/ui/styles";
+import { organizationExists } from "@/lib/people";
 import { requirePulseStaff } from "@/lib/pulse";
-import { checkSeats } from "@/lib/seat-changes";
+import { ORGANIZATION_GONE, checkSeats } from "@/lib/seat-changes";
 import { seatSummary } from "@/lib/seats";
 import { StatusBadge } from "../../../ui";
 import { SetupChecklist } from "./SetupChecklist";
@@ -43,6 +45,7 @@ export default async function ClinicSetupPage({ params }: PageProps<"/pulse/clin
 
   // Brings the seats into line first (an accepted invitation becomes a seat; an owner who left is cleared). Null when Clerk cannot be read.
   const board = clinic.clerkOrgId ? await checkSeats(clinic.id).catch(() => null) : null;
+  const orgGone = clinic.clerkOrgId && !board ? (await organizationExists(clinic.clerkOrgId)) === false : false;
   const [settings, availability, list, storedSeats] = await Promise.all([getSettings(), getCategoryAvailability(), getCategoryList(), getSeatSummary(clinic.id)]);
   const seats = board?.summary ?? storedSeats ?? seatSummary(clinic.surgeonSeats, 0);
 
@@ -80,6 +83,9 @@ export default async function ClinicSetupPage({ params }: PageProps<"/pulse/clin
           <div className="mt-1 flex flex-wrap items-center gap-3">
             <h1 className="text-2xl font-semibold sm:text-3xl">Set up {clinic.name}</h1>
             <StatusBadge status={clinic.status} />
+            <Link href={`/pulse/clinics/${clinic.id}`} className={`${SECONDARY_BUTTON} h-10 sm:ml-auto`}>
+              Back to the clinic&apos;s page
+            </Link>
           </div>
           <SetupChecklist gaps={gaps} open={openByHand} />
         </header>
@@ -123,7 +129,9 @@ export default async function ClinicSetupPage({ params }: PageProps<"/pulse/clin
 
             <Step number={4} title="Account owner" done={!gaps.includes("owner")}>
               <div className="flex flex-col gap-5">
-                {people === null ? (
+                {orgGone ? (
+                  <p className="text-[15px] text-[#f3b94d]">{ORGANIZATION_GONE}</p>
+                ) : people === null ? (
                   <p className="text-[15px] text-[#f3b94d]">Could not read this clinic&apos;s people from Clerk right now. Reload in a moment.</p>
                 ) : owner ? (
                   <p className="text-[15px] text-[#bfbfbf]">Owner now: {owner.name} ({owner.email}).</p>

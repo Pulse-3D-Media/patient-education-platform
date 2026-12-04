@@ -30,6 +30,7 @@ import {
   revokeInvitationInClerk,
   sendInvitationFromClerk,
   setRoleInClerk,
+  organizationExists,
   clearOwnerInviteMark,
   type OpenInvitation,
   type Person,
@@ -132,6 +133,14 @@ function logFailure(what: string, error: unknown) {
 }
 
 const byAdmin = (actor: Actor) => `${actor.name} (clinic admin)`;
+
+/** Said, in place of "try again", when the clinic's organization no longer exists in Clerk: it will never come back. */
+export const ORGANIZATION_GONE = "This clinic's organization no longer exists in Clerk, so nobody can be invited or made owner.";
+
+/** ORGANIZATION_GONE when Clerk says the organization is gone, otherwise the sentence given. Asked only after a failed read. */
+async function goneOr(orgId: string, otherwise: string): Promise<string> {
+  return (await organizationExists(orgId)) === false ? ORGANIZATION_GONE : otherwise;
+}
 
 /** The clinic and its organization, or a refusal. */
 async function clinicFor(clinicId: string) {
@@ -254,7 +263,7 @@ async function invite(
     }
   } catch (error) {
     logFailure("could not read the clinic's people before inviting", error);
-    return { ok: false, message: NOT_SAVED };
+    return { ok: false, message: await goneOr(clinic.orgId, NOT_SAVED) };
   }
 
   let hold = await holdSeatForInvitation(args.clinicId);
@@ -267,7 +276,11 @@ async function invite(
     });
     if (board && board.released > 0) hold = await holdSeatForInvitation(args.clinicId);
   }
-  if (!hold.held) return { ok: false, message: hold.scheduledSeats !== undefined ? scheduledSeatsMessage(hold.scheduledSeats) : seatsFullMessage(hold.summary) };
+  if (!hold.held) {
+    // Pulse staff on the guided set-up set the plan themselves, so they are told where, not to go to Billing.
+    if (inviter.ownerInvitedBy) return { ok: false, message: "This clinic has no free seat. Raise the seats in the Plan step first." };
+    return { ok: false, message: hold.scheduledSeats !== undefined ? scheduledSeatsMessage(hold.scheduledSeats) : seatsFullMessage(hold.summary) };
+  }
 
   let invitationId: string;
   try {
@@ -846,7 +859,7 @@ export async function setOwnerByStaff(args: { clinicId: string; toUserId: unknow
   if (!clinic) return { ok: false, message: "This clinic has no Clerk organization, so it has no people to choose from." };
 
   const member = await memberOf(clinic.orgId, typeof args.toUserId === "string" ? args.toUserId : "");
-  if (member === null) return { ok: false, message: "Could not reach Clerk to check that person. Nothing was changed. Try again in a moment." };
+  if (member === null) return { ok: false, message: await goneOr(clinic.orgId, "Could not reach Clerk to check that person. Nothing was changed. Try again in a moment.") };
   if (member === "not-a-member") return { ok: false, message: "That person is not a member of this clinic." };
 
   // Two steps: admin on in Clerk (when needed), then the owner on our row. If the second fails after the

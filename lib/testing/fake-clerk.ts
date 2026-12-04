@@ -121,6 +121,15 @@ class FakeClerk {
     for (const member of members) this.addMember(orgId, member);
   }
 
+  /** Organizations deleted in Clerk: every read about one answers 404, as real Clerk does. */
+  private gone = new Set<string>();
+
+  /** An organization deleted in Clerk, behind the app's back (an old test clinic's, say). */
+  deleteOrgOutsideTheApp(orgId: string) {
+    this.orgs.delete(orgId);
+    this.gone.add(orgId);
+  }
+
   private org(orgId: string) {
     const org = this.orgs.get(orgId);
     if (!org) throw new Error("fake Clerk: no such organization");
@@ -242,8 +251,15 @@ class FakeClerk {
 
   clerkClient = async () => ({
     organizations: {
+      getOrganization: (params: { organizationId: string }) => this.read(() => {
+        if (this.failReads) throw new Error("fake Clerk: reads are failing");
+        const org = this.orgs.get(params.organizationId);
+        if (!org) throw notFound();
+        return { id: params.organizationId, name: org.name };
+      }),
       getOrganizationMembershipList: (params: { organizationId: string; userId?: string[]; limit?: number; offset?: number }) => this.read(() => {
         if (this.failReads) throw new Error("fake Clerk: reads are failing");
+        if (this.gone.has(params.organizationId)) throw notFound();
         const org = this.orgs.get(params.organizationId);
         const all = (org?.members ?? []).filter((member) => !params.userId || params.userId.includes(member.userId));
         const offset = params.offset ?? 0;

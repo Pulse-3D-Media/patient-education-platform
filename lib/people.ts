@@ -275,6 +275,30 @@ export async function clearOwnerInviteMark(clerkOrgId: string, userId: string) {
   );
 }
 
+/**
+ * True when Clerk answered "not found" (a 404), as for an organization that was deleted in Clerk, rather than
+ * failing to answer. askClerk wraps the failure, so the answer is on the error itself or on its cause.
+ */
+export function isClerkNotFound(error: unknown): boolean {
+  const statusOf = (value: unknown) => (typeof value === "object" && value !== null ? (value as { status?: unknown }).status : undefined);
+  return statusOf(error) === 404 || statusOf(typeof error === "object" && error !== null ? (error as { cause?: unknown }).cause : undefined) === 404;
+}
+
+/**
+ * Whether this organization still exists in Clerk: false when Clerk says it does not (deleted, say an old test
+ * clinic's), true when it does, null when Clerk could not be asked. Read only, to tell "gone for good" from
+ * "try again in a minute".
+ */
+export async function organizationExists(clerkOrgId: string): Promise<boolean | null> {
+  const client = await clerkClient();
+  try {
+    await askClerk(client.organizations.getOrganization({ organizationId: clerkOrgId }), "the clinic's organization");
+    return true;
+  } catch (error) {
+    return isClerkNotFound(error) ? false : null;
+  }
+}
+
 /** Switch one member's role between admin and member. */
 export async function setRoleInClerk(clerkOrgId: string, userId: string, role: Role) {
   const client = await clerkClient();

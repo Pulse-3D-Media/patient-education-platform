@@ -90,7 +90,9 @@ const CLINIC_NAME_LIMIT = 120;
 async function clinicFromForm(formData: FormData) {
   const clinicId = String(formData.get("clinicId") ?? "").trim();
   if (!clinicId) return null;
-  return getClinicForPulse(clinicId);
+  const clinic = await getClinicForPulse(clinicId);
+  // A deleted clinic counts as gone for every form here (lib/clinic-deletion.ts): nothing can change it or add to its Notes.
+  return clinic && !clinic.deletedAt ? clinic : null;
 }
 
 /** Tell Next.js this clinic's page and the clinics table have changed. */

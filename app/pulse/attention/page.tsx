@@ -56,6 +56,14 @@ export default async function PulseAttentionPage() {
               ))}
             </Group>
 
+            <Group title="Clinic deletion unfinished" total={data.deletions.total} shown={data.deletions.rows.length} moreHref="/pulse">
+              {data.deletions.rows.map((d) => (
+                <Row key={d.clinicId} href={`/pulse/clinics/${d.clinicId}`} title="Deleted clinic">
+                  Deleted {formatDate(d.deletedAt)}. Still to do: {[!d.stripeDoneAt && "Stripe", !d.clerkDoneAt && "Clerk"].filter(Boolean).join(" and ")}. Try again on its page.
+                </Row>
+              ))}
+            </Group>
+
             <Group title="Stuck video uploads" total={data.uploads.total} shown={data.uploads.rows.length} moreHref="/pulse/videos">
               {data.uploads.rows.map((v) => (
                 <Row key={v.id} href={`/pulse/videos/${v.id}`} title={v.title}>

@@ -332,6 +332,13 @@ class FakeClerk {
           this.removeMember(params.organizationId, params.userId);
           return {};
         }),
+      // Deleting a clinic on /pulse (lib/clinic-deletion.ts). An organization that is not there answers not found, as Clerk does.
+      deleteOrganization: async (organizationId: string) =>
+        this.write("deleteOrg", organizationId, "", () => {
+          if (!this.orgs.has(organizationId) || this.gone.has(organizationId)) throw notFound();
+          this.orgs.delete(organizationId);
+          return { id: organizationId, deleted: true };
+        }),
       // The clinic's name and logo (lib/organization.ts), written from /admin/branding.
       updateOrganization: async (organizationId: string, params: { name?: string }) =>
         this.write("rename", organizationId, params.name ?? "", () => {

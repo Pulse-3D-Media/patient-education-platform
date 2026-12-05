@@ -420,15 +420,18 @@ export async function getQrCodeByCode(code: string) {
       senderFallbackName: true,
       retiredAt: true,
       video: true,
-      clinic: { select: PATIENT_CLINIC_FIELDS },
+      clinic: { select: { ...PATIENT_CLINIC_FIELDS, deletedAt: true } },
     },
   });
-  if (!qr) return null;
+  // A deleted clinic's printed code is answered like a code nobody has, with no clinic name (lib/clinic-deletion.ts).
+  if (!qr || qr.clinic.deletedAt) return null;
+  const { deletedAt: _deleted, ...clinic } = qr.clinic; // the page gets the name and look only
+  void _deleted;
   const seat = await prisma.seatAllocation.findUnique({
     where: { clinicId_clerkUserId: { clinicId: qr.clinicId, clerkUserId: qr.senderUserId } },
     select: { displayName: true },
   });
-  return { ...qr, senderName: seat ? effectiveSenderName(seat.displayName, qr.senderFallbackName) : null };
+  return { ...qr, clinic, senderName: seat ? effectiveSenderName(seat.displayName, qr.senderFallbackName) : null };
 }
 
 /** One printed code as the clinic's /pulse page shows it: read-only, with how many links it handed out. */

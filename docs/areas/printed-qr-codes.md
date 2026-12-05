@@ -73,3 +73,4 @@ Read the top of `lib/qr-code.ts` first.
   Both `/q/<code>` and the issue route are never cached (`force-dynamic`, `no-store`), carry `X-Robots-Tag: noindex` (`next.config.ts`), and nothing links to them or prefetches them.
 - **What it does not protect against:** anyone holding the paper can watch that one procedure, which is what printing it is for.
   The links it hands out have the limits every link has (see "The video boundary").
+A printed code of a clinic deleted on `/pulse` is retired by the deletion and answered like a code nobody has, with no clinic name (see "Deleting a clinic" in `docs/areas/pulse-dashboard-and-reports.md`).

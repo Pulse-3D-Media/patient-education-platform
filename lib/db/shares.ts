@@ -613,10 +613,18 @@ export const PATIENT_CLINIC_FIELDS = { name: true, logoUrl: true, phone: true, b
 export async function getShareByCode(code: string) {
   // A short old code is answered like a code that does not exist (lib/share-link.ts).
   if (!isAcceptedShareCode(code)) return null;
-  return prisma.share.findUnique({
+  const share = await prisma.share.findUnique({
     where: { code },
-    include: { video: true, clinic: { select: PATIENT_CLINIC_FIELDS } },
+    include: { video: true, clinic: { select: { ...PATIENT_CLINIC_FIELDS, deletedAt: true } } },
   });
+  // A deleted clinic's link is answered like a link nobody has: the calm
+  // "We couldn't find this link" page, with no clinic name or logo
+  // (lib/clinic-deletion.ts). Its expiry was also moved to the deletion.
+  if (!share || share.clinic.deletedAt) return null;
+  // The patient page gets the clinic's name and look only, nothing internal.
+  const { deletedAt: _deleted, ...clinic } = share.clinic;
+  void _deleted;
+  return { ...share, clinic };
 }
 
 /** What recordSharePlay() did: counted the play (and whether it was the link's first), or why it wrote nothing. */
@@ -850,7 +858,7 @@ const RENEWAL_REQUEST_FIELDS = {
   renewalRequestedAt: true,
   senderName: true,
   video: { select: { title: true, isPublished: true } },
-  clinic: { select: { id: true, name: true, clerkOrgId: true } },
+  clinic: { select: { id: true, name: true, clerkOrgId: true, deletedAt: true } },
 } as const;
 
 /**
@@ -926,7 +934,8 @@ export type RenewalRequestOutcome =
 export async function requestShareRenewal(code: string, now: Date = new Date()): Promise<RenewalRequestOutcome> {
   if (!isAcceptedShareCode(code)) return { kind: "refused", reason: "no-such-link" };
   const [settings, share] = await Promise.all([getSettings(), prisma.share.findUnique({ where: { code }, select: RENEWAL_REQUEST_FIELDS })]);
-  if (!share) return { kind: "refused", reason: "no-such-link" };
+  // A deleted clinic's link is answered like a link nobody has (lib/clinic-deletion.ts).
+  if (!share || share.clinic.deletedAt) return { kind: "refused", reason: "no-such-link" };
 
   const allowed = renewalsAllowed(settings);
   const state = renewalState(share, allowed, now);
@@ -950,6 +959,7 @@ export async function requestShareRenewal(code: string, now: Date = new Date()):
         expiresAt: { lte: now },
         renewalsUsed: { lt: allowed },
         video: { isPublished: true },
+        clinic: { deletedAt: null }, // a deleted clinic is never asked to turn a link back on
         OR: [{ renewalRequestedAt: null }, { renewalRequestedAt: { lte: new Date(now.getTime() - RENEWAL_REQUEST_GAP_MS) } }],
       },
       // The tally for the Pulse reports goes up in the same write, so it counts

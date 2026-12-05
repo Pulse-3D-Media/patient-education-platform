@@ -41,6 +41,7 @@ const CLINIC_FIELDS = {
   id: true,
   name: true,
   clerkOrgId: true,
+  deletedAt: true,
   status: true,
   graceEndsAt: true,
   practiceType: true,
@@ -123,6 +124,11 @@ export async function getClinicByClerkOrgId(clerkOrgId: string) {
  */
 export async function upsertClinicForClerkOrg(clerkOrgId: string, details: ClerkOrgDetails) {
   const existing = await getClinicByClerkOrgId(clerkOrgId);
+
+  // A clinic deleted on /pulse whose organization Clerk has not deleted yet:
+  // a former member's visit lands here and changes nothing (Clerk's name and
+  // logo are never copied back). The clinic is closed, so they are shut out.
+  if (existing?.deletedAt) return existing;
 
   // Clerk's copy of the name was typed into Clerk's own form, where our rules
   // do not run, so it is put through the same rule an office admin's rename

@@ -88,8 +88,9 @@ export async function exportClinicData(clinicId: string, staffName: string, now 
         setupDone: true,
         setupReminder: true,
         setupReminderAt: true,
+        deletedAt: true,
         pricingVersion: { select: { version: true } },
-      });
+      }, { includeDeleted: true });
       if (!clinic) return null;
 
       const where = { clinicId };

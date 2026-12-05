@@ -28,18 +28,25 @@ import type { Prisma } from "@prisma/client";
  * In a file of its own so the overlap test can wrap it
  * (clinics.race.test.ts).
  *
- * Returns null when no clinic has that id.
+ * Returns null when no clinic has that id, and also when the clinic has been
+ * deleted on /pulse (Clinic.deletedAt, lib/clinic-deletion.ts): a deleted
+ * clinic counts as gone for every writer, so nothing can change or reopen
+ * it. The deletion is checked AFTER the lock is held, so a save that was
+ * waiting behind the deletion sees it. Only the deletion itself and the
+ * data export pass includeDeleted.
  */
 export async function readClinicLocked<S extends Prisma.ClinicSelect>(
   tx: Prisma.TransactionClient,
   clinicId: string,
   select: S,
+  options: { includeDeleted?: boolean } = {},
 ): Promise<Prisma.ClinicGetPayload<{ select: S }> | null> {
-  const rows = await tx.$queryRaw<{ id: string }[]>`
-    SELECT "id"
+  const rows = await tx.$queryRaw<{ id: string; deletedAt: Date | null }[]>`
+    SELECT "id", "deletedAt"
     FROM "Clinic"
     WHERE "id" = ${clinicId}
     FOR NO KEY UPDATE`;
   if (rows.length === 0) return null;
+  if (rows[0].deletedAt !== null && !options.includeDeleted) return null;
   return tx.clinic.findUnique({ where: { id: clinicId }, select }) as Promise<Prisma.ClinicGetPayload<{ select: S }> | null>;
 }

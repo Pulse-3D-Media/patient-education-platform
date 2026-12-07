@@ -5,7 +5,8 @@ import { auth } from "@clerk/nextjs/server";
 import { headers } from "next/headers";
 import { errorKind } from "@/lib/error-kind";
 import { freeSeatsNote } from "@/lib/seat-changes";
-import { ALREADY_SUBSCRIBED, checkPayment, startCheckout } from "@/lib/checkout";
+import { ALREADY_SUBSCRIBED, checkPayment, startCheckout, type CheckPaymentResult } from "@/lib/checkout";
+import { CheckBrake } from "@/lib/check-brake";
 import { readPlanSelection } from "@/lib/checkout-rules";
 import { getCategoryList } from "@/lib/db/category-config";
 import { ADMIN_CHECK_UNREACHABLE, confirmAdminWithClerk, getBillingClinicId } from "@/lib/clinic";
@@ -157,6 +158,21 @@ async function checkoutFor(formData: FormData, flow: CheckoutFlow): Promise<Chec
  * It cannot open anything by itself; it runs the same rules the webhook
  * runs, on what Stripe says. Safe to press any number of times.
  */
+
+/**
+ * One look at Stripe per clinic per ten seconds, shared by Check again and
+ * Check with Stripe (lib/check-brake.ts). A press inside the window gets the
+ * answer of the look that already ran, so it never shows a failure the
+ * brake caused. It lives in this server instance's memory: each running
+ * instance brakes on its own, so it is a brake, not a guarantee.
+ */
+const stripeCheckBrake = new CheckBrake<CheckPaymentResult>();
+
+/** Ask Stripe for this clinic, unless it was asked in the last ten seconds. Called only after the admin and clinic check. */
+function checkPaymentBraked(clinicId: string) {
+  return stripeCheckBrake.run(clinicId, () => checkPayment({ clinicId, gateway: stripeGateway, fetchSubscription: fetchSubscriptionSnapshot }));
+}
+
 /** confirmed: the record now says the payment went through (the confirming screen's quick checks stop on it). */
 export type CheckPaymentState = { message?: string; error?: string; confirmed?: boolean } | null;
 
@@ -165,7 +181,7 @@ export async function checkPaymentAction(): Promise<CheckPaymentState> {
   if (!clinicId) return { error: "Only your clinic's office admins can do this." };
 
   try {
-    const result = await checkPayment({ clinicId, gateway: stripeGateway, fetchSubscription: fetchSubscriptionSnapshot });
+    const { answer: result } = await checkPaymentBraked(clinicId);
     revalidatePath("/admin/billing");
     revalidatePath("/admin/billing/return");
     return { message: result.message, confirmed: result.status === "ACTIVE" };
@@ -406,7 +422,7 @@ export async function checkWithStripeAction(): Promise<BillingActionState> {
   if (!clinicId) return { error: "Only your clinic's office admins can do this." };
 
   try {
-    await checkPayment({ clinicId, gateway: stripeGateway, fetchSubscription: fetchSubscriptionSnapshot });
+    await checkPaymentBraked(clinicId);
     revalidatePath("/admin/billing");
     return { message: "Checked with Stripe. This page shows where things stand now." };
   } catch (error) {

@@ -61,12 +61,13 @@ Added on 2026-12-04 (plan row D8, the export half; deleting is the section below
 A clinic's page has **Download clinic data** in its header, for when a clinic asks Pulse to hand over what the platform holds about it.
 It is a plain download link to a route handler, `app/pulse/clinics/[id]/export/route.ts`, not a Server Action, and it checks Pulse staff on every request; anyone else gets a plain 404 and nothing is read.
 The file is one JSON file (several lists of different shapes, and no zip package), named `clinic-data-<end of the clinic's id>-<UTC day>.json`, with no clinic name in the name.
-It holds what our database keeps about the clinic: the clinic row, its billing record and accepted plans, what became of its Stripe notifications, its seats and open invitations, its links, its printed QR codes, its library hearts and plays, its office requests and its Notes log (`exportClinicData()` in `lib/db/clinic-export.ts`).
+It holds what our database keeps about the clinic: the clinic row, its billing record and accepted plans, what became of its Stripe notifications, its seats and open invitations, its links, its printed QR codes, its library hearts and plays and its office requests (`exportClinicData()` in `lib/db/clinic-export.ts`).
 It never holds a share link's code or a printed QR code's code (each is named by the end of its row id, as the Links tab does), `QrCode.liveKey`, the old `Clinic.notes` box, the Stripe customer and subscription ids, a playback address or a secret.
 People are their Clerk user id plus the name patients see, when one was set; names and email addresses stay in Clerk and are not read for the file.
 Nothing about a patient is in it, because none is stored.
 Each list is the newest 5,000 rows (`EXPORT_ROW_LIMIT`) with its full count beside it and `truncated: true` past that; a list cut short means the rest has to be pulled by hand.
-The Notes log is internal to Pulse and is in the file, so staff read the file before sending it on.
+The clinic's Notes log is left out of the file, because it holds Pulse staff's own remarks rather than the clinic's data (Evan, 2026-12-07).
+The file still holds a few fields Pulse staff wrote about the clinic, such as the status reason and who changed the status, so staff read the file before sending it on.
 Each download writes "Clinic data downloaded on /pulse by <staff> (<UTC day> UTC)." in the clinic's Notes, under the clinic's row lock and after every read succeeded, and only when the newest entry is not already that sentence, so a double press, two tabs or a retry on the same day log once.
 Nothing is asked of Clerk, Stripe or Mux; Mux holds nothing per clinic.
 

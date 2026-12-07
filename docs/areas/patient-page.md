@@ -10,6 +10,13 @@ No account, no email, no app to install, no consent screen, no cookie banner bef
 One procedure, the clinic's name (and logo), calm plain language, large controls, and nothing else: no navigation, no related videos, no sales, no link to anywhere but play.
 **One box comes before the video (decided by Evan and Van at the huddle on 2026-10-08, reversing the earlier rule that the page had no second confirmation and no box to tick):** just above the video, unticked, "I understand this video is for education only. It is not medical advice, and I will ask my doctor about anything I am unsure of." (`DISCLAIMER` in `lib/education-note.ts`, which keeps the words and their version together, so changing the words means changing the version).
 It is a checkbox on the page, never a separate screen or a popup, and it never mentions consent.
+
+**The browser tab names the state, in calm fixed words** (2026-12-07).
+Ready to watch: "Your procedure video" (`PATIENT_TITLE_READY` in `app/watch/PatientPage.tsx`).
+Paused: "This link has paused" (`PATIENT_TITLE_PAUSED`).
+Every other state (expired, not available, not found, a printed code no longer in use) uses its own heading, and the calm error and not-found pages do the same (`CalmFrame`).
+The title is a `<title>` drawn by the page itself, which React moves into the head, so it costs no extra request, and the root layout sets no title of its own for it to clash with.
+A tab title never holds a share code, a printed code, a clinic's detail or anything about a patient.
 The video stays frozen until it is ticked, and the server enforces that: the page's HTML carries no playable address (a still at most, `posterForVideo()`), and ticking posts to `POST /watch/<code>/accept` (a route, so the Vercel rule covers it), which records the tick on the link and only then hands out the video (see "The disclaimer record").
 Play (a plain white circle with the triangle, no words on screen) is drawn dimmed until then, and says "Tick the box above to play" to a screen reader.
 **Once ticked, the box folds away** (it cannot be unticked; a reload brings it back, unticked) and Play turns from dimmed to ready as soon as the video has arrived.

@@ -46,6 +46,15 @@ import { LinkDeadline } from "./LinkDeadline";
  * the player says so in plain words, with the clinic's number when one is on
  * file. A browser that runs scripts never shows it.
  */
+/** The browser tab's name while the video is ready to watch. Calm, fixed words. */
+export const PATIENT_TITLE_READY = "Your procedure video";
+
+/**
+ * The browser tab's name on a paused link (whose page has no heading of its own,
+ * the "ask my clinic" piece says it). The other states use their heading.
+ */
+export const PATIENT_TITLE_PAUSED = "This link has paused";
+
 export function PatientViewer({
   look,
   clinicName,
@@ -75,6 +84,8 @@ export function PatientViewer({
   const length = describeDuration(video.durationSeconds);
   return (
     <main className={`flex min-h-dvh flex-col bg-white text-[#12202a] ${look.fontClass}`} style={look.style}>
+      {/* The browser tab's name. React moves it into the page's head. Fixed words: never the code, a clinic's detail or a patient. */}
+      <title>{PATIENT_TITLE_READY}</title>
       {/* Open the connection to where the video will come from while the patient reads and ticks the box, so the
           tick's answer is not followed by a fresh look-up and handshake. React moves these into the page's head.
           A host name only: nothing here says which video, and nothing here plays. */}
@@ -195,6 +206,7 @@ export function Unavailable({
   look,
   icon,
   heading,
+  title,
   body,
   note,
   children,
@@ -202,12 +214,15 @@ export function Unavailable({
   look: Look;
   icon: ReactNode;
   heading?: string;
+  /** The browser tab's name; the heading when not given. Fixed words only, never the code. */
+  title?: string;
   body?: string;
   note?: string;
   children?: ReactNode;
 }) {
   return (
     <main className={`flex min-h-dvh flex-col bg-white text-[#12202a] ${look.fontClass}`} style={look.style}>
+      <title>{title ?? heading}</title>
       <BrandBand />
       <div className="flex flex-1 flex-col items-center justify-center px-8 pb-10 pt-[46px] text-center">
         <div className="flex h-[66px] w-[66px] items-center justify-center rounded-full bg-[#eef1f4] text-[#52616a]">{icon}</div>

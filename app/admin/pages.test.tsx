@@ -958,6 +958,9 @@ describe("a paused link a patient has asked about", () => {
     // Labelled as the surgeon, so the name is never read as a patient's.
     expect(html).toMatch(/>Surgeon<\/dt><dd[^>]*>Dr\. Jane Smith</);
     expect(html).not.toContain("Link from");
+    // No number about plays on the clinic side.
+    expect(html).not.toContain("Play starts");
+    expect(html).not.toContain("Not played yet");
     expect(html).toContain("Paused since");
     expect(html).toContain("Confirm: turn this link back on");
     expect(html).toMatch(/<form[^>]*>[\s\S]*name="shareId"[^>]*value="/);

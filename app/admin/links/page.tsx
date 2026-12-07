@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { headers } from "next/headers";
 import Link from "next/link";
 import { AdminsOnly } from "@/components/ui/AdminsOnly";
@@ -315,3 +316,6 @@ async function readSenders(clinicId: string): Promise<Sender[] | null> {
     return null;
   }
 }
+
+/** The browser tab's name for this page; the layout's template adds " · Pulse 3D". */
+export const metadata: Metadata = { title: "Shared links" };

@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import type { ClinicStatus } from "@prisma/client";
 import type { Category } from "@/lib/categories";
 import Link from "next/link";
@@ -841,3 +842,6 @@ const NEXT_STEP: Partial<Record<ClinicStatus, { canPay: string; cannotPay: strin
     cannotPay: "To start again, get in touch with Pulse 3D.",
   },
 };
+
+/** The browser tab's name for this page; the layout's template adds " · Pulse 3D". */
+export const metadata: Metadata = { title: "Billing" };

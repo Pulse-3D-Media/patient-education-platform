@@ -272,7 +272,7 @@ export function PricingEditor({
             </p>
             <div className="mt-4 overflow-x-auto">
               <table className="w-full min-w-[420px] text-left text-[15px]">
-                <thead className="text-xs uppercase tracking-wider text-[#667085]">
+                <thead className="text-xs uppercase tracking-wider text-ink-muted">
                   <tr className="border-b border-white/10">
                     <th className="py-2 pr-3 font-medium">Categories</th>
                     <th className="py-2 pr-3 font-medium">Price per seat</th>
@@ -299,7 +299,7 @@ export function PricingEditor({
                         <td className="py-2 pr-3">{countWords(count)}</td>
                         <td className="py-2 pr-3">
                           <div className="relative w-36">
-                            <span className="pointer-events-none absolute inset-y-0 left-3 flex items-center text-[#667085]">$</span>
+                            <span className="pointer-events-none absolute inset-y-0 left-3 flex items-center text-ink-muted">$</span>
                             <input
                               id={field}
                               inputMode="decimal"
@@ -347,7 +347,7 @@ export function PricingEditor({
                     </option>
                   ))}
                 </select>
-                <p className="mt-1 text-xs text-[#667085]">
+                <p className="mt-1 text-xs text-ink-muted">
                   Taking this many buys every category at that count&rsquo;s price. Only offered while every category is for
                   sale.
                 </p>
@@ -365,7 +365,7 @@ export function PricingEditor({
                   aria-invalid={Boolean(errorFor("yearlyMonths"))}
                   className={INPUT}
                 />
-                <p className="mt-1 text-xs text-[#667085]">10 means two months free on a yearly plan.</p>
+                <p className="mt-1 text-xs text-ink-muted">10 means two months free on a yearly plan.</p>
                 <FieldNote message={errorFor("yearlyMonths")} />
               </div>
               <div>
@@ -381,9 +381,9 @@ export function PricingEditor({
                     aria-invalid={Boolean(errorFor("foundingDiscountBp"))}
                     className={`${INPUT} pr-8`}
                   />
-                  <span className="pointer-events-none absolute inset-y-0 right-3 flex items-center text-[#667085]">%</span>
+                  <span className="pointer-events-none absolute inset-y-0 right-3 flex items-center text-ink-muted">%</span>
                 </div>
-                <p className="mt-1 text-xs text-[#667085]">
+                <p className="mt-1 text-xs text-ink-muted">
                   0 means no offer. A number here is for modelling: giving it to a customer needs a written rule for who
                   qualifies and for how long, before checkout is built.
                 </p>
@@ -394,7 +394,7 @@ export function PricingEditor({
                   Each extra seat, per month
                 </label>
                 <div className="relative w-36">
-                  <span className="pointer-events-none absolute inset-y-0 left-3 flex items-center text-[#667085]">$</span>
+                  <span className="pointer-events-none absolute inset-y-0 left-3 flex items-center text-ink-muted">$</span>
                   <input
                     id="extraSeatCents"
                     inputMode="decimal"
@@ -404,7 +404,7 @@ export function PricingEditor({
                     className={`${INPUT} pl-7 text-right`}
                   />
                 </div>
-                <p className="mt-1 text-xs text-[#667085]">The ladder price covers the first seat. Blank: the ladder price times the seats.</p>
+                <p className="mt-1 text-xs text-ink-muted">The ladder price covers the first seat. Blank: the ladder price times the seats.</p>
                 <FieldNote message={errorFor("extraSeatCents")} />
               </div>
               <div className="grid grid-cols-2 gap-3">
@@ -436,7 +436,7 @@ export function PricingEditor({
                   />
                   <FieldNote message={errorFor("seats.clinicMax")} />
                 </div>
-                <p className="col-span-2 text-xs text-[#667085]">Seats. Above the Clinic limit, or any hospital, is Enterprise.</p>
+                <p className="col-span-2 text-xs text-ink-muted">Seats. Above the Clinic limit, or any hospital, is Enterprise.</p>
               </div>
             </div>
             <FieldNote message={errorFor("currency") ?? errorFor("config") ?? errorFor("perSeatByCountCents") ?? errorFor("seats")} />
@@ -580,7 +580,7 @@ export function PricingEditor({
         ) : (
           <div className="mt-4 overflow-x-auto rounded-2xl border border-white/10 bg-[#0d1113]">
             <table className="w-full min-w-[760px] text-left text-[15px]">
-              <thead className="text-xs uppercase tracking-wider text-[#667085]">
+              <thead className="text-xs uppercase tracking-wider text-ink-muted">
                 <tr className="border-b border-white/10">
                   <th className="px-4 py-3 font-medium">Version</th>
                   <th className="px-4 py-3 font-medium">Note</th>
@@ -596,7 +596,7 @@ export function PricingEditor({
                     <td className="px-4 py-3 text-[#bfbfbf]">{version.note}</td>
                     <td className="px-4 py-3 text-[#bfbfbf]">
                       {version.createdText}
-                      <span className="block text-sm text-[#667085]">{version.createdByName}</span>
+                      <span className="block text-sm text-ink-muted">{version.createdByName}</span>
                     </td>
                     <td className="px-4 py-3">
                       {/* A damaged config is said first, even on the active row: that is the one that matters most. */}
@@ -611,7 +611,7 @@ export function PricingEditor({
                             Stored config is not valid
                           </span>
                         ) : (
-                          !version.active && <span className="text-[#667085]">Saved</span>
+                          !version.active && <span className="text-ink-muted">Saved</span>
                         )}
                       </div>
                     </td>
@@ -810,20 +810,20 @@ function QuoteView({ quote: q, names }: { names: Partial<Record<Category, string
             </li>
           </ul>
           {q.amounts.monthlyEquivalentCents !== null && (
-            <p className="text-sm text-[#667085]">
+            <p className="text-sm text-ink-muted">
               About {formatCents(q.amounts.monthlyEquivalentCents)} a month, for comparison only. The year is charged as one
               amount.
             </p>
           )}
           {q.amounts.savingsCents > 0 && (
-            <p className="text-sm text-[#667085]">The founding offer saves {formatCents(q.amounts.savingsCents)}.</p>
+            <p className="text-sm text-ink-muted">The founding offer saves {formatCents(q.amounts.savingsCents)}.</p>
           )}
           <p className="text-sm text-[#bfbfbf]">
             Includes: {q.entitledCategories.map((category) => names[category] ?? category).join(", ")}.
           </p>
           {/* The breakdown in the exact words a clinic sees on sign-up and Billing (priceBreakdown in lib/pricing.ts). */}
           <div data-clinic-sees="" className="text-sm text-[#bfbfbf]">
-            <p className="text-[#667085]">What a clinic sees:</p>
+            <p className="text-ink-muted">What a clinic sees:</p>
             {priceBreakdown(q.amounts, q.amounts.interval, { fullLibrary: q.fullLibrary, names: q.selectedCategories.map((category) => names[category] ?? category) }).map((line) => (
               <p key={line}>{line}</p>
             ))}

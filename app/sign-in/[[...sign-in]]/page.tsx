@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { SignIn } from "@clerk/nextjs";
 import { BOX_APPEARANCE } from "@/components/landing/clerk-look";
 import { LandingFrame } from "@/components/landing/LandingFrame";
@@ -34,3 +35,6 @@ export default async function SignInPage({ searchParams }: PageProps<"/sign-in/[
     </LandingFrame>
   );
 }
+
+/** The browser tab's name for this page; the layout's template adds " · Pulse 3D". */
+export const metadata: Metadata = { title: "Sign in" };

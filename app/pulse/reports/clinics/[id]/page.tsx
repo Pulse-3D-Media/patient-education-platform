@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { labelOf } from "@/lib/categories";
@@ -56,20 +57,20 @@ export default async function PulseClinicReportPage({ params, searchParams }: Pa
         <Section title="Right now">
           <dl className="grid gap-4 text-[15px] sm:grid-cols-3">
             <div>
-              <dt className="text-[#667085]">Categories on the plan</dt>
+              <dt className="text-ink-muted">Categories on the plan</dt>
               <dd className="mt-0.5 text-white">{clinic.categories.length === 0 ? "None yet" : clinic.categories.map((category) => labelOf(list, category)).join(", ")}</dd>
             </div>
             <div>
-              <dt className="text-[#667085]">Seats</dt>
+              <dt className="text-ink-muted">Seats</dt>
               <dd className="mt-0.5 text-white">
                 {clinic.seatsInUse} of {clinic.surgeonSeats} in use
-                <span className="block text-sm text-[#667085]">
+                <span className="block text-sm text-ink-muted">
                   {clinic.open ? SEAT_SOURCE_WORDS[seatSourceOf(clinic)] : "Clinic not open"}. People holding a seat plus open invitations.
                 </span>
               </dd>
             </div>
             <div>
-              <dt className="text-[#667085]">Waiting to be turned back on</dt>
+              <dt className="text-ink-muted">Waiting to be turned back on</dt>
               <dd className="mt-0.5 text-white">
                 {count(report.waitingNow)} paused {report.waitingNow === 1 ? "link" : "links"}
               </dd>
@@ -98,7 +99,7 @@ export default async function PulseClinicReportPage({ params, searchParams }: Pa
                 }))}
               />
               {report.surgeonsCapped && (
-                <p className="mt-2 text-sm text-[#667085]">Showing the {REPORT_SURGEON_LIMIT} surgeons with the most links; the rest are left off.</p>
+                <p className="mt-2 text-sm text-ink-muted">Showing the {REPORT_SURGEON_LIMIT} surgeons with the most links; the rest are left off.</p>
               )}
             </>
           )}
@@ -116,3 +117,6 @@ export default async function PulseClinicReportPage({ params, searchParams }: Pa
     </main>
   );
 }
+
+/** The browser tab's name for this page; the layout's template adds " · Pulse 3D". */
+export const metadata: Metadata = { title: "Clinic report" };

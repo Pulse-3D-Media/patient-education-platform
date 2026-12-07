@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { AdminsOnly } from "@/components/ui/AdminsOnly";
@@ -39,9 +40,10 @@ import { ReactivateForm } from "./ReactivateForm";
  * open (paused, cancelled, grace over, or never on a plan) is told why and
  * offered nothing to press: links cannot be turned back on for it.
  *
- * What it shows: the procedure, who the link is from, when it was made, its
- * play starts, and where it stands (paused with so many renewals left,
- * working until a date, or finished and why). The rule is renewalState()
+ * What it shows: the procedure, who the link is from, when it was made, how
+ * often it was turned back on, and where it stands (never its play starts:
+ * no number about plays reaches a clinic) , paused with so many renewals
+ * left, working until a date, or finished and why. The rule is renewalState()
  * in lib/expiry.ts, the same one the patient page and the write use.
  *
  * A paused link whose video the clinic's plan no longer allows (its category
@@ -119,8 +121,6 @@ export default async function ReactivatePage({ params }: PageProps<"/admin/react
           <dd className="text-ink">{share.senderName ?? "Not recorded on this link"}</dd>
           <dt className="text-ink-muted">Made</dt>
           <dd className="text-ink">{formatDate(share.createdAt)}</dd>
-          <dt className="text-ink-muted">Play starts</dt>
-          <dd className="text-ink">{share.viewCount === 0 ? "Not played yet" : share.viewCount}</dd>
           <dt className="text-ink-muted">Turned back on before</dt>
           <dd className="text-ink">{share.renewalsUsed === 0 ? "Never" : `${share.renewalsUsed} ${share.renewalsUsed === 1 ? "time" : "times"}`}</dd>
           <dt className="text-ink-muted">Where it stands</dt>
@@ -168,3 +168,6 @@ export default async function ReactivatePage({ params }: PageProps<"/admin/react
 function formatDate(date: Date) {
   return date.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "America/Denver" });
 }
+
+/** The browser tab's name for this page; the layout's template adds " · Pulse 3D". */
+export const metadata: Metadata = { title: "Turn a link back on" };

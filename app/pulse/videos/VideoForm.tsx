@@ -186,7 +186,7 @@ export function VideoForm({
                 onChange={(event) => chooseFile(event.currentTarget.files?.[0] ?? null)}
                 className={`${INPUT} file:mr-3 file:rounded-md file:border-0 file:bg-white/10 file:px-3 file:py-1 file:text-white`}
               />
-              <p className="mt-1 text-xs text-[#667085]">
+              <p className="mt-1 text-xs text-ink-muted">
                 MP4 or QuickTime. Leave &ldquo;Published&rdquo; off until Mux has prepared it: a video with no file cannot be published.
               </p>
               {fileProblem && (
@@ -239,7 +239,7 @@ export function VideoForm({
               Title
             </label>
             <input id="title" name="title" required defaultValue={video?.title ?? ""} placeholder="Total Knee Replacement" className={INPUT} />
-            <p className="mt-1 text-xs text-[#667085]">The procedure name a surgeon would look for. It is what patients see too.</p>
+            <p className="mt-1 text-xs text-ink-muted">The procedure name a surgeon would look for. It is what patients see too.</p>
           </div>
 
           <div>
@@ -269,7 +269,7 @@ export function VideoForm({
               placeholder="4:12"
               className={INPUT}
             />
-            <p className="mt-1 text-xs text-[#667085]">
+            <p className="mt-1 text-xs text-ink-muted">
               Minutes and seconds, like 4:12. Patients see it as &ldquo;About 4 minutes&rdquo;. Filled in from Mux after an upload if left empty.
             </p>
           </div>
@@ -279,7 +279,7 @@ export function VideoForm({
               Video address (optional)
             </label>
             <input id="videoUrl" name="videoUrl" type="url" defaultValue={video?.videoUrl ?? ""} placeholder="https://" className={INPUT} />
-            <p className="mt-1 text-xs text-[#667085]">
+            <p className="mt-1 text-xs text-ink-muted">
               The MP4 on the CDN, if the video has one; a video uploaded to Mux needs none. Must start with https://. Once a Mux playback id is
               on the video, this address is kept only as the record of where the file came from: nothing plays from it.
             </p>
@@ -296,7 +296,7 @@ export function VideoForm({
               placeholder={video ? "Filled in by an upload, or paste one" : "Paste one, or upload a file"}
               className={INPUT}
             />
-            <p className="mt-1 text-xs text-[#667085]">
+            <p className="mt-1 text-xs text-ink-muted">
               Filled in by itself when a file uploaded {video ? "above" : "here"} is ready. To paste one instead, it must be a{" "}
               <strong className="font-medium text-[#bfbfbf]">signed</strong> playback id from the asset&apos;s page in Mux: saving asks Mux, and a public id, an
               unknown id, or a key that does not match is refused. With an id here the video plays only through a signed address that expires.
@@ -309,7 +309,7 @@ export function VideoForm({
               Mux asset id (optional)
             </label>
             <input id="muxAssetId" name="muxAssetId" defaultValue={video?.muxAssetId ?? ""} placeholder="For finding it in Mux" className={INPUT} />
-            <p className="mt-1 text-xs text-[#667085]">A note for staff: which asset the playback id belongs to. Nothing plays from it.</p>
+            <p className="mt-1 text-xs text-ink-muted">A note for staff: which asset the playback id belongs to. Nothing plays from it.</p>
           </div>
 
           <div className="md:col-span-2">
@@ -317,7 +317,7 @@ export function VideoForm({
               Poster address (optional)
             </label>
             <input id="posterUrl" name="posterUrl" type="url" defaultValue={video?.posterUrl ?? ""} placeholder="https://" className={INPUT} />
-            <p className="mt-1 text-xs text-[#667085]">A still shown on the library card. Empty means the branded fallback, or a Mux video&apos;s own still.</p>
+            <p className="mt-1 text-xs text-ink-muted">A still shown on the library card. Empty means the branded fallback, or a Mux video&apos;s own still.</p>
           </div>
 
           <label className="flex min-h-12 cursor-pointer items-start gap-3">

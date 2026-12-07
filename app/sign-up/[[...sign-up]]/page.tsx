@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { auth } from "@clerk/nextjs/server";
 import { AuthenticateWithRedirectCallback, SignUp } from "@clerk/nextjs";
 import { redirect } from "next/navigation";
@@ -100,3 +101,6 @@ export default async function SignUpPage({ params, searchParams }: PageProps<"/s
     </LandingFrame>
   );
 }
+
+/** The browser tab's name for this page; the layout's template adds " · Pulse 3D". */
+export const metadata: Metadata = { title: "Sign up" };

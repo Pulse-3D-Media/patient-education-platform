@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { notFound } from "next/navigation";
@@ -300,11 +301,11 @@ export default async function PulseClinicPage({ params, searchParams }: PageProp
         blurb={`The newest ${shares.length} of ${shareCount} share ${shareCount === 1 ? "link" : "links"} this clinic has made, each named by its procedure, the day it was made and the end of its row id: a link's code is the working patient link, so it is never shown here. "Disclaimer accepted" is the anonymous record of the "for education only" box on the patient page: when it was first ticked on that link, and how many ticks were recorded (at most one per page load; not people). Recorded from October 2026.`}
       >
         {shares.length === 0 ? (
-          <p className="text-sm text-[#667085]">No links yet.</p>
+          <p className="text-sm text-ink-muted">No links yet.</p>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full min-w-[780px] text-left text-[15px]">
-              <thead className="text-xs uppercase tracking-wider text-[#667085]">
+              <thead className="text-xs uppercase tracking-wider text-ink-muted">
                 <tr className="border-b border-white/10">
                   <th className="px-3 py-2 font-medium">Link</th>
                   <th className="px-3 py-2 font-medium">Procedure</th>
@@ -342,20 +343,20 @@ export default async function PulseClinicPage({ params, searchParams }: PageProp
                         </span>
                       </td>
                       <td className="px-3 py-2 text-[#bfbfbf]">{labelOf(list, share.video.category)}</td>
-                      <td className={`px-3 py-2 ${expired ? "text-[#667085]" : "text-[#bfbfbf]"}`}>{expires}</td>
+                      <td className={`px-3 py-2 ${expired ? "text-ink-muted" : "text-[#bfbfbf]"}`}>{expires}</td>
                       <td className="px-3 py-2 text-right text-[#bfbfbf]">{share.viewCount}</td>
                       <td className="px-3 py-2 text-[#bfbfbf]">
                         {/* Pulse staff only: the clinic side shows nothing about the box. */}
                         {share.disclaimerFirstAcceptedAt ? (
                           <>
                             {formatDateTime(share.disclaimerFirstAcceptedAt)}
-                            <span className="block text-[13px] text-[#667085]">
+                            <span className="block text-[13px] text-ink-muted">
                               {share.disclaimerAcceptances} {share.disclaimerAcceptances === 1 ? "tick" : "ticks"}
                               {share.disclaimerVersion ? `, wording of ${share.disclaimerVersion}` : ""}
                             </span>
                           </>
                         ) : (
-                          <span className="text-[#667085]">Not ticked</span>
+                          <span className="text-ink-muted">Not ticked</span>
                         )}
                       </td>
                       <td className="px-3 py-2 text-[#bfbfbf]">{formatDate(share.createdAt)}</td>
@@ -377,18 +378,18 @@ export default async function PulseClinicPage({ params, searchParams }: PageProp
     >
       <NoteForm clinicId={clinic.id} />
       {notes.length === 0 ? (
-        <p className="mt-6 text-sm text-[#667085]">No notes yet.</p>
+        <p className="mt-6 text-sm text-ink-muted">No notes yet.</p>
       ) : (
         <div className="mt-6">
           {notesInfo.pages > 1 && (
-            <p className="mb-3 text-sm text-[#667085]">
+            <p className="mb-3 text-sm text-ink-muted">
               Showing {notesInfo.from} to {notesInfo.to} of {notesInfo.total}, newest first.
             </p>
           )}
           <ol className="flex flex-col gap-3">
             {notes.map((note) => (
               <li key={note.id} className="rounded-xl border border-white/10 bg-[#07090b] p-4">
-                <p className="flex flex-wrap items-center gap-2 text-sm text-[#667085]">
+                <p className="flex flex-wrap items-center gap-2 text-sm text-ink-muted">
                   <span
                     className={`rounded-md px-2 py-0.5 text-[12px] font-medium uppercase tracking-wide ${
                       note.kind === "STATUS" ? "bg-[#2a829b]/20 text-[#5fb8d4]" : "bg-white/10 text-[#bfbfbf]"
@@ -419,7 +420,7 @@ export default async function PulseClinicPage({ params, searchParams }: PageProp
     <main className="px-5 py-6 sm:px-8">
       <div className="mx-auto max-w-5xl">
         <header className="mb-6">
-          <p className="text-sm text-[#667085]">
+          <p className="text-sm text-ink-muted">
             <Link href="/pulse" className="hover:text-white">
               Clinics
             </Link>
@@ -443,7 +444,7 @@ export default async function PulseClinicPage({ params, searchParams }: PageProp
               Download clinic data
             </a>
           </div>
-          <p className="mt-1 text-sm text-[#667085]">
+          <p className="mt-1 text-sm text-ink-muted">
             Created {formatDate(clinic.createdAt)}
             {clinic.phone && <> · {formatUsPhone(clinic.phone)}</>}
             {!clinic.clerkOrgId && <> · Not linked to a Clerk organization yet</>}
@@ -485,7 +486,7 @@ export default async function PulseClinicPage({ params, searchParams }: PageProp
 function Fact({ label, children }: { label: string; children: ReactNode }) {
   return (
     <div>
-      <dt className="text-sm text-[#667085]">{label}</dt>
+      <dt className="text-sm text-ink-muted">{label}</dt>
       <dd className="mt-0.5 break-all">{children}</dd>
     </div>
   );
@@ -514,11 +515,11 @@ function planWords(list: CategoryDetails[], plan: NonNullable<Awaited<ReturnType
  * hands out nothing more until midnight UTC.
  */
 function PrintedCodesTable({ rows, flagAt, capAt }: { rows: PulseQrCodeRow[]; flagAt: number; capAt: number }) {
-  if (rows.length === 0) return <p className="text-sm text-[#667085]">No printed codes yet.</p>;
+  if (rows.length === 0) return <p className="text-sm text-ink-muted">No printed codes yet.</p>;
   return (
     <div className="overflow-x-auto">
       <table className="w-full min-w-[720px] text-left text-[15px]">
-        <thead className="text-xs uppercase tracking-wider text-[#667085]">
+        <thead className="text-xs uppercase tracking-wider text-ink-muted">
           <tr className="border-b border-white/10">
             <th className="px-3 py-2 font-medium">Procedure</th>
             <th className="px-3 py-2 font-medium">Surgeon</th>
@@ -572,7 +573,7 @@ async function DeletedClinic({ clinicId }: { clinicId: string }) {
     <main className="px-5 py-6 sm:px-8">
       <div className="mx-auto max-w-5xl">
         <header className="mb-6">
-          <p className="text-sm text-[#667085]">
+          <p className="text-sm text-ink-muted">
             <Link href="/pulse" className="hover:text-white">
               Clinics
             </Link>
@@ -605,3 +606,6 @@ async function DeletedClinic({ clinicId }: { clinicId: string }) {
     </main>
   );
 }
+
+/** The browser tab's name for this page; the layout's template adds " · Pulse 3D". */
+export const metadata: Metadata = { title: "Clinic" };

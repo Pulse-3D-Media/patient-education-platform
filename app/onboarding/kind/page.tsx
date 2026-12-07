@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 
 /**
@@ -10,3 +11,6 @@ import { redirect } from "next/navigation";
 export default function RetiredKindQuestion(): never {
   redirect("/onboarding");
 }
+
+/** The browser tab's name for this page; the layout's template adds " · Pulse 3D". */
+export const metadata: Metadata = { title: "Your practice" };

@@ -818,6 +818,8 @@ export async function acceptShareDisclaimer(
 export async function getShareByIdForClinic(clinicId: string, shareId: string) {
   return prisma.share.findFirst({
     where: { id: shareId, clinicId },
+    // The play count is left out on purpose: this feeds a clinic's page, and no number about plays reaches a clinic.
+    omit: { viewCount: true },
     include: { video: { select: { title: true, isPlaceholder: true, isPublished: true, category: true } }, clinic: { select: { name: true } } },
   });
 }

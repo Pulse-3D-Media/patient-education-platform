@@ -46,7 +46,7 @@ export function ChaptersEditor({
   return (
     <fieldset className="md:col-span-2">
       <legend className="mb-1 block text-sm font-medium text-ink-soft">Chapters (optional)</legend>
-      <p className="mb-3 text-xs text-[#667085]">
+      <p className="mb-3 text-xs text-ink-muted">
         Shown to surgeons on the library&apos;s watch page only, never to patients. The first chapter starts at 0:00; times are minutes and
         seconds, like 1:03, each different and before the end of the video. Titles up to {CHAPTER_TITLE_MAX} characters, at most{" "}
         {CHAPTERS_MAX} chapters. Type them in any order: they are saved in order of time. Remove every line to clear them.

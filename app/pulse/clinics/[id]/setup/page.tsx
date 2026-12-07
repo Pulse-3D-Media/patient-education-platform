@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { notFound } from "next/navigation";
@@ -69,7 +70,7 @@ export default async function ClinicSetupPage({ params }: PageProps<"/pulse/clin
     <main className="px-5 py-6 sm:px-8">
       <div className="mx-auto max-w-3xl">
         <header className="mb-6">
-          <p className="text-sm text-[#667085]">
+          <p className="text-sm text-ink-muted">
             <Link href="/pulse" className="hover:text-white">
               Clinics
             </Link>
@@ -187,3 +188,6 @@ function Step({ number, title, done, children }: { number: number; title: string
     </li>
   );
 }
+
+/** The browser tab's name for this page; the layout's template adds " · Pulse 3D". */
+export const metadata: Metadata = { title: "Clinic setup" };

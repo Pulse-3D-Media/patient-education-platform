@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { PulseShell } from "@/components/ui/PulseShell";
 import { StaffClerkProvider } from "@/components/ui/StaffClerkProvider";
@@ -40,3 +41,9 @@ export default async function PulseLayout({ children }: LayoutProps<"/pulse">) {
     </StaffClerkProvider>
   );
 }
+
+/**
+ * Browser tab titles: each page under here names itself ("People" becomes
+ * "People · Pulse 3D"), and a page that does not gets "Pulse 3D".
+ */
+export const metadata: Metadata = { title: { template: "%s · Pulse 3D", default: "Pulse 3D" } };

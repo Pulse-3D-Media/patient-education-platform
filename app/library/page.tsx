@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { auth } from "@clerk/nextjs/server";
 import Link from "next/link";
 import { ClinicClosed } from "@/components/ui/ClinicClosed";
@@ -269,3 +270,6 @@ function RowHeading({ id, title, link }: { id: string; title: string; link?: { h
     </div>
   );
 }
+
+/** The browser tab's name for this page; the layout's template adds " · Pulse 3D". */
+export const metadata: Metadata = { title: "Library" };

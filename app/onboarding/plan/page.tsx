@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { SignUpFrame } from "@/components/sign-up/SignUpFrame";
 import { SignUpPlanForm } from "@/components/sign-up/SignUpPlanForm";
 import { readPlanFromAddress } from "@/lib/sign-up-steps";
@@ -38,3 +39,6 @@ export default async function SignUpPlanPage({ searchParams }: { searchParams?: 
     </SignUpFrame>
   );
 }
+
+/** The browser tab's name for this page; the layout's template adds " · Pulse 3D". */
+export const metadata: Metadata = { title: "Choose a plan" };

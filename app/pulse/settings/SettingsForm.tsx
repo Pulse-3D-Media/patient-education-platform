@@ -69,7 +69,7 @@ export function SettingsForm({ settings }: { settings: Settings }) {
                 defaultValue={settings[field.name]}
                 className={`${INPUT} w-28 text-right`}
               />
-              <span className="w-32 text-sm text-[#667085]">
+              <span className="w-32 text-sm text-ink-muted">
                 {field.unit}. Default {SETTINGS_DEFAULTS[field.name]}.
               </span>
             </div>

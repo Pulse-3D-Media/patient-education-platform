@@ -170,6 +170,29 @@ describe("stored values that are not understood", () => {
   });
 });
 
+/** Every <title> in the page's markup: the browser tab's name. */
+function titlesIn(html: string) {
+  return [...html.matchAll(/<title>([^<]*)</title>/g)].map((match) => match[1]);
+}
+
+describe("the browser tab's name", () => {
+  it("names each state in calm fixed words, once, and never holds the code, the clinic or the video", async () => {
+    const clinic = await makeClinic({ name: "Vitest Tab Title Clinic", phone: "8015550123" });
+    const cases: [string, string][] = [
+      [await makeShare(clinic.id, videoId), "Your procedure video"],
+      [await makeShare(clinic.id, videoId, true), "This link has expired"],
+      [await makeShare(clinic.id, unpublishedVideoId), "This video isn&#x27;t available right now"],
+      ["nosuchcode", "We couldn&#x27;t find this link"],
+    ];
+    for (const [shareCode, title] of cases) {
+      const html = await render(shareCode);
+      expect(titlesIn(html), shareCode).toEqual([title]);
+      expect(title).not.toContain(shareCode);
+      expect(title).not.toContain("Vitest");
+    }
+  });
+});
+
 describe("the tap-to-call button", () => {
   it("is on the expired page when the clinic has a valid number, with the number written out", async () => {
     const clinic = await makeClinic({ phone: "8015550123", brandColor: "#7a1f2b" });
@@ -701,6 +724,8 @@ describe("a link that has paused", () => {
     expect(html).toContain("This link has paused");
     expect(html).toContain("Tap below to ask your clinic to turn it back on.");
     expect(html).toContain("Ask my clinic");
+    // The browser tab says the same, once.
+    expect(titlesIn(html)).toEqual(["This link has paused"]);
     expect(html.match(/<button/g)).toHaveLength(1);
     expect(html).not.toContain("<input");
     expect(html).not.toContain("<textarea");

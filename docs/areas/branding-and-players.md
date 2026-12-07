@@ -151,8 +151,15 @@ Until 2026-11-18 a save of Dark wrote nothing (dark was the default then), so a 
   The form says so in one sentence; no chip comes back behind the logo.
   The banner is 64px tall, the page's own colour, with one hairline under it, in the library and in the admin console alike.
   A logo saved with a background of its own still shows it: a white one vanishes on the white Light banner and shows as a white rectangle on the Dark one.
+- **The dark muted grey is `#727c91`** (2026-12-07; it was `#667085`, which measured 4.2:1 on black, too faint for text).
+  It is the nearest cool grey that reaches 4.5:1 on all three dark grounds: 5.0:1 on the page (`#000000`), 4.5:1 on a card (`#0d1113`) and 4.8:1 on the rail and inside a text box (`#07090b`).
+  The `/pulse` pages use it through `text-ink-muted` rather than writing the grey as a hex code.
+- **A selected text box shows a ring.**
+  Every text box, number box, list and multi-line box, on every staff screen, gets a 2px ring in `--ui-focus` while it has the cursor: `#12202a` on light (15:1 or more on every light surface) and white on dark (19:1 or more).
+  The rule sits in `app/globals.css` outside Tailwind's layers, so it wins over a box's own `focus:outline-none`, and it covers the library's search box too; tick boxes, round choices, sliders and file pickers keep the browser's own.
 - **Readable by test, not by eye.**
-  `lib/branding.test.ts` reads the light block of `app/globals.css` itself and checks every kind of text (4.5:1) and every button or text-box edge (3:1) on every light surface, plain and under a hover wash, plus the accent for all 216 grid colours in both modes.
+  `lib/branding.test.ts` reads the light block of `app/globals.css` itself and checks every kind of text (4.5:1), every button or text-box edge and the focus ring (3:1) on every light surface, plain and under a hover wash, plus the accent for all 216 grid colours in both modes.
+  It reads the dark block too, for the muted grey (4.5:1) and the focus ring (3:1) on the page, a card, the rail, a text box and a menu.
   Change a light value and that test says whether something stopped being readable.
 
 **Pilot acceptance is still required.**

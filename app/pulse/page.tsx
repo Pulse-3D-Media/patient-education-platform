@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { ClinicStatus } from "@prisma/client";
 import Link from "next/link";
 import { INPUT, PRIMARY_BUTTON, SECONDARY_BUTTON } from "@/components/ui/styles";
@@ -115,7 +116,7 @@ export default async function PulseClinicsPage({ searchParams }: PageProps<"/pul
           )}
         </form>
 
-        <p className="mt-6 text-sm text-[#667085]">
+        <p className="mt-6 text-sm text-ink-muted">
           {total} {total === 1 ? "clinic" : "clinics"}
           {filtering ? (total === 1 ? " matches" : " match") : ""}
           {info.pages > 1 ? `. Showing ${info.from} to ${info.to}.` : ""}
@@ -130,7 +131,7 @@ export default async function PulseClinicsPage({ searchParams }: PageProps<"/pul
           // the page itself never overflows.
           <div className="mt-3 overflow-x-auto rounded-2xl border border-white/10 bg-[#0d1113]">
             <table className="w-full min-w-[880px] text-left text-[15px]">
-              <thead className="text-xs uppercase tracking-wider text-[#667085]">
+              <thead className="text-xs uppercase tracking-wider text-ink-muted">
                 <tr className="border-b border-white/10">
                   <th className="px-4 py-3 font-medium">Clinic</th>
                   <th className="px-4 py-3 font-medium">Status</th>
@@ -216,3 +217,6 @@ function FlaggedCodes({ rows, total, flagAt, capAt }: { rows: FlaggedQrCodeRow[]
     </section>
   );
 }
+
+/** The browser tab's name for this page; the layout's template adds " · Pulse 3D". */
+export const metadata: Metadata = { title: "Clinics" };

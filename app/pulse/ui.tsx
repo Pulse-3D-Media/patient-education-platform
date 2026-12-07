@@ -85,7 +85,7 @@ export function ComingSoon({ title, blurb }: { title: string; blurb: string }) {
   return (
     <main className="px-5 py-6 sm:px-8">
       <div className="mx-auto max-w-3xl">
-        <p className="text-sm font-medium uppercase tracking-wider text-[#667085]">Coming</p>
+        <p className="text-sm font-medium uppercase tracking-wider text-ink-muted">Coming</p>
         <h1 className="mt-1 text-2xl font-semibold sm:text-3xl">{title}</h1>
         <p className="mt-3 max-w-xl text-[#bfbfbf]">{blurb}</p>
       </div>

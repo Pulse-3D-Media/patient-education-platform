@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { getCategoryList } from "@/lib/db/category-config";
 import { muxUploadsAreConfigured } from "@/lib/mux";
@@ -15,7 +16,7 @@ export default async function NewVideoPage() {
     <main className="px-5 py-6 sm:px-8">
       <div className="mx-auto max-w-3xl">
         <header className="mb-6">
-          <p className="text-sm text-[#667085]">
+          <p className="text-sm text-ink-muted">
             <Link href="/pulse/videos" className="hover:text-white">
               Videos
             </Link>
@@ -34,3 +35,6 @@ export default async function NewVideoPage() {
     </main>
   );
 }
+
+/** The browser tab's name for this page; the layout's template adds " · Pulse 3D". */
+export const metadata: Metadata = { title: "Add a video" };

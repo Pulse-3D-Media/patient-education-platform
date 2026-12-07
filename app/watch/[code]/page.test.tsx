@@ -172,7 +172,7 @@ describe("stored values that are not understood", () => {
 
 /** Every <title> in the page's markup: the browser tab's name. */
 function titlesIn(html: string) {
-  return [...html.matchAll(/<title>([^<]*)</title>/g)].map((match) => match[1]);
+  return [...html.matchAll(/<title>([^<]*)<\/title>/g)].map((match) => match[1]);
 }
 
 describe("the browser tab's name", () => {

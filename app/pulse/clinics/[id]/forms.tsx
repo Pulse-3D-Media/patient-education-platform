@@ -58,7 +58,7 @@ export function StatusForm({ clinicId, staffAccess }: { clinicId: string; staffA
                 className="accent-[#2a829b]"
               />
               <span className="text-[15px] font-medium">{choice.label}</span>
-              <span className="hidden text-sm text-[#667085] sm:inline">{choice.hint}</span>
+              <span className="hidden text-sm text-ink-muted sm:inline">{choice.hint}</span>
             </label>
           ))}
         </div>
@@ -110,7 +110,7 @@ export function PracticeTypeForm({ clinicId, practiceType }: { clinicId: string;
             >
               <input type="radio" name="practiceType" value={choice.value} defaultChecked={practiceType === choice.value} className="accent-[#2a829b]" />
               <span className="text-[15px] font-medium">{choice.label}</span>
-              <span className="hidden text-sm text-[#667085] sm:inline">{choice.hint}</span>
+              <span className="hidden text-sm text-ink-muted sm:inline">{choice.hint}</span>
             </label>
           ))}
         </div>
@@ -332,7 +332,7 @@ export function DetailsForm({ clinicId, values }: { clinicId: string; values: De
             Name
           </label>
           <input id="name" name="name" required defaultValue={values.name} className={INPUT} />
-          <p className="mt-1 text-xs text-[#667085]">Renames the clinic in Clerk too, so it stays renamed.</p>
+          <p className="mt-1 text-xs text-ink-muted">Renames the clinic in Clerk too, so it stays renamed.</p>
         </div>
         <div className="md:col-span-2">
           <label htmlFor="noticeText" className={LABEL}>
@@ -355,7 +355,7 @@ export function DetailsForm({ clinicId, values }: { clinicId: string; values: De
             placeholder={`Platform setting: ${values.platformViewDays}`}
             className={INPUT}
           />
-          <p className="mt-1 text-xs text-[#667085]">
+          <p className="mt-1 text-xs text-ink-muted">
             Empty means the platform setting ({values.platformViewDays} days). Applies to links made from now on; a link already sent keeps
             its number.
           </p>
@@ -420,7 +420,7 @@ export function NoteForm({ clinicId }: { clinicId: string }) {
       <div className="flex flex-wrap items-center gap-3">
         <SaveButton pending={pending} label="Add note" />
         <Outcome state={state} />
-        <p id="body-count" className={`ml-auto text-sm ${left <= 100 ? "text-[#f3b94d]" : "text-[#667085]"}`}>
+        <p id="body-count" className={`ml-auto text-sm ${left <= 100 ? "text-[#f3b94d]" : "text-ink-muted"}`}>
           {/* The box cannot be typed past the limit, so "over" only shows for a note put there some other way. */}
           {left >= 0
             ? `${left.toLocaleString("en-US")} of ${NOTE_MAX_LENGTH.toLocaleString("en-US")} characters left`

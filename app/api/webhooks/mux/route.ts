@@ -1,4 +1,4 @@
-import { judgeContentLength, MAX_MUX_WEBHOOK_BYTES } from "@/lib/body-size";
+import { judgeContentLength, MAX_MUX_WEBHOOK_BYTES, readBodyWithin } from "@/lib/body-size";
 import { MuxConfigError, getMuxWebhookSecret, verifyMuxWebhook } from "@/lib/mux";
 import { isHandledMuxEvent, readMuxEvent } from "@/lib/mux-upload";
 import { reconcileUpload } from "@/lib/mux-uploads";
@@ -24,8 +24,9 @@ import { reconcileUpload } from "@/lib/mux-uploads";
  * What the answers mean to Mux:
  *
  *   200   finished (done, nothing to do, or a kind we do not use).
- *   413   the body says it is bigger than any notification (256 KiB);
- *         refused before it is read.
+ *   413   the body is bigger than any notification (256 KiB): refused
+ *         from its header before it is read, or as soon as reading passes
+ *         the limit.
  *   400   not from Mux, or unreadable. No retry could succeed.
  *   500   the work failed (Mux or the database unreachable). Mux sends it
  *         again later.
@@ -65,7 +66,10 @@ export async function POST(request: Request) {
   }
 
   // The body exactly as sent: the signature is over the original bytes.
-  const rawBody = await request.text();
+  // Read with a byte count that stops at the limit, so it holds even when
+  // the header is missing or wrong.
+  const rawBody = await readBodyWithin(request, MAX_MUX_WEBHOOK_BYTES);
+  if (rawBody === null) return answer(413, "too large");
 
   let body: unknown;
   try {

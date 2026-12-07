@@ -129,7 +129,7 @@ export function MuxUploader({ videoId, configured, uploadState, inFlight, source
             onChange={(event) => chooseFile(event.currentTarget.files?.[0] ?? null)}
             className={`${INPUT} file:mr-3 file:rounded-md file:border-0 file:bg-white/10 file:px-3 file:py-1 file:text-white`}
           />
-          <p className="mt-1 text-xs text-[#667085]">
+          <p className="mt-1 text-xs text-ink-muted">
             MP4 or QuickTime. Links keep playing the old file until the new one is ready.
             For a placeholder: upload, and untick Placeholder below once it is ready.
           </p>

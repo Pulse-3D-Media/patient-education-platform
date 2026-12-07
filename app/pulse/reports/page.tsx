@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { ClinicStatus } from "@prisma/client";
 import Link from "next/link";
 import { labelOf } from "@/lib/categories";
@@ -80,7 +81,7 @@ export default async function PulseReportsPage({ searchParams }: PageProps<"/pul
           </p>
           <div className="mt-4">
             <ReportTable minWidth={520}>
-              <thead className="text-xs uppercase tracking-wider text-[#667085]">
+              <thead className="text-xs uppercase tracking-wider text-ink-muted">
                 <tr className="border-b border-white/10">
                   <th className="px-4 py-3 font-medium">Open clinics</th>
                   <th className="px-4 py-3 text-right font-medium">Clinics</th>
@@ -106,7 +107,7 @@ export default async function PulseReportsPage({ searchParams }: PageProps<"/pul
               </tbody>
             </ReportTable>
           </div>
-          <p className="mt-2 text-sm text-[#667085]">
+          <p className="mt-2 text-sm text-ink-muted">
             Paid by card: the clinic follows its own card payments. Set up by Pulse: managed by Pulse, or opened by hand. Seats in use are people holding a seat
             plus open invitations, as on each clinic&rsquo;s People page.
           </p>
@@ -128,7 +129,7 @@ export default async function PulseReportsPage({ searchParams }: PageProps<"/pul
             <Empty>No clinics yet. The first one appears when someone signs up.</Empty>
           ) : (
             <ReportTable minWidth={1080}>
-              <thead className="text-xs uppercase tracking-wider text-[#667085]">
+              <thead className="text-xs uppercase tracking-wider text-ink-muted">
                 <tr className="border-b border-white/10">
                   <th className="px-4 py-3 font-medium">Clinic</th>
                   <th className="px-4 py-3 font-medium">Status</th>
@@ -144,7 +145,7 @@ export default async function PulseReportsPage({ searchParams }: PageProps<"/pul
                       <Link href={reportHref(`/pulse/reports/clinics/${clinic.id}`, range)} className="font-medium text-white hover:text-[#5fb8d4]">
                         {clinic.name}
                       </Link>
-                      {clinic.managedByPulse && <span className="ml-2 whitespace-nowrap text-xs text-[#667085]">Managed by Pulse</span>}
+                      {clinic.managedByPulse && <span className="ml-2 whitespace-nowrap text-xs text-ink-muted">Managed by Pulse</span>}
                     </td>
                     <td className="px-4 py-3">
                       <StatusBadge status={clinic.status} />
@@ -169,3 +170,6 @@ export default async function PulseReportsPage({ searchParams }: PageProps<"/pul
     </main>
   );
 }
+
+/** The browser tab's name for this page; the layout's template adds " · Pulse 3D". */
+export const metadata: Metadata = { title: "Reports" };

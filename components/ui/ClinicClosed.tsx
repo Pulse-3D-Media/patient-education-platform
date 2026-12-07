@@ -86,11 +86,11 @@ const COPY: Record<ClinicStatus, { heading: string; body: string }> = {
   },
   PAUSED: {
     heading: "Your clinic's plan is paused.",
-    body: "The library and share links are off while the plan is paused. Billing says where things stand.",
+    body: "The library and shared links are off while the plan is paused. Billing says where things stand.",
   },
   PAST_DUE: {
     heading: "Your clinic's last payment did not go through.",
-    body: "The library and share links are off until it is sorted out. Billing says where things stand and what to do.",
+    body: "The library and shared links are off until it is sorted out. Billing says where things stand and what to do.",
   },
   CANCELED: {
     heading: "Your clinic's plan has ended.",

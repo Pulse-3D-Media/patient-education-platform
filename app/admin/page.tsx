@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { headers } from "next/headers";
 import { staffLook } from "@/app/brand-look";
@@ -390,3 +391,6 @@ function Notice({ text }: { text: string | null }) {
     </p>
   );
 }
+
+/** The browser tab's name for this page; the layout's template adds " · Pulse 3D". */
+export const metadata: Metadata = { title: "Overview" };

@@ -356,7 +356,7 @@ Do not invent a new palette.
   Both frames are drawn once by their layout (the admin one through `AdminChrome`, since 2026-12-04), so the logo, rail and pills stay the same elements on a move between pages; a page never draws its own frame, and a layout never decides access.
   Opening it never moves the page, and it never opens on hover over a playing video.
 - **The console layout** (the approved design of 2026-11-18): `/pulse` keeps its own frame, `ConsoleShell` in `components/ui`, with a left rail of sections, Library and the signed-in person at the bottom of the rail, and on a phone a top bar with the avatar over a row of section pills.
-- **Dark staff screens (a clinic's choice, and all of `/pulse`):** page `#000000` · cards `#0d1113` · rail and text boxes `#07090b` · menus `#0a0d0f` · headings `#ffffff` · body text `#bfbfbf` · muted `#667085` · hairlines white at 10%, button and text-box edges white at 15% · amber `#f3b94d`
+- **Dark staff screens (a clinic's choice, and all of `/pulse`):** page `#000000` · cards `#0d1113` · rail and text boxes `#07090b` · menus `#0a0d0f` · headings `#ffffff` · body text `#bfbfbf` · muted `#727c91` (5.0:1 on the page, 4.5:1 on a card, 4.8:1 on the rail) · hairlines white at 10% · button and text-box edges `#5f6875` (3.4:1 on a card, 3.5:1 on the rail, 2026-12-07; white at 15% before) · amber `#f3b94d`
 - **Light staff screens (the default, and the landing page, sign-in, sign-up and onboarding):** pure white with cool, neutral greys, no warm tint (Van asked for white, not beige, on 2026-09-21) · page, cards, menus and text boxes `#ffffff` · rail `#f3f5f7` · headings `#12202a` · body text `#3a4c56` · muted `#52616a` · hairlines `#e3e7eb`, button and text-box edges `#737b83` · amber text `#684400` · Pulse accent `#1e5668`, which is also the link shade
 - **The patient page (always light, whatever the clinic chose), its calm error and not-found pages, and the Branding form's preview of it:** plain white too (Van, 2026-10-05) · page `#ffffff` · headings `#12202a` · body text `#3a4c56` · small text `#46555e` · hairlines `#e3e7eb` · the soft circle behind an icon `#eef1f4` with the icon `#52616a` · the clinic's colour only as the thin top band and the call button, adjusted against white (`PATIENT_GROUND` in `lib/branding.ts`) · the placeholder bar stays amber
 - In code these are never written as hex: use the token classes (see "Light and dark staff screens").
@@ -369,7 +369,7 @@ After a move inside the app, the page area of `/library`, `/admin`, `/pulse` and
 The first page of a visit is drawn at once with no fade, nothing ever waits for a fade, and nothing fades out.
 So far it has been tried in Chromium only, with reduced motion simulated in the page, and on no real iPad, phone, Safari or Firefox.
 It all lives in `components/ui/motion.ts`, uses the browser's own `element.animate` (no package, no stylesheet), and "reduce motion" on the device turns it off.
-**Never any motion on the patient's pages** (`app/watch`, `app/q`, the calm error and not-found pages), and `/onboarding/payment` is always reached by a full page load.
+**Never any motion on the patient's pages** (`app/watch`, `app/q`, the calm error and not-found pages): no page fades, no button that shrinks or fades when pressed, and the education box disappears at once rather than folding (Evan, 2026-12-07); and `/onboarding/payment` is always reached by a full page load.
 The detail is under "Motion" in `docs/areas/branding-and-players.md`.
 
 ---

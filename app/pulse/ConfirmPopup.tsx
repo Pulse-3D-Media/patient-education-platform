@@ -12,8 +12,8 @@ import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent 
  * on it so a stray Enter does nothing, and Escape, No and the dark backdrop
  * all close it and change nothing. Two things more, for the keyboard: Tab
  * stays inside the popup while it is open, and when it closes, by any way,
- * focus goes back to the button that was pressed. (That file is in the
- * clinic's area and is left as it is; it could later move onto this one.)
+ * focus goes back to the button that was pressed. The clinic's popup
+ * does the same two things since 2026-12-07.
  *
  * It is a courtesy against a slip of the hand, never the protection: every
  * action still checks for Pulse staff and checks every value on the server.
@@ -102,7 +102,7 @@ export function ConfirmPopup({ question, onYes, onNo }: { question: Question; on
             type="button"
             onClick={onYes}
             className={`inline-flex h-11 items-center rounded-lg px-5 text-base font-medium transition ${
-              question.danger ? "bg-[#a33a3a] text-white hover:bg-[#872e2e]" : "bg-brand text-on-brand hover:bg-brand-hover"
+              question.danger ? "bg-danger-fill text-white hover:bg-danger-fill-hover" : "bg-brand text-on-brand hover:bg-brand-hover"
             }`}
           >
             {question.yes}

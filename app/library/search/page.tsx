@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { auth } from "@clerk/nextjs/server";
 import { redirect } from "next/navigation";
 import { ClinicClosed } from "@/components/ui/ClinicClosed";
@@ -78,3 +79,6 @@ export default async function SearchPage({ searchParams }: PageProps<"/library/s
     </main>
   );
 }
+
+/** The browser tab's name for this page; the layout's template adds " · Pulse 3D". */
+export const metadata: Metadata = { title: "Search" };

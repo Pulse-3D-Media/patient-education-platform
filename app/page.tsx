@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { auth } from "@clerk/nextjs/server";
 import { SignIn } from "@clerk/nextjs";
 import { redirect } from "next/navigation";
@@ -41,3 +42,6 @@ export default async function Home() {
     </LandingProviders>
   );
 }
+
+/** The landing page's browser tab name. */
+export const metadata: Metadata = { title: "Pulse 3D Patient Education" };

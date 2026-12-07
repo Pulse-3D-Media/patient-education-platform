@@ -129,7 +129,7 @@ function Tile({ label, value, note }: { label: string; value: string; note?: str
     <div className="rounded-2xl border border-white/10 bg-[#0d1113] p-4">
       <p className="text-sm text-[#bfbfbf]">{label}</p>
       <p className="mt-1 text-3xl font-semibold text-white">{value}</p>
-      {note && <p className="mt-1 text-sm text-[#667085]">{note}</p>}
+      {note && <p className="mt-1 text-sm text-ink-muted">{note}</p>}
     </div>
   );
 }
@@ -192,7 +192,7 @@ export function ReportTable({ children, minWidth = 760 }: { children: ReactNode;
 export function CountsTable({ firstHeading, rows }: { firstHeading: string; rows: { key: string; label: ReactNode; counts: LinkCounts }[] }) {
   return (
     <ReportTable>
-      <thead className="text-xs uppercase tracking-wider text-[#667085]">
+      <thead className="text-xs uppercase tracking-wider text-ink-muted">
         <tr className="border-b border-white/10">
           <th className="px-4 py-3 font-medium">{firstHeading}</th>
           <CountHeadings />
@@ -233,14 +233,14 @@ export function ProcedureTable({
           label: (
             <span>
               {row.title}
-              <span className="ml-2 text-sm text-[#667085]">{labelOf(list, row.category)}</span>
+              <span className="ml-2 text-sm text-ink-muted">{labelOf(list, row.category)}</span>
               {row.isPlaceholder && <span className={`ml-2 ${PLACEHOLDER_BADGE}`}>Placeholder</span>}
             </span>
           ),
           counts: row,
         }))}
       />
-      {capped && <p className="mt-2 text-sm text-[#667085]">Showing the {limit} procedures with the most links; the rest are left off. The totals above count every link.</p>}
+      {capped && <p className="mt-2 text-sm text-ink-muted">Showing the {limit} procedures with the most links; the rest are left off. The totals above count every link.</p>}
     </>
   );
 }

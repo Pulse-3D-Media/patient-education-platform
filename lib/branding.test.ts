@@ -328,12 +328,60 @@ describe("the light mode colours in app/globals.css", () => {
     }
   });
 
+  it("keeps the ring around a selected text box visible (3:1) on every light surface, plain or under a hover wash", () => {
+    for (const ground of washed) expect(contrastRatio(light["--ui-focus"], ground), `--ui-focus on ${ground}`).toBeGreaterThanOrEqual(3);
+  });
+
   it("keeps the dimmed library tile's words readable on its pale veil", () => {
     // Worst case behind the words: a black picture at 25% over the white tile, under the veil at its thinnest there (40%).
     const picture = blend("#000000", light["--ui-surface"], 0.25);
     const behind = blend(light["--ui-veil"], picture, 0.4);
     expect(contrastRatio(light["--ui-ink-soft"], behind)).toBeGreaterThanOrEqual(4.5);
     expect(contrastRatio(light["--ui-ink-quiet"], behind)).toBeGreaterThanOrEqual(4.5);
+  });
+});
+
+describe("the dark mode colours in app/globals.css", () => {
+  const dark = darkTokens();
+  // The page, a card and the icon rail (where a text box's inside sits too), and the pull-out menus.
+  const grounds = ["--ui-ground", "--ui-surface", "--ui-sunken", "--ui-field", "--ui-overlay"].map((name) => dark[name]);
+
+  it("keeps the small labels and notes readable (4.5:1) on every dark surface", () => {
+    for (const ground of grounds) expect(contrastRatio(dark["--ui-ink-muted"], ground), `--ui-ink-muted on ${ground}`).toBeGreaterThanOrEqual(4.5);
+  });
+
+  it("keeps the ring around a selected text box visible (3:1) on every dark surface", () => {
+    for (const ground of grounds) expect(contrastRatio(dark["--ui-focus"], ground), `--ui-focus on ${ground}`).toBeGreaterThanOrEqual(3);
+  });
+
+  it("keeps the edge of a button or a text box visible (3:1) on every dark surface, and the hovered edge brighter still", () => {
+    // Since 2026-12-07; white at 15% before, about 1.5:1 on a card.
+    for (const ground of grounds) {
+      expect(contrastRatio(dark["--ui-line-strong"], ground), `--ui-line-strong on ${ground}`).toBeGreaterThanOrEqual(3);
+      expect(contrastRatio(dark["--ui-line-hover"], ground)).toBeGreaterThan(contrastRatio(dark["--ui-line-strong"], ground));
+    }
+  });
+
+  it("leaves the hairlines light, so only the edges of buttons and text boxes got stronger", () => {
+    expect(dark["--ui-line"]).toBe("rgba(255, 255, 255, 0.1)");
+  });
+});
+
+describe("the filled destructive button (Remove, Delete), in both modes", () => {
+  it("keeps its white words readable (4.5:1), resting and hovered", () => {
+    for (const tokens of [lightTokens(), darkTokens()]) {
+      expect(contrastRatio("#ffffff", tokens["--ui-danger-fill"])).toBeGreaterThanOrEqual(4.5);
+      expect(contrastRatio("#ffffff", tokens["--ui-danger-fill-hover"])).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+});
+
+describe("the patient player's own colours (app/watch/[code]/WatchPlayer.tsx)", () => {
+  it("keeps every pair readable: Try again, the Play disc and the panel shown when the video will not load", () => {
+    expect(contrastRatio("#ffffff", "#1e5668")).toBeGreaterThanOrEqual(4.5); // Try again under the box: white on accent deep
+    expect(contrastRatio("#1e5668", "#ffffff")).toBeGreaterThanOrEqual(4.5); // the ready Play triangle, and Try again on the panel
+    expect(contrastRatio("#52616a", "#ffffff")).toBeGreaterThanOrEqual(4.5); // the dimmed Play triangle, before it is ready
+    expect(contrastRatio("#e3e7eb", "#12202a")).toBeGreaterThanOrEqual(4.5); // the panel's second sentence
   });
 });
 

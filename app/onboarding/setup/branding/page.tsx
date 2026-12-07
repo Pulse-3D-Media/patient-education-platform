@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { SetupFrame } from "../SetupFrame";
 import { cameBack, previewFacts, requireSetup } from "../setup-view";
 import { BrandingStepForm } from "./BrandingStepForm";
@@ -21,3 +22,6 @@ export default async function SetupBrandingPage({ searchParams }: { searchParams
     </SetupFrame>
   );
 }
+
+/** The browser tab's name for this page; the layout's template adds " · Pulse 3D". */
+export const metadata: Metadata = { title: "Setup: branding" };

@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { StaffClerkProvider } from "@/components/ui/StaffClerkProvider";
 import { brandFontFamily } from "@/app/brand-fonts";
 import { STAFF_TEXT_FAMILY, STAFF_TYPE_CLASS } from "@/app/staff-fonts";
@@ -61,3 +62,9 @@ export default async function AdminLayout({ children }: LayoutProps<"/admin">) {
     </StaffClerkProvider>
   );
 }
+
+/**
+ * Browser tab titles: each page under here names itself ("People" becomes
+ * "People · Pulse 3D"), and a page that does not gets "Admin · Pulse 3D".
+ */
+export const metadata: Metadata = { title: { template: "%s · Pulse 3D", default: "Admin · Pulse 3D" } };

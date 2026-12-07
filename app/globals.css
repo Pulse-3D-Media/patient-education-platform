@@ -90,11 +90,11 @@
   --ui-overlay: #0a0d0f; /* the pull-out menus */
   --ui-well: #0f1518; /* behind a thumbnail while its picture loads */
   --ui-line: rgba(255, 255, 255, 0.1); /* hairlines: card edges, dividers */
-  --ui-line-strong: rgba(255, 255, 255, 0.15); /* the edge of a button or a text box */
-  --ui-line-hover: rgba(255, 255, 255, 0.3); /* an edge while hovered */
+  --ui-line-strong: #5f6875; /* the edge of a button or a text box: 3.4:1 on a card, 3.5:1 on the rail and inside a text box, 3.7:1 on the page */
+  --ui-line-hover: #8a93a0; /* an edge while hovered: brighter than the resting edge, 6.1:1 on a card */
   --ui-ink: #ffffff; /* headings and the words that matter most */
   --ui-ink-soft: #bfbfbf; /* body text */
-  --ui-ink-muted: #667085; /* small labels and notes */
+  --ui-ink-muted: #727c91; /* small labels and notes: 5.0:1 on the page, 4.5:1 on a card, 4.8:1 on the rail */
   --ui-ink-quiet: #9ca3af; /* the sentence on a dimmed library tile */
   --ui-wash: rgba(255, 255, 255, 0.05); /* the tint under a hovered row or icon */
   --ui-wash-strong: rgba(255, 255, 255, 0.1); /* quiet chips, loading blocks */
@@ -105,6 +105,9 @@
   --ui-problem: #f0b06a; /* a save or a send that did not work */
   --ui-danger: #ff8a8e; /* the words on a destructive button while hovered */
   --ui-danger-line: #e5484d; /* its edge while hovered */
+  --ui-danger-fill: #a3241c; /* a filled destructive button (Remove, Delete): white words on it are 7.4:1 */
+  --ui-danger-fill-hover: #8f1d16; /* the same while hovered: white words 8.9:1 */
+  --ui-focus: #ffffff; /* the ring around a text box, number box or list while it is selected */
   --ui-shadow-panel: 0 24px 80px rgba(0, 0, 0, 0.7); /* under a dialog */
   --ui-shadow-drawer: 8px 0 40px rgba(0, 0, 0, 0.6); /* beside a pull-out menu */
   --ui-shadow-lift: 0 12px 32px rgba(0, 0, 0, 0.5); /* under a hovered card */
@@ -150,6 +153,9 @@
   --ui-problem: #9a3d00;
   --ui-danger: #a3241c;
   --ui-danger-line: #c9352c;
+  --ui-danger-fill: #a3241c;
+  --ui-danger-fill-hover: #8f1d16;
+  --ui-focus: #12202a;
   --ui-shadow-panel: 0 24px 80px rgba(18, 32, 42, 0.2);
   --ui-shadow-drawer: 8px 0 40px rgba(18, 32, 42, 0.14);
   --ui-shadow-lift: 0 12px 32px rgba(18, 32, 42, 0.14);
@@ -195,9 +201,14 @@
   --color-problem: var(--ui-problem);
   --color-danger: var(--ui-danger);
   --color-danger-line: var(--ui-danger-line);
+  --color-danger-fill: var(--ui-danger-fill);
+  --color-danger-fill-hover: var(--ui-danger-fill-hover);
+  --color-focus: var(--ui-focus);
   --shadow-panel: var(--ui-shadow-panel);
   --shadow-drawer: var(--ui-shadow-drawer);
   --shadow-lift: var(--ui-shadow-lift);
+  /* Under the patient page's round buttons (Ask my clinic, Call, the calm error page's button). The patient page is always light, so one value. */
+  --shadow-patient-button: 0 6px 18px -8px rgba(18, 32, 42, 0.45);
 }
 
 @media (prefers-color-scheme: dark) {
@@ -213,6 +224,23 @@ body {
   font-family: var(--font-inter), Inter, system-ui, sans-serif;
 }
 
+
+/*
+ * A SELECTED TEXT BOX SHOWS IT. Every text box, number box, list and
+ * multi-line box gets a 2px ring in --ui-focus (the heading ink: near-black
+ * on the light screens, white on the dark ones) while it has the cursor, so
+ * it is plain which box you are typing in. The ring measures well over 3:1
+ * against every surface it can sit on (lib/branding.test.ts checks it).
+ * Tick boxes, round choices, sliders and file pickers keep the browser's own.
+ *
+ * Outside Tailwind's layers on purpose, so it wins over the "focus:outline-none"
+ * many boxes carry. ":focus", not ":focus-visible", because a click into a
+ * box should show the ring too.
+ */
+:is(input:not([type="checkbox"], [type="radio"], [type="range"], [type="file"], [type="color"], [type="hidden"]), select, textarea):focus {
+  outline: 2px solid var(--ui-focus);
+  outline-offset: 2px;
+}
 
 /*
  * THE PICTURE INSIDE A VIDEO'S BOX, for the controls and the clinic's mark

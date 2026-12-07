@@ -15,7 +15,7 @@ const STATUS_LOOK: Record<ClinicStatus, { label: string; className: string }> = 
   ACTIVE: { label: "Active", className: "bg-[#2a829b]/20 text-[#5fb8d4]" },
   PAUSED: { label: "Paused", className: "bg-[#f3b94d]/20 text-[#f3b94d]" },
   PAST_DUE: { label: "Past due", className: "bg-[#f3b94d]/20 text-[#f3b94d]" },
-  CANCELED: { label: "Canceled", className: "bg-[#f87171]/15 text-[#f87171]" },
+  CANCELED: { label: "Canceled", className: "bg-danger/15 text-danger" },
 };
 
 export function statusLabel(status: ClinicStatus) {
@@ -85,7 +85,7 @@ export function ComingSoon({ title, blurb }: { title: string; blurb: string }) {
   return (
     <main className="px-5 py-6 sm:px-8">
       <div className="mx-auto max-w-3xl">
-        <p className="text-sm font-medium uppercase tracking-wider text-[#667085]">Coming</p>
+        <p className="text-sm font-medium uppercase tracking-wider text-ink-muted">Coming</p>
         <h1 className="mt-1 text-2xl font-semibold sm:text-3xl">{title}</h1>
         <p className="mt-3 max-w-xl text-[#bfbfbf]">{blurb}</p>
       </div>

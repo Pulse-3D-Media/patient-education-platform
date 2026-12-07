@@ -17,7 +17,7 @@ export function AdminsOnly({ billing = false }: { billing?: boolean }) {
         <p className="mt-3 text-ink-soft">
           {billing
             ? "Your clinic's plan and payments are handled by its office admins. If the clinic is not open yet, or a payment needs sorting out, ask one of them to open Billing."
-            : "You can browse the library and send videos to patients. Share links, QR codes and people are managed by an admin. If you need something changed, ask them."}
+            : "You can browse the library and send videos to patients. Shared links, QR codes and people are handled by your office admin. If you need something changed, ask them."}
         </p>
         <Link
           href="/library"

@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { SkipToContent } from "./SkipToContent";
 import { useEffect, useRef, type CSSProperties, type ReactNode } from "react";
 import { AccountButton } from "./AccountButton";
 import { BooksIcon } from "./icons";
@@ -88,6 +89,7 @@ export function ConsoleShell({
 
   return (
     <div data-theme={theme} className={`flex min-h-screen flex-col bg-ground text-ink ${fontClass || "staff-headings"}`} style={style}>
+      <SkipToContent />
       <header className="sticky top-0 z-30 flex h-16 shrink-0 items-center gap-3 border-b border-line bg-ground px-4 md:px-5">
         {mark}
         <div className="ml-auto flex items-center gap-2">

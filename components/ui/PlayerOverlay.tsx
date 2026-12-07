@@ -193,7 +193,7 @@ export function PlayerOverlay({
                 {playIcon("h-6 w-6")}
               </Control>
             </span>
-            <span className="shrink-0 pl-2 text-[15px] font-medium tabular-nums text-white">
+            <span className="shrink-0 pl-2 text-[16px] font-medium tabular-nums text-white">
               {formatDuration(controls.time)} <span className="text-[#c9cfd3]">/ {formatDuration(controls.duration)}</span>
             </span>
             {chapter && (

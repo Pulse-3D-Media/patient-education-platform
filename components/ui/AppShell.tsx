@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { SkipToContent } from "./SkipToContent";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { DEFAULT_BRAND_THEME } from "@/lib/branding";
@@ -158,6 +159,7 @@ export function AppShell({
 
   return (
     <div data-theme={brand?.theme ?? DEFAULT_BRAND_THEME} className={`flex min-h-screen flex-col bg-ground text-ink ${brand?.fontClass || "staff-headings"}`} style={brand?.style}>
+      <SkipToContent />
       {/* The top bar, the full width of the screen. From a tablet up its left 64px sit under the rail's three lines. */}
       <header className="sticky top-0 z-30 flex h-16 shrink-0 items-center gap-2 border-b border-line bg-ground px-3 sm:px-4 md:pl-20">
         {/* A phone has no rail, so its three lines are here. */}

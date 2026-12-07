@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { auth } from "@clerk/nextjs/server";
 import { getBillingView } from "@/app/admin/billing/billing";
 import { getCheckoutView } from "@/app/admin/billing/checkout-view";
@@ -71,3 +72,6 @@ async function addSeatOffered(clinicId: string): Promise<boolean> {
     return false;
   }
 }
+
+/** The browser tab's name for this page; the layout's template adds " · Pulse 3D". */
+export const metadata: Metadata = { title: "Setup: your team" };

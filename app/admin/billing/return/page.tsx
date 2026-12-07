@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { AdminsOnly } from "@/components/ui/AdminsOnly";
 import { PRIMARY_BUTTON, SECONDARY_BUTTON } from "@/components/ui/styles";
@@ -106,3 +107,6 @@ export default async function CheckoutReturnPage() {
     </AdminFrame>
   );
 }
+
+/** The browser tab's name for this page; the layout's template adds " · Pulse 3D". */
+export const metadata: Metadata = { title: "Billing" };

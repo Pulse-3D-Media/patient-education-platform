@@ -69,7 +69,7 @@ export function AddCategoryForm({ nextOrder }: { nextOrder: number }) {
             placeholder="Hand & Wrist"
             className={INPUT}
           />
-          <p className="mt-1 text-xs text-[#667085]">What surgeons, office staff and plans read.</p>
+          <p className="mt-1 text-xs text-ink-muted">What surgeons, office staff and plans read.</p>
         </div>
         <div>
           <label htmlFor="new-slug" className="mb-1 block text-sm font-medium text-[#bfbfbf]">
@@ -87,21 +87,21 @@ export function AddCategoryForm({ nextOrder }: { nextOrder: number }) {
             placeholder="hand-wrist"
             className={INPUT}
           />
-          <p className="mt-1 text-xs text-[#667085]">/library/{slug || "..."}. Suggested from the name; lowercase letters, numbers and hyphens.</p>
+          <p className="mt-1 text-xs text-ink-muted">/library/{slug || "..."}. Suggested from the name; lowercase letters, numbers and hyphens.</p>
         </div>
         <div>
           <label htmlFor="new-image" className="mb-1 block text-sm font-medium text-[#bfbfbf]">
             Tile picture
           </label>
           <input id="new-image" name="imageUrl" type="url" placeholder="https://" className={INPUT} />
-          <p className="mt-1 text-xs text-[#667085]">Optional. A full https:// address; without one the tile shows the name&apos;s first letter.</p>
+          <p className="mt-1 text-xs text-ink-muted">Optional. A full https:// address; without one the tile shows the name&apos;s first letter.</p>
         </div>
         <div>
           <label htmlFor="new-order" className="mb-1 block text-sm font-medium text-[#bfbfbf]">
             Place in the list
           </label>
           <input id="new-order" name="sortOrder" inputMode="numeric" placeholder={String(nextOrder)} className={INPUT} />
-          <p className="mt-1 text-xs text-[#667085]">Optional, 1 to {CATEGORY_ORDER_MAX}. Empty puts it last.</p>
+          <p className="mt-1 text-xs text-ink-muted">Optional, 1 to {CATEGORY_ORDER_MAX}. Empty puts it last.</p>
         </div>
       </div>
       <div className="flex flex-wrap items-center gap-3">

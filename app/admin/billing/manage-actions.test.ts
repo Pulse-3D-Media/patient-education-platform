@@ -217,6 +217,23 @@ describe("billing changes belong to the clinic's office admins", () => {
     expect(await checkWithStripeAction()).toMatchObject({ error: expect.stringContaining("office admins") });
     expect(checkPayment).toHaveBeenCalledTimes(1);
   });
+
+  it("two presses at once ask Stripe once, and both answer calmly; a member is still refused first", async () => {
+    const { orgId } = await makeClinic();
+    signInAs(orgId, "admin", OTHER_ADMIN);
+    const [first, second] = await Promise.all([checkWithStripeAction(), checkWithStripeAction()]);
+    expect(first).toEqual({ message: expect.stringContaining("Checked with Stripe") });
+    expect(second).toEqual(first);
+    expect(checkPayment).toHaveBeenCalledTimes(1);
+
+    // A third press inside ten seconds still answers calmly, without asking Stripe.
+    expect(await checkWithStripeAction()).toEqual(first);
+    expect(checkPayment).toHaveBeenCalledTimes(1);
+
+    // The admin check still comes first: a member gets the refusal, not the remembered answer.
+    signInAs(orgId, "member", OTHER_ADMIN);
+    expect(await checkWithStripeAction()).toMatchObject({ error: expect.stringContaining("office admins") });
+  });
 });
 
 describe("setup's Add a seat? words, on a stored seat price shape plan", () => {

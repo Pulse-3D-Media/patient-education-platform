@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { StaffClerkProvider } from "@/components/ui/StaffClerkProvider";
 import { STAFF_TEXT_FAMILY, STAFF_TYPE_CLASS } from "@/app/staff-fonts";
 
@@ -16,3 +17,9 @@ export default function OnboardingLayout({ children }: LayoutProps<"/onboarding"
     </StaffClerkProvider>
   );
 }
+
+/**
+ * Browser tab titles: each page under here names itself ("People" becomes
+ * "People · Pulse 3D"), and a page that does not gets "Getting started · Pulse 3D".
+ */
+export const metadata: Metadata = { title: { template: "%s · Pulse 3D", default: "Getting started · Pulse 3D" } };

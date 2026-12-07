@@ -35,10 +35,9 @@ import { PLAYER_BOX_FOCUS } from "@/components/ui/styles";
  * sound. While the answer is on its way Play says "Getting the video ready".
  * Ticking NEVER starts the video by itself: only the Play tap does.
  *
- * ONCE TICKED, THE BOX GOES AWAY (Evan, 2026-10-10): it folds up over a
- * quarter of a second (at once for someone whose phone asks for less
- * motion), so the eye can follow the video moving up into its place, and the
- * keyboard's focus moves to Play, which turns from dimmed to ready as soon as
+ * ONCE TICKED, THE BOX GOES AWAY (Evan, 2026-10-10): it disappears at once,
+ * with no fold or fade (Evan, 2026-12-07: no motion on the patient page), and
+ * the keyboard's focus moves to Play, which turns from dimmed to ready as soon as
  * the video has arrived. It cannot be unticked: once ticked, the decision is
  * made for this page load. A reload brings the box back, unticked.
  *
@@ -300,7 +299,7 @@ export function WatchPlayer({
   // effect here asked the element afterwards. The HTML carries no address now: the file arrives after the tick,
   // when the listeners below are already attached.)
 
-  /** The box was ticked: it folds away, focus goes to Play, and the video is asked for (once per page load; see the note at the top). */
+  /** The box was ticked: it disappears, focus goes to Play, and the video is asked for (once per page load; see the note at the top). */
   function onTick(event: React.ChangeEvent<HTMLInputElement>) {
     if (!event.target.checked || ticked) return;
     setTicked(true);
@@ -338,9 +337,8 @@ export function WatchPlayer({
   /** Play was tapped before it could start: take the patient to the box instead. */
   function pointToBox() {
     tickBox.current?.focus();
-    // A smooth scroll only for someone whose phone has not asked for less motion.
-    const still = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
-    tickBox.current?.scrollIntoView({ block: "nearest", behavior: still ? "auto" : "smooth" });
+    // A jump, never a smooth scroll: nothing moves by itself on the patient page (Evan, 2026-12-07).
+    tickBox.current?.scrollIntoView({ block: "nearest", behavior: "auto" });
   }
 
   /**
@@ -467,16 +465,14 @@ export function WatchPlayer({
   return (
     <div>
       {/* The box. Large on purpose: the whole row is the tap target (at least 48px tall), the square itself is 28px, and the
-          words are the page's 18px body text. Once ticked it folds away (the grid row shrinks from its full height to
-          nothing, so the fold needs no measuring) and is taken out of reach of the keyboard and screen readers (inert). */}
+          words are the page's 18px body text. Once ticked it disappears at once, with no fold or fade (Evan, 2026-12-07: no motion on the patient page),
+          and is taken out of reach of the keyboard and screen readers (inert). */}
       <div
         data-education-box=""
         inert={ticked || undefined}
-        className={`grid transition-[grid-template-rows,opacity] duration-300 ease-out motion-reduce:transition-none ${
-          ticked ? "grid-rows-[0fr] opacity-0" : "grid-rows-[1fr] opacity-100"
-        }`}
+        className={ticked ? "hidden" : undefined}
       >
-        <div className="min-h-0 overflow-hidden">
+        <div>
           <div className="mb-4 rounded-2xl border-2 border-[#e3e7eb] bg-white px-3.5 py-2 sm:mb-5 sm:px-4 sm:py-3">
             <label htmlFor={tickId} className="flex min-h-12 cursor-pointer items-start gap-3 py-1 sm:gap-3.5">
               <input
@@ -485,7 +481,7 @@ export function WatchPlayer({
                 type="checkbox"
                 checked={ticked}
                 onChange={onTick}
-                className="mt-0.5 h-7 w-7 shrink-0 cursor-pointer accent-[#12333f] focus-visible:outline-solid focus-visible:outline-[3px] focus-visible:outline-offset-2 focus-visible:outline-[#1e5668]"
+                className="mt-0.5 h-7 w-7 shrink-0 cursor-pointer accent-[#1e5668] focus-visible:outline-solid focus-visible:outline-[3px] focus-visible:outline-offset-2 focus-visible:outline-[#1e5668]"
               />
               {/* min-w-0 and break-words: at 200% zoom on a phone a long word wraps inside the box instead of being cut off at its edge. */}
               <span className="min-w-0 break-words text-[18px] leading-[1.45] text-[#12202a]">{DISCLAIMER.text}</span>
@@ -504,7 +500,7 @@ export function WatchPlayer({
               ref={acceptRetryButton}
               type="button"
               onClick={() => void accept()}
-              className="flex h-12 shrink-0 items-center rounded-full bg-[#12333f] px-7 text-[16px] font-semibold text-white transition active:scale-95 focus-visible:outline-solid focus-visible:outline-[3px] focus-visible:outline-offset-2 focus-visible:outline-[#1e5668]"
+              className="flex h-12 shrink-0 items-center rounded-full bg-[#1e5668] px-7 text-[16px] font-semibold text-white focus-visible:outline-solid focus-visible:outline-[3px] focus-visible:outline-offset-2 focus-visible:outline-[#1e5668]"
             >
               Try again
             </button>
@@ -608,8 +604,8 @@ export function WatchPlayer({
             >
               <span
                 data-play-circle=""
-                className={`flex h-[60px] w-[60px] items-center justify-center rounded-full bg-white shadow-[0_8px_28px_rgba(0,0,0,.38)] transition @xl:h-[72px] @xl:w-[72px] ${
-                  ready ? "text-[#12333f] group-active:scale-95" : "text-[#9aa5ac] opacity-75"
+                className={`flex h-[60px] w-[60px] items-center justify-center rounded-full bg-white shadow-[0_8px_28px_rgba(0,0,0,.38)] @xl:h-[72px] @xl:w-[72px] ${
+                  ready ? "text-[#1e5668]" : "text-[#52616a] opacity-75"
                 }`}
               >
                 {/* Ticked and the video is on its way: a turning ring in place of the triangle (the hidden line says why). */}
@@ -640,7 +636,7 @@ export function WatchPlayer({
                 <p ref={stoppedHeading} tabIndex={-1} className="text-[18px] leading-[1.35] font-semibold text-white outline-none">
                   {unavailable ? "This video isn't available right now." : ended ? "This link has expired." : "The video did not load."}
                 </p>
-                <p className="max-w-[30ch] text-[15px] leading-[1.45] text-[#d5dde2]">
+                <p className="max-w-[30ch] text-[16px] leading-[1.45] text-[#e3e7eb]">
                   {unavailable
                     ? `Please ask ${clinicName} about it.`
                     : ended
@@ -652,7 +648,7 @@ export function WatchPlayer({
                     ref={retryButton}
                     type="button"
                     onClick={retry}
-                    className="mt-1 flex h-12 shrink-0 items-center rounded-full bg-white px-7 text-[16px] font-semibold text-[#12333f] transition active:scale-95 focus-visible:outline-solid focus-visible:outline-[3px] focus-visible:outline-offset-2 focus-visible:outline-white"
+                    className="mt-1 flex h-12 shrink-0 items-center rounded-full bg-white px-7 text-[16px] font-semibold text-[#1e5668] focus-visible:outline-solid focus-visible:outline-[3px] focus-visible:outline-offset-2 focus-visible:outline-white"
                   >
                     Try again
                   </button>
@@ -662,12 +658,12 @@ export function WatchPlayer({
                   <>
                     <a
                       href={call.href}
-                      className="flex min-h-12 shrink-0 items-center gap-2 rounded-full px-4 text-[15px] font-medium text-white underline underline-offset-4 focus-visible:outline-solid focus-visible:outline-[3px] focus-visible:outline-white computer:hidden"
+                      className="flex min-h-12 shrink-0 items-center gap-2 rounded-full px-4 text-[16px] font-medium text-white underline underline-offset-4 focus-visible:outline-solid focus-visible:outline-[3px] focus-visible:outline-white computer:hidden"
                     >
                       <PhoneIcon className="h-5 w-5 shrink-0" />
                       {ended || unavailable ? "Call" : "Still stuck? Call"} {call.label}
                     </a>
-                    <CallNumber call={call} className="min-h-12 shrink-0 px-4 text-[15px] text-white" />
+                    <CallNumber call={call} className="min-h-12 shrink-0 px-4 text-[16px] text-white" />
                   </>
                 )}
               </div>

@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { BILLING_EVENT_LIMIT, countBillingEventsNeedingAttention, listBillingEvents, needsAttention, type BillingEventRow } from "@/lib/db/billing";
 import { requirePulseStaff } from "@/lib/pulse";
@@ -25,7 +26,7 @@ export const dynamic = "force-dynamic";
 
 const STATUS_LOOK: Record<BillingEventRow["status"], { label: string; className: string }> = {
   RECEIVED: { label: "Not finished", className: "bg-[#f3b94d]/20 text-[#f3b94d]" },
-  FAILED: { label: "Failed", className: "bg-[#f87171]/15 text-[#f87171]" },
+  FAILED: { label: "Failed", className: "bg-danger/15 text-danger" },
   PROCESSED: { label: "Done", className: "bg-[#2a829b]/20 text-[#5fb8d4]" },
   IGNORED: { label: "Nothing to do", className: "bg-white/10 text-[#bfbfbf]" },
 };
@@ -75,7 +76,7 @@ export default async function PulseBillingPage({ searchParams }: PageProps<"/pul
         ) : (
           <div className="mt-4 overflow-x-auto rounded-2xl border border-white/10 bg-[#0d1113]">
             <table className="w-full min-w-[760px] text-left text-[15px]">
-              <thead className="text-xs uppercase tracking-wider text-[#667085]">
+              <thead className="text-xs uppercase tracking-wider text-ink-muted">
                 <tr className="border-b border-white/10">
                   <th className="px-4 py-3 font-medium">Arrived</th>
                   <th className="px-4 py-3 font-medium">Kind</th>
@@ -99,7 +100,7 @@ export default async function PulseBillingPage({ searchParams }: PageProps<"/pul
                             Open clinic
                           </Link>
                         ) : (
-                          <span className="text-[#667085]">None found</span>
+                          <span className="text-ink-muted">None found</span>
                         )}
                       </td>
                       <td className="px-4 py-3">
@@ -124,7 +125,7 @@ export default async function PulseBillingPage({ searchParams }: PageProps<"/pul
           </div>
         )}
 
-        <p className="mt-4 max-w-2xl text-sm text-[#667085]">
+        <p className="mt-4 max-w-2xl text-sm text-ink-muted">
           A failed notification is sent again by Stripe on its own (three times over a few hours in test mode). Not finished means it was written down
           and the work did not complete; after ten minutes it is listed here. Try again is safe to press more than once.
         </p>
@@ -146,3 +147,6 @@ function FilterLink({ href, active, children }: { href: string; active: boolean;
     </Link>
   );
 }
+
+/** The browser tab's name for this page; the layout's template adds " · Pulse 3D". */
+export const metadata: Metadata = { title: "Billing" };

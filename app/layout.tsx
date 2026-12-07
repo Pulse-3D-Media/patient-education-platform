@@ -9,8 +9,10 @@ const inter = Inter({
   subsets: ["latin"],
 });
 
+// No title here on purpose: each staff layout names its pages ("People · Pulse 3D"),
+// the landing page names itself, and the patient's pages and the calm pages put
+// their own title in the page, one per state, so no extra request is needed.
 export const metadata: Metadata = {
-  title: "Pulse 3D Patient Education",
   description: "Surgical patient education animations from Pulse 3D Media.",
 };
 

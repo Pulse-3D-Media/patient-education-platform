@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { auth } from "@clerk/nextjs/server";
 import { getClinicAccess } from "@/lib/db/access";
 import { getSeatFor } from "@/lib/db/seats";
@@ -66,3 +67,6 @@ async function readProcedures(clinicId: string): Promise<{ id: string; title: st
     return [];
   }
 }
+
+/** The browser tab's name for this page; the layout's template adds " · Pulse 3D". */
+export const metadata: Metadata = { title: "Setup: try it" };

@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { getSettings } from "@/lib/db/settings";
 import { requirePulseStaff } from "@/lib/pulse";
 import { SettingsForm } from "./SettingsForm";
@@ -36,3 +37,6 @@ export default async function PulseSettingsPage() {
     </main>
   );
 }
+
+/** The browser tab's name for this page; the layout's template adds " · Pulse 3D". */
+export const metadata: Metadata = { title: "Settings" };

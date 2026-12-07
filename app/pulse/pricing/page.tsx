@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { getCategoryAvailability, getCategoryList } from "@/lib/db/category-config";
 import { PricingError, getActivePricing, listPricingVersions } from "@/lib/db/pricing";
 import { DEFAULT_PRICING_CONFIG, fullLibraryBlockers, fullLibraryOffSaleWords } from "@/lib/pricing";
@@ -80,3 +81,6 @@ export default async function PulsePricingPage() {
     </main>
   );
 }
+
+/** The browser tab's name for this page; the layout's template adds " · Pulse 3D". */
+export const metadata: Metadata = { title: "Pricing" };

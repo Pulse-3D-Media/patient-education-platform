@@ -328,12 +328,30 @@ describe("the light mode colours in app/globals.css", () => {
     }
   });
 
+  it("keeps the ring around a selected text box visible (3:1) on every light surface, plain or under a hover wash", () => {
+    for (const ground of washed) expect(contrastRatio(light["--ui-focus"], ground), `--ui-focus on ${ground}`).toBeGreaterThanOrEqual(3);
+  });
+
   it("keeps the dimmed library tile's words readable on its pale veil", () => {
     // Worst case behind the words: a black picture at 25% over the white tile, under the veil at its thinnest there (40%).
     const picture = blend("#000000", light["--ui-surface"], 0.25);
     const behind = blend(light["--ui-veil"], picture, 0.4);
     expect(contrastRatio(light["--ui-ink-soft"], behind)).toBeGreaterThanOrEqual(4.5);
     expect(contrastRatio(light["--ui-ink-quiet"], behind)).toBeGreaterThanOrEqual(4.5);
+  });
+});
+
+describe("the dark mode colours in app/globals.css", () => {
+  const dark = darkTokens();
+  // The page, a card and the icon rail (where a text box's inside sits too), and the pull-out menus.
+  const grounds = ["--ui-ground", "--ui-surface", "--ui-sunken", "--ui-field", "--ui-overlay"].map((name) => dark[name]);
+
+  it("keeps the small labels and notes readable (4.5:1) on every dark surface", () => {
+    for (const ground of grounds) expect(contrastRatio(dark["--ui-ink-muted"], ground), `--ui-ink-muted on ${ground}`).toBeGreaterThanOrEqual(4.5);
+  });
+
+  it("keeps the ring around a selected text box visible (3:1) on every dark surface", () => {
+    for (const ground of grounds) expect(contrastRatio(dark["--ui-focus"], ground), `--ui-focus on ${ground}`).toBeGreaterThanOrEqual(3);
   });
 });
 

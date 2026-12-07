@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { auth } from "@clerk/nextjs/server";
 import { headers } from "next/headers";
 import Link from "next/link";
@@ -99,3 +100,6 @@ export default async function PrintPage({ params }: PageProps<"/admin/print/[cod
     </div>
   );
 }
+
+/** The browser tab's name for this page; the layout's template adds " · Pulse 3D". */
+export const metadata: Metadata = { title: "Print a link" };

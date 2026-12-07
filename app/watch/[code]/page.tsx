@@ -8,7 +8,7 @@ import { earlyConnectionsFor, posterForVideo } from "@/lib/playback-auth";
 import { isAcceptedShareCode } from "@/lib/share-link";
 import { windowCoversVideo } from "@/lib/playback-source";
 import { AskClinic } from "./AskClinic";
-import { PatientViewer, Unavailable } from "../PatientPage";
+import { PATIENT_TITLE_PAUSED, PatientViewer, Unavailable } from "../PatientPage";
 import { WatchPlayer } from "./WatchPlayer";
 
 /**
@@ -111,7 +111,7 @@ export default async function WatchPage({ params }: PageProps<"/watch/[code]">) 
     const state = renewalState(share, settings.maxRenewals, now);
     if (state.kind === "paused" && share.video.isPublished) {
       return (
-        <Unavailable look={look} icon={<PauseIcon className="h-8 w-8" />}>
+        <Unavailable look={look} icon={<PauseIcon className="h-8 w-8" />} title={PATIENT_TITLE_PAUSED}>
           <AskClinic code={share.code} alreadyAsked={!canRequestRenewal(share, now)} call={look.call} />
         </Unavailable>
       );

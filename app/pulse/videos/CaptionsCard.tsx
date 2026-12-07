@@ -85,7 +85,7 @@ export function CaptionsCard({ videoId, state }: { videoId: string; state: Capti
           <button type="button" disabled={pending} onClick={ask} className={`${SECONDARY_BUTTON} h-11`}>
             {pending ? "Asking Mux..." : "Add captions"}
           </button>
-          <p className="text-xs text-[#667085]">Mux writes English captions from the narration in a few minutes, at no extra charge. The video keeps playing as it is meanwhile.</p>
+          <p className="text-xs text-ink-muted">Mux writes English captions from the narration in a few minutes, at no extra charge. The video keeps playing as it is meanwhile.</p>
         </div>
       )}
 

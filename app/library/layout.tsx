@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { AppShell } from "@/components/ui/AppShell";
 import { brandFontFamily } from "@/app/brand-fonts";
 import { ClinicShell } from "@/components/ui/ClinicShell";
@@ -61,3 +62,9 @@ export default async function LibraryLayout({ children }: LayoutProps<"/library"
     </StaffClerkProvider>
   );
 }
+
+/**
+ * Browser tab titles: each page under here names itself ("People" becomes
+ * "People · Pulse 3D"), and a page that does not gets "Library · Pulse 3D".
+ */
+export const metadata: Metadata = { title: { template: "%s · Pulse 3D", default: "Library · Pulse 3D" } };

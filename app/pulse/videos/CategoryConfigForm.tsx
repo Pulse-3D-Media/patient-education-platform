@@ -74,7 +74,7 @@ export function CategoryConfigForm({
             maxLength={CATEGORY_LABEL_MAX}
             className={INPUT}
           />
-          <p className="mt-1 text-xs text-[#667085]">What surgeons, office staff and plans read.{start ? ` Empty means ${start.label}.` : ""}</p>
+          <p className="mt-1 text-xs text-ink-muted">What surgeons, office staff and plans read.{start ? ` Empty means ${start.label}.` : ""}</p>
         </div>
         <div>
           <label htmlFor={id("slug")} className="mb-1 block text-sm font-medium text-[#bfbfbf]">
@@ -88,7 +88,7 @@ export function CategoryConfigForm({
             maxLength={CATEGORY_SLUG_MAX}
             className={INPUT}
           />
-          <p className="mt-1 text-xs text-[#667085]">
+          <p className="mt-1 text-xs text-ink-muted">
             /library/{category.slug}. Lowercase letters, numbers and hyphens. Every earlier address keeps working.
           </p>
         </div>
@@ -104,7 +104,7 @@ export function CategoryConfigForm({
             placeholder="https://"
             className={INPUT}
           />
-          <p className="mt-1 text-xs text-[#667085]">A full https:// address. {start ? "Empty means the standard picture." : "Empty shows the name's first letter."}</p>
+          <p className="mt-1 text-xs text-ink-muted">A full https:// address. {start ? "Empty means the standard picture." : "Empty shows the name's first letter."}</p>
         </div>
         <div>
           <label htmlFor={id("sortOrder")} className="mb-1 block text-sm font-medium text-[#bfbfbf]">
@@ -118,7 +118,7 @@ export function CategoryConfigForm({
             placeholder={String(defaultOrder(category.value))}
             className={INPUT}
           />
-          <p className="mt-1 text-xs text-[#667085]">
+          <p className="mt-1 text-xs text-ink-muted">
             Smallest first, 1 to {CATEGORY_ORDER_MAX}. The standard places are 10, 20, 30, so 15 goes between the first two.
           </p>
         </div>
@@ -134,7 +134,7 @@ export function CategoryConfigForm({
           placeholder={DEFAULT_COMING_SOON}
           className={INPUT}
         />
-        <p className="mt-1 text-xs text-[#667085]">Shown on the library tile while nothing is published. Empty means the standard sentence.</p>
+        <p className="mt-1 text-xs text-ink-muted">Shown on the library tile while nothing is published. Empty means the standard sentence.</p>
       </div>
       <div className="flex flex-wrap items-center gap-3">
         <SaveButton pending={pending} />

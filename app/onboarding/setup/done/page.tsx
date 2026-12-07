@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { SETUP_FINISHED_HREF, SETUP_PATH } from "@/lib/setup";
 import { requireSetup } from "../setup-view";
@@ -17,3 +18,6 @@ export default async function SetupDonePage() {
   const { progress } = await requireSetup();
   redirect(progress.finished ? SETUP_FINISHED_HREF : SETUP_PATH);
 }
+
+/** The browser tab's name for this page; the layout's template adds " · Pulse 3D". */
+export const metadata: Metadata = { title: "Setup finished" };

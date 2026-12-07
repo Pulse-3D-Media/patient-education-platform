@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { auth } from "@clerk/nextjs/server";
 import { redirect } from "next/navigation";
 import { ClinicLogo } from "@/components/ui/ClinicLogo";
@@ -104,3 +105,6 @@ export default async function JoinPage() {
     </div>
   );
 }
+
+/** The browser tab's name for this page; the layout's template adds " · Pulse 3D". */
+export const metadata: Metadata = { title: "Join your clinic" };

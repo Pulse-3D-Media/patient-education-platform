@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { listNeedingAttention } from "@/lib/db/attention";
@@ -77,7 +78,7 @@ export default async function PulseAttentionPage() {
                 <li key={e.id} className="flex flex-col gap-3 px-4 py-3 sm:flex-row sm:items-start sm:justify-between">
                   <div className="min-w-0">
                     <p className="font-medium text-white">
-                      {e.type} <span className="font-normal text-[#667085]">{formatDateTime(e.receivedAt)}</span>
+                      {e.type} <span className="font-normal text-ink-muted">{formatDateTime(e.receivedAt)}</span>
                     </p>
                     <p className="mt-1 text-sm text-[#bfbfbf]">{e.outcome}</p>
                     {e.clinicId && (
@@ -128,3 +129,6 @@ function Row({ href, title, children }: { href: string; title: string; children:
     </li>
   );
 }
+
+/** The browser tab's name for this page; the layout's template adds " · Pulse 3D". */
+export const metadata: Metadata = { title: "Needs attention" };

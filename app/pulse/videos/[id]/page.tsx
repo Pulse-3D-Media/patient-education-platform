@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
@@ -51,7 +52,7 @@ export default async function PulseVideoPage({ params, searchParams }: PageProps
     <main className="px-5 py-6 sm:px-8">
       <div className="mx-auto max-w-3xl">
         <header className="mb-6">
-          <p className="text-sm text-[#667085]">
+          <p className="text-sm text-ink-muted">
             <Link href="/pulse/videos" className="hover:text-white">
               Videos
             </Link>
@@ -67,7 +68,7 @@ export default async function PulseVideoPage({ params, searchParams }: PageProps
               </span>
             )}
           </div>
-          <p className="mt-1 text-sm text-[#667085]">
+          <p className="mt-1 text-sm text-ink-muted">
             {category} · {describeVideoSource(video)} · {video._count.shares} {video._count.shares === 1 ? "link" : "links"} · Added{" "}
             {formatDate(video.createdAt)}
           </p>
@@ -125,3 +126,6 @@ export default async function PulseVideoPage({ params, searchParams }: PageProps
     </main>
   );
 }
+
+/** The browser tab's name for this page; the layout's template adds " · Pulse 3D". */
+export const metadata: Metadata = { title: "Video" };

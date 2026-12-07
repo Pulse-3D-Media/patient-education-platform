@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Confirming } from "@/app/admin/billing/return/Confirming";
@@ -81,3 +82,6 @@ export default async function SignUpDonePage() {
     </SignUpFrame>
   );
 }
+
+/** The browser tab's name for this page; the layout's template adds " · Pulse 3D". */
+export const metadata: Metadata = { title: "Welcome" };

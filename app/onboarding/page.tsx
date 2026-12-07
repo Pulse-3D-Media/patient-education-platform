@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { auth, clerkClient } from "@clerk/nextjs/server";
 import { CreateOrganization, OrganizationList } from "@clerk/nextjs";
 import { redirect } from "next/navigation";
@@ -117,3 +118,6 @@ export default async function OnboardingPage({ searchParams }: { searchParams?: 
     </main>
   );
 }
+
+/** The browser tab's name for this page; the layout's template adds " · Pulse 3D". */
+export const metadata: Metadata = { title: "Getting started" };

@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { allFontClasses, staffLook } from "@/app/brand-look";
 import { AdminsOnly } from "@/components/ui/AdminsOnly";
 import { ClinicClosed } from "@/components/ui/ClinicClosed";
@@ -94,3 +95,6 @@ export default async function BrandingPage() {
     </AdminFrame>
   );
 }
+
+/** The browser tab's name for this page; the layout's template adds " · Pulse 3D". */
+export const metadata: Metadata = { title: "Clinic branding" };

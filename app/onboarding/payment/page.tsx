@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { CardForm } from "@/components/sign-up/CardForm";
 import { PayForm } from "@/components/sign-up/PayForm";
@@ -125,3 +126,6 @@ export default async function SignUpPaymentPage({ searchParams }: { searchParams
   );
 }
 
+
+/** The browser tab's name for this page; the layout's template adds " · Pulse 3D". */
+export const metadata: Metadata = { title: "Payment method" };

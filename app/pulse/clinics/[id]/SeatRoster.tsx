@@ -102,7 +102,7 @@ function Group({ title, empty, isEmpty, children }: { title: string; empty: stri
   return (
     <section>
       <h3 className="mb-2 text-base font-semibold">{title}</h3>
-      {!isEmpty ? children : <p className="text-sm text-[#667085]">{empty}</p>}
+      {!isEmpty ? children : <p className="text-sm text-ink-muted">{empty}</p>}
     </section>
   );
 }
@@ -116,7 +116,7 @@ function PersonTable({ people }: { people: SeatedPerson[] }) {
         {people.slice(0, ROSTER_LIMIT).map((person) => (
           <tr key={person.userId} className="border-b border-white/5 last:border-b-0">
             <td className="px-3 py-2">{person.name}</td>
-            <td className="px-3 py-2 text-[#bfbfbf]">{person.typedPatientName ?? <span className="text-[#667085]">Not chosen yet</span>}</td>
+            <td className="px-3 py-2 text-[#bfbfbf]">{person.typedPatientName ?? <span className="text-ink-muted">Not chosen yet</span>}</td>
             <td className="px-3 py-2 text-[#bfbfbf]">{person.email}</td>
             <td className="px-3 py-2 text-[#bfbfbf]">{roleWords(person)}</td>
           </tr>
@@ -131,7 +131,7 @@ function Table({ head, children }: { head: string[]; children: React.ReactNode }
   return (
     <div className="overflow-x-auto">
       <table className="w-full min-w-[640px] text-left text-[15px]">
-        <thead className="text-xs uppercase tracking-wider text-[#667085]">
+        <thead className="text-xs uppercase tracking-wider text-ink-muted">
           <tr className="border-b border-white/10">
             {head.map((label) => (
               <th key={label} className="px-3 py-2 font-medium">
@@ -150,7 +150,7 @@ function Table({ head, children }: { head: string[]; children: React.ReactNode }
 function More({ shown, total }: { shown: number; total: number }) {
   if (total <= shown) return null;
   return (
-    <p className="mt-2 text-sm text-[#667085]">
+    <p className="mt-2 text-sm text-ink-muted">
       Showing the first {shown} of {total}.
     </p>
   );

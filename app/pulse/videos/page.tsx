@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { INPUT, PLACEHOLDER_BADGE, PRIMARY_BUTTON, SECONDARY_BUTTON } from "@/components/ui/styles";
 import { isKnownCategory, labelOf } from "@/lib/categories";
@@ -101,7 +102,7 @@ export default async function PulseVideosPage({ searchParams }: PageProps<"/puls
           )}
         </form>
 
-        <p className="mt-6 text-sm text-[#667085]">
+        <p className="mt-6 text-sm text-ink-muted">
           {videos.length} {videos.length === 1 ? "video" : "videos"}
           {filtering ? " match" : ""}
         </p>
@@ -113,7 +114,7 @@ export default async function PulseVideosPage({ searchParams }: PageProps<"/puls
         ) : (
           <div className="mt-3 overflow-x-auto rounded-2xl border border-white/10 bg-[#0d1113]">
             <table className="w-full min-w-[960px] text-left text-[15px]">
-              <thead className="text-xs uppercase tracking-wider text-[#667085]">
+              <thead className="text-xs uppercase tracking-wider text-ink-muted">
                 <tr className="border-b border-white/10">
                   <th className="px-4 py-3 font-medium">Title</th>
                   <th className="px-4 py-3 font-medium">Category</th>
@@ -157,7 +158,7 @@ export default async function PulseVideosPage({ searchParams }: PageProps<"/puls
                     </td>
                     <td className="px-4 py-3 text-[#bfbfbf]">
                       {describeVideoSource(video)}
-                      {video.muxUploadId !== null && <span className="block text-xs text-[#667085]">Upload in flight</span>}
+                      {video.muxUploadId !== null && <span className="block text-xs text-ink-muted">Upload in flight</span>}
                     </td>
                     <td className="px-4 py-3 text-right text-[#bfbfbf]">{video._count.shares}</td>
                     <td className="px-4 py-3 text-[#bfbfbf]">{formatDate(video.createdAt)}</td>
@@ -189,3 +190,6 @@ export default async function PulseVideosPage({ searchParams }: PageProps<"/puls
   );
 }
 
+
+/** The browser tab's name for this page; the layout's template adds " · Pulse 3D". */
+export const metadata: Metadata = { title: "Videos" };

@@ -234,6 +234,26 @@ describe("checkPaymentAction", () => {
     expect(await checkPaymentAction()).toEqual({ error: "We could not reach Stripe just now. Nothing has changed. Try again in a moment." });
     logged.mockRestore();
   });
+
+  it("two presses at once ask Stripe once and get the same calm answer", async () => {
+    const { orgId } = await makeClinic();
+    signInAs(orgId, "admin");
+    const [first, second] = await Promise.all([checkPaymentAction(), checkPaymentAction()]);
+    expect(first).toEqual({ message: "Payment confirmed.", confirmed: true });
+    expect(second).toEqual(first);
+    expect(checkPayment).toHaveBeenCalledTimes(1);
+  });
+
+  it("after a failed check, the next press asks Stripe again", async () => {
+    const { orgId } = await makeClinic();
+    signInAs(orgId, "admin");
+    const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    vi.mocked(checkPayment).mockRejectedValueOnce(new Error("socket hang up"));
+    expect(await checkPaymentAction()).toMatchObject({ error: expect.any(String) });
+    expect(await checkPaymentAction()).toEqual({ message: "Payment confirmed.", confirmed: true });
+    expect(checkPayment).toHaveBeenCalledTimes(2);
+    logged.mockRestore();
+  });
 });
 
 describe("startSignUpCheckoutAction (the sign-up steps' Pay button)", () => {

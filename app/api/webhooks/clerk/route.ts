@@ -1,6 +1,6 @@
 import { verifyWebhook } from "@clerk/nextjs/webhooks";
-import type { NextRequest } from "next/server";
-import { judgeContentLength, MAX_CLERK_WEBHOOK_BYTES } from "@/lib/body-size";
+import { NextRequest } from "next/server";
+import { judgeContentLength, MAX_CLERK_WEBHOOK_BYTES, readBodyWithin } from "@/lib/body-size";
 import { readClerkEvent, readDeliveryId } from "@/lib/clerk-events";
 import { handleClerkEvent } from "@/lib/clerk-webhook";
 import { errorKind } from "@/lib/error-kind";
@@ -23,8 +23,9 @@ import { errorKind } from "@/lib/error-kind";
  * What the answers mean to Clerk:
  *
  *   200   finished (something written, nothing to do, or a kind we do not use).
- *   413   the body says it is bigger than any notification (256 KiB);
- *         refused before it is read.
+ *   413   the body is bigger than any notification (256 KiB): refused
+ *         from its header before it is read, or as soon as reading passes
+ *         the limit.
  *   400   not from Clerk, or unreadable. No retry could succeed.
  *   500   the work failed (Clerk or the database unreachable). Clerk sends it
  *         again later.
@@ -48,9 +49,7 @@ function answer(status: number, word: string) {
 
 export async function POST(request: NextRequest) {
   // A body that says it is bigger than any real notification is refused
-  // before a byte of it is read (lib/body-size.ts, 256 KiB). Only the header
-  // is looked at here, so Clerk's verifyWebhook below still reads the body
-  // itself and checks the signature over the exact bytes sent.
+  // before a byte of it is read (lib/body-size.ts, 256 KiB).
   const size = judgeContentLength(request.headers.get("content-length"), MAX_CLERK_WEBHOOK_BYTES);
   if (size === "too-large") return answer(413, "too large");
   if (size === "malformed") return answer(400, "bad request");
@@ -61,9 +60,17 @@ export async function POST(request: NextRequest) {
     return answer(503, "not configured");
   }
 
+  // The body is read here with a byte count that stops at the limit, so the
+  // limit holds even when the header is missing or wrong. Clerk's
+  // verifyWebhook then gets the same headers and the exact bytes sent, so
+  // the signature is checked over the original body.
+  const rawBody = await readBodyWithin(request, MAX_CLERK_WEBHOOK_BYTES);
+  if (rawBody === null) return answer(413, "too large");
+  const exact = new NextRequest(request.url, { method: "POST", headers: request.headers, body: rawBody });
+
   let verified: unknown;
   try {
-    verified = await verifyWebhook(request, { signingSecret });
+    verified = await verifyWebhook(exact, { signingSecret });
   } catch {
     return answer(400, "bad signature");
   }

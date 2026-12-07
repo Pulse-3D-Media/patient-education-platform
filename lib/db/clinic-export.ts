@@ -8,8 +8,8 @@ import { readClinicLocked } from "./clinic-lock";
  *
  * What it holds: what OUR database keeps about the clinic. The clinic row,
  * its plans and billing record, its seats and open invitations, its links,
- * its printed QR codes, its library hearts and plays, its office requests
- * and its Notes log. Nothing about a patient, because none is stored
+ * its printed QR codes, its library hearts and plays and its office
+ * requests. Nothing about a patient, because none is stored
  * (rule 2). People are Clerk user ids plus the name patients see, when one
  * was set: names and emails live in Clerk and are not asked for here.
  *
@@ -19,6 +19,9 @@ import { readClinicLocked } from "./clinic-lock";
  *     the end of its row id, as the /pulse Links tab does;
  *   - QrCode.liveKey (it is only a lock), the old Clinic.notes box (never
  *     read, rule 4), and the Stripe customer and subscription ids;
+ *   - the clinic's Notes log: Pulse staff's own remarks, not the clinic's
+ *     data (Evan, 2026-12-07). Notes is only written to here, to record
+ *     the download;
  *   - a playback address, a key or a secret: none is stored on these rows.
  *
  * Bounded: each list is the newest EXPORT_ROW_LIMIT rows, with the full
@@ -189,10 +192,9 @@ export async function exportClinicData(clinicId: string, staffName: string, now 
         take,
         select: { id: true, video: { select: { title: true } }, requesterUserId: true, requesterName: true, createdAt: true, linkMadeAt: true, dismissedAt: true },
       });
-      const notes = await tx.clinicNote.findMany({ where, orderBy: [{ createdAt: "desc" }, { id: "desc" }], take, select: { kind: true, body: true, authorName: true, createdAt: true } });
 
       // The full counts, in the database, so the file can say when a list was cut short.
-      const [planCount, eventCount, seatCount, invitationCount, shareCount, qrCount, personalCount, requestCount, noteCount] = await Promise.all([
+      const [planCount, eventCount, seatCount, invitationCount, shareCount, qrCount, personalCount, requestCount] = await Promise.all([
         tx.billingPlan.count({ where }),
         tx.billingEvent.count({ where }),
         tx.seatAllocation.count({ where }),
@@ -201,7 +203,6 @@ export async function exportClinicData(clinicId: string, staffName: string, now 
         tx.qrCode.count({ where }),
         tx.personalVideo.count({ where }),
         tx.officeSendRequest.count({ where }),
-        tx.clinicNote.count({ where }),
       ]);
 
       // Record the download, once per staff member per UTC day (see above).
@@ -246,7 +247,6 @@ export async function exportClinicData(clinicId: string, staffName: string, now 
           officeRequests.map(({ id, video, ...rest }) => ({ request: idEnd(id), video: video.title, ...rest })),
           requestCount,
         ),
-        notes: bounded(notes, noteCount),
       };
     },
     { timeout: 30_000 },

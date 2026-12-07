@@ -143,6 +143,33 @@ describe("the size of the body", () => {
     expect(handleClerkEvent).toHaveBeenCalledTimes(1);
   });
 
+  it("refuses an oversized body with no Content-Length with 413, before Clerk's check", async () => {
+    const big = "x".repeat(MAX_CLERK_WEBHOOK_BYTES + 1);
+    const response = await post(big, headers(big));
+    expect(response.status).toBe(413);
+    expect(await response.text()).toBe("too large");
+    expect(handleClerkEvent).not.toHaveBeenCalled();
+  });
+
+  it("refuses a body bigger than its Content-Length claims with 413", async () => {
+    const big = "x".repeat(MAX_CLERK_WEBHOOK_BYTES + 1);
+    expect((await post(big, { ...headers(big), "content-length": "100" })).status).toBe(413);
+    expect(handleClerkEvent).not.toHaveBeenCalled();
+  });
+
+  it("accepts a real delivery with no Content-Length, signature checked over the exact bytes", async () => {
+    const req = new NextRequest("https://example.test/api/webhooks/clerk", { method: "POST", body: BODY, headers: headers(BODY) });
+    expect(req.headers.get("content-length")).toBeNull();
+    expect((await POST(req)).status).toBe(200);
+    expect(handleClerkEvent).toHaveBeenCalledTimes(1);
+  });
+
+  it("still refuses a tampered body with no Content-Length", async () => {
+    const response = await post(BODY.replace("org_madeup1", "org_madeup2"), headers(BODY));
+    expect(response.status).toBe(400);
+    expect(handleClerkEvent).not.toHaveBeenCalled();
+  });
+
   it("allows 256 KiB, far above any membership or organization notification", () => {
     expect(MAX_CLERK_WEBHOOK_BYTES).toBe(256 * 1024);
   });

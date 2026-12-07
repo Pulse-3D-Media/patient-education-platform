@@ -130,6 +130,30 @@ describe("the size of the body", () => {
     expect(reconcileUpload).toHaveBeenCalledTimes(1);
   });
 
+  it("refuses an oversized body with no Content-Length with 413, and hands nothing on", async () => {
+    const big = "x".repeat(MAX_MUX_WEBHOOK_BYTES + 1);
+    const req = new Request("https://example.test/api/webhooks/mux", { method: "POST", body: big, headers: { "mux-signature": sign(big) } });
+    expect(req.headers.get("content-length")).toBeNull();
+    const response = await POST(req);
+    expect(response.status).toBe(413);
+    expect(await response.text()).toBe("too large");
+    expect(reconcileUpload).not.toHaveBeenCalled();
+  });
+
+  it("refuses a body bigger than its Content-Length claims with 413", async () => {
+    const big = "x".repeat(MAX_MUX_WEBHOOK_BYTES + 1);
+    const req = new Request("https://example.test/api/webhooks/mux", { method: "POST", body: big, headers: { "mux-signature": sign(big), "content-length": "100" } });
+    expect((await POST(req)).status).toBe(413);
+    expect(reconcileUpload).not.toHaveBeenCalled();
+  });
+
+  it("accepts a real notification with no Content-Length, signature checked over the exact bytes", async () => {
+    const req = new Request("https://example.test/api/webhooks/mux", { method: "POST", body: BODY, headers: { "mux-signature": sign(BODY), "content-type": "application/json" } });
+    expect(req.headers.get("content-length")).toBeNull();
+    expect((await POST(req)).status).toBe(200);
+    expect(reconcileUpload).toHaveBeenCalledTimes(1);
+  });
+
   it("allows 256 KiB, far above any notification Mux sends (a few kilobytes)", () => {
     expect(MAX_MUX_WEBHOOK_BYTES).toBe(256 * 1024);
   });

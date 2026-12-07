@@ -1,5 +1,5 @@
 import { handleStripeEvent } from "@/lib/billing-events";
-import { judgeContentLength, MAX_STRIPE_WEBHOOK_BYTES } from "@/lib/body-size";
+import { judgeContentLength, MAX_STRIPE_WEBHOOK_BYTES, readBodyWithin } from "@/lib/body-size";
 import { StripeConfigError, getWebhookSecret, verifyWebhook } from "@/lib/stripe";
 
 /**
@@ -16,8 +16,9 @@ import { StripeConfigError, getWebhookSecret, verifyWebhook } from "@/lib/stripe
  *
  *   200   finished (done, a repeat of something done, or nothing to do).
  *         Stripe stops sending it.
- *   413   the body says it is bigger than any notification (1 MiB);
- *         refused before it is read.
+ *   413   the body is bigger than any notification (1 MiB): refused
+ *         from its header before it is read, or as soon as reading passes
+ *         the limit.
  *   400   not from Stripe, or unreadable. Stripe does not get a second try
  *         that could succeed, which is right: the request was bad.
  *   500   the work failed (Stripe or the database was unreachable, say).
@@ -64,8 +65,10 @@ export async function POST(request: Request) {
   }
 
   // The body exactly as sent. request.json() would re-write it, and the
-  // signature is over the original bytes.
-  const rawBody = await request.text();
+  // signature is over the original bytes. Read with a byte count that stops
+  // at the limit, so it holds even when the header is missing or wrong.
+  const rawBody = await readBodyWithin(request, MAX_STRIPE_WEBHOOK_BYTES);
+  if (rawBody === null) return answer(413, "too large");
 
   let event;
   try {

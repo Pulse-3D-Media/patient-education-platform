@@ -41,8 +41,9 @@ export const MAX_CLERK_WEBHOOK_BYTES = 256 * 1024;
  *   "too-large"  a whole number of bytes over the limit
  *   "malformed"  anything else (not a whole number, negative, several values)
  *
- * The header is the sender's own claim, so this is the cheap first refusal,
- * not the only protection: the platform still limits what it accepts.
+ * The header is the sender's own claim, and it can be missing, so this is
+ * only the cheap first refusal. readBodyWithin() below is what makes the
+ * limit hold either way.
  */
 export function judgeContentLength(header: string | null, maxBytes: number): "ok" | "too-large" | "malformed" {
   if (header === null) return "ok";
@@ -51,4 +52,42 @@ export function judgeContentLength(header: string | null, maxBytes: number): "ok
   // A number too long to be a size anyone sends is simply too large.
   if (value.length > 15) return "too-large";
   return Number(value) > maxBytes ? "too-large" : "ok";
+}
+
+/**
+ * Read a request's body as text, counting bytes as they arrive, and stop at
+ * `maxBytes`. Returns the text exactly as sent (decoded as UTF-8, the same
+ * as request.text()), or null as soon as the body passes the limit, without
+ * reading the rest.
+ *
+ * This is what holds the limit when the Content-Length header is missing or
+ * smaller than the body really is. It is used instead of refusing a request
+ * with no header, because the header is not always kept on the way in (a
+ * body sent in pieces has none), and a real notification must never be
+ * refused for that. Nothing read here is logged or kept.
+ */
+export async function readBodyWithin(request: Request, maxBytes: number): Promise<string | null> {
+  if (!request.body) return "";
+  const reader = request.body.getReader();
+  const pieces: Uint8Array[] = [];
+  let total = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > maxBytes) {
+      // Stop reading: the rest of the body is never pulled in.
+      await reader.cancel().catch(() => {});
+      return null;
+    }
+    pieces.push(value);
+  }
+  // Joined first and decoded once, so a character split across two pieces stays whole.
+  const bytes = new Uint8Array(total);
+  let at = 0;
+  for (const piece of pieces) {
+    bytes.set(piece, at);
+    at += piece.byteLength;
+  }
+  return new TextDecoder().decode(bytes);
 }

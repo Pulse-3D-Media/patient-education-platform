@@ -14,6 +14,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("@/lib/billing-events", () => ({ handleStripeEvent: vi.fn() }));
 
 import { handleStripeEvent } from "@/lib/billing-events";
+import { MAX_STRIPE_WEBHOOK_BYTES } from "@/lib/body-size";
 import { POST } from "./route";
 
 const SECRET = "whsec_madeup_for_the_route_test";
@@ -109,6 +110,7 @@ describe("the size of the body", () => {
     expect(await response.text()).toBe("too large");
     expect(response.headers.get("cache-control")).toBe("no-store");
     expect(read).not.toHaveBeenCalled();
+    expect(req.bodyUsed).toBe(false);
     expect(handleStripeEvent).not.toHaveBeenCalled();
   });
 
@@ -116,6 +118,7 @@ describe("the size of the body", () => {
     const { req, read } = sized("lots");
     expect((await POST(req)).status).toBe(400);
     expect(read).not.toHaveBeenCalled();
+    expect(req.bodyUsed).toBe(false);
     expect(handleStripeEvent).not.toHaveBeenCalled();
   });
 
@@ -123,7 +126,32 @@ describe("the size of the body", () => {
     const { req, read } = sized(String(Buffer.byteLength(BODY)));
     expect(req.headers.get("content-length")).toBe(String(Buffer.byteLength(BODY)));
     expect((await POST(req)).status).toBe(200);
-    expect(read).toHaveBeenCalledOnce();
+    expect(read).not.toHaveBeenCalled(); // read by the byte counter, not request.text()
+    expect(req.bodyUsed).toBe(true);
+    expect(handleStripeEvent).toHaveBeenCalledTimes(1);
+  });
+
+  it("refuses an oversized body with no Content-Length with 413, and hands nothing on", async () => {
+    const big = "x".repeat(MAX_STRIPE_WEBHOOK_BYTES + 1);
+    const req = request(big, sign(big));
+    expect(req.headers.get("content-length")).toBeNull();
+    const response = await POST(req);
+    expect(response.status).toBe(413);
+    expect(await response.text()).toBe("too large");
+    expect(handleStripeEvent).not.toHaveBeenCalled();
+  });
+
+  it("refuses a body bigger than its Content-Length claims with 413", async () => {
+    const big = "x".repeat(MAX_STRIPE_WEBHOOK_BYTES + 1);
+    const req = new Request("https://example.test/api/webhooks/stripe", { method: "POST", body: big, headers: { "stripe-signature": sign(big), "content-length": "100" } });
+    expect((await POST(req)).status).toBe(413);
+    expect(handleStripeEvent).not.toHaveBeenCalled();
+  });
+
+  it("accepts a real notification with no Content-Length, signature checked over the exact bytes", async () => {
+    const req = request(BODY, sign(BODY));
+    expect(req.headers.get("content-length")).toBeNull();
+    expect((await POST(req)).status).toBe(200);
     expect(handleStripeEvent).toHaveBeenCalledTimes(1);
   });
 });

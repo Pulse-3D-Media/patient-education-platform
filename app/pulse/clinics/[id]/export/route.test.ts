@@ -117,7 +117,9 @@ describe("a download", () => {
     expect(data.printedQrCodes.rows).toHaveLength(1);
     expect(data.seats.rows[0].displayName).toBe(`${TOKEN} Mine surgeon`);
     expect(data.links.truncated).toBe(false);
-    expect(text).toContain(`${TOKEN} Mine note`);
+    // Pulse's internal Notes stay out of the file (Evan, 2026-12-07).
+    expect(data).not.toHaveProperty("notes");
+    expect(text).not.toContain(`${TOKEN} Mine note`);
 
     // Nothing of the other clinic, and no share or QR code at all (neither clinic's).
     expect(text).not.toContain(other);

@@ -208,7 +208,7 @@ export default async function LibraryPage({ searchParams }: { searchParams?: Pro
         <div className="px-5 sm:px-8">
           <details open={mine.length === 0} className="group mt-10 border-t border-line pt-3">
             <summary className="flex min-h-12 w-fit cursor-pointer list-none items-center gap-2 rounded-lg pr-3 text-base font-medium text-ink-soft hover:text-ink [&::-webkit-details-marker]:hidden">
-              <ChevronRightIcon className="h-5 w-5 shrink-0 transition group-open:rotate-90" />
+              <ChevronRightIcon className="h-5 w-5 shrink-0 group-open:rotate-90" />
               More categories
               <span className="text-sm font-normal text-ink-muted">({more.length} not on your plan)</span>
             </summary>

@@ -344,13 +344,13 @@ describe("when the link stops working (decided 2026-10-08)", () => {
     }
   });
 
-  it("is one quiet line: 15px (16px until 2026-11-17), the small-text grey, under the video's length, never red, never 'expire'", async () => {
+  it("is one quiet line: 16px (15px from 2026-11-17 to 2026-12-07), the small-text grey, under the video's length, never red, never 'expire'", async () => {
     const clinic = await makeClinic({});
     const link = await makeLink(clinic.id, { expiryPolicy: "FIRST_PLAY", daysAfterFirstPlay: 10 });
     const html = await render(link.code);
     const line = deadlineLine(html);
     expect(line).not.toBeNull();
-    expect(line).toContain("text-[15px]");
+    expect(line).toContain("text-[16px]");
     expect(line).toContain("text-[#46555e]");
     expect(line!.toLowerCase()).not.toMatch(/red|danger|problem|expire/);
     // Under the length line ("About 2 minutes"), not above the video.

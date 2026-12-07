@@ -14,7 +14,7 @@ export const PRINT_CSS = `
   @page { size: 8.5in 11in; margin: 0; }
   .sheet { width: 8.5in; height: 11in; position: relative; }
   .pamphlet { height: 5.5in; padding: 0.5in; }
-  .cut-line { position: absolute; top: 5.5in; left: 0; right: 0; border-top: 1px dashed #98a2b3; }
+  .cut-line { position: absolute; top: 5.5in; left: 0; right: 0; border-top: 1px dashed #737b83; }
   @media print { html, body { background: white; } }
 `;
 
@@ -68,7 +68,7 @@ export function Pamphlet({
           Or type this address into your phone: <span className="text-black">{link}</span>
         </p>
         {/* The same sentence as under the video on the patient page. Plain dark text, so it survives any printer. */}
-        <p className="mt-[0.15in] text-[11.5pt] leading-snug text-[#344054]">{EDUCATION_ONLY}</p>
+        <p className="mt-[0.15in] text-[11.5pt] leading-snug text-[#3a4c56]">{EDUCATION_ONLY}</p>
       </div>
       {/* eslint-disable-next-line @next/next/no-img-element -- a drawn QR code, not a photo to resize */}
       <img src={qrImage} alt={`QR code that opens ${link}`} className="h-[2.6in] w-[2.6in] shrink-0" />

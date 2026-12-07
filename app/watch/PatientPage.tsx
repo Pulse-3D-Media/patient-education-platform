@@ -116,7 +116,7 @@ export function PatientViewer({
 
         {/* Who sent it comes first: it is the first thing an anxious person wants to know. Always written out, so it never depends on the logo.
             "Dr. Jane Smith, DO" with "Summit Orthopedics" on the line under it, or "From Summit Orthopedics" when no surgeon is named. */}
-        <p className="text-[15px] font-semibold tracking-[.01em] break-words text-[#46555e]">
+        <p className="text-[16px] font-semibold tracking-[.01em] break-words text-[#46555e]">
           {senderLines(senderName, clinicName).map((line, i) => (
             <span key={i} className="block short-landscape:inline">
               {/* Sideways, the two lines become one: "Dr. Jane Smith, DO · Summit Orthopedics". */}
@@ -135,7 +135,7 @@ export function PatientViewer({
 
         {/* Said only when the time left cannot hold one whole viewing and the first play will not add any: honest, calm, and the number to call. */}
         {endsSoon && (
-          <p role="note" className="mt-5 rounded-xl bg-[#eef1f4] px-4 py-3 text-[15px] leading-[1.5] text-[#3a4c56]">
+          <p role="note" className="mt-5 rounded-xl bg-[#eef1f4] px-4 py-3 text-[16px] leading-[1.5] text-[#3a4c56]">
             This link stops working in a few minutes, so the video may stop before the end. {clinicName} can send you a fresh link.
           </p>
         )}
@@ -153,7 +153,7 @@ export function PatientViewer({
 
         {/* "About 2 minutes", so nobody has to decide whether they have time to start it. */}
         {length && (
-          <p className="mt-6 flex items-center gap-2 text-[15px] font-medium text-[#46555e]">
+          <p className="mt-6 flex items-center gap-2 text-[16px] font-medium text-[#46555e]">
             <ClockIcon className="h-5 w-5 shrink-0" />
             {length}
           </p>
@@ -162,7 +162,7 @@ export function PatientViewer({
         {/* When the link stops working, so the patient can ask for more time before it does. The same size and colour as the length above: a fact, never a warning. */}
         {deadline && !endsSoon && (
           // On a narrow phone a long date wraps to a second line; the icon stays beside the first.
-          <p className={`${length ? "mt-3" : "mt-6"} flex items-start gap-2 text-[15px] leading-6 font-medium text-[#46555e]`}>
+          <p className={`${length ? "mt-3" : "mt-6"} flex items-start gap-2 text-[16px] leading-6 font-medium text-[#46555e]`}>
             <CalendarIcon className="mt-0.5 h-5 w-5 shrink-0" />
             <span>
               {deadline.kind === "after-first-play" ? (
@@ -255,7 +255,7 @@ export function Unavailable({
 function PlaceholderBar() {
   return (
     <div role="note" className="border-b-2 border-[#e2a12a] bg-[#fff3d6] px-4 pb-3 pt-3 sm:px-8 sm:pb-3.5 sm:pt-[46px] short-landscape:pt-3!">
-      <p className="mx-auto max-w-2xl text-[15px] leading-[1.45] text-[#5a3d00]">
+      <p className="mx-auto max-w-2xl text-[16px] leading-[1.45] text-[#5a3d00]">
         <strong className="font-bold">Placeholder.</strong> This plays a sample animation, not this procedure.
       </p>
     </div>

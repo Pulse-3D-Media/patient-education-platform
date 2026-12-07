@@ -176,7 +176,7 @@ function DeleteCategory({ category, label }: { category: string; label: string }
             if (result?.ok) router.refresh();
           })
         }
-        className="h-11 rounded-lg bg-[#b42318] px-4 text-[15px] font-semibold text-white disabled:opacity-60"
+        className="h-11 rounded-lg bg-danger-fill px-4 text-[15px] font-semibold text-white hover:bg-danger-fill-hover disabled:opacity-60"
       >
         {pending ? "Deleting..." : "Yes, delete"}
       </button>

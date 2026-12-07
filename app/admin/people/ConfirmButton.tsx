@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useEffectEvent, useId, useRef, useState, useTransition, type ReactNode } from "react";
+import { useEffect, useEffectEvent, useId, useRef, useState, useTransition, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
 import { SECONDARY_BUTTON } from "@/components/ui/styles";
 import type { ActionResult } from "./actions";
 
@@ -9,6 +9,9 @@ import type { ActionResult } from "./actions";
  * Yes is pressed. The same popup as "Cancel link" on the Shared links page:
  * No, the dark backdrop and Escape all close it and change nothing, and focus
  * lands on No when it opens, so a stray Enter cannot do anything by accident.
+ * For the keyboard, the same as the dashboard's popup (app/pulse/ConfirmPopup.tsx):
+ * Tab stays inside the popup while it is open, and when it closes, by any way,
+ * focus goes back to what opened it (the button, or the Admin switch).
  *
  * The action runs on the server. A failure keeps the popup open with the
  * server's sentence and a way to try again; success closes it (the page
@@ -78,6 +81,7 @@ export function ConfirmDialog({
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
   const noButton = useRef<HTMLButtonElement>(null);
+  const panel = useRef<HTMLDivElement>(null);
   const headingId = useId();
   const bodyId = useId();
 
@@ -86,14 +90,40 @@ export function ConfirmDialog({
     if (e.key === "Escape") onClose();
   });
   useEffect(() => {
+    // What had the focus when the popup opened (the button that opened it), to hand the focus back to on close.
+    const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const box = panel.current;
     noButton.current?.focus();
     window.addEventListener("keydown", closeOnEscape);
     document.body.style.overflow = "hidden";
     return () => {
       window.removeEventListener("keydown", closeOnEscape);
       document.body.style.overflow = "";
+      // Back to the opener, unless the person has already put the focus somewhere else on the page.
+      const now = document.activeElement;
+      if (opener?.isConnected && (!now || now === document.body || box?.contains(now))) opener.focus();
     };
   }, []);
+
+  // Tab and Shift+Tab go round the popup's own buttons and never out behind it.
+  function keepFocusInside(event: ReactKeyboardEvent<HTMLDivElement>) {
+    if (event.key !== "Tab" || !panel.current) return;
+    const stops = Array.from(panel.current.querySelectorAll<HTMLElement>("button:not([disabled])"));
+    if (stops.length === 0) {
+      // Both buttons are disabled while the server works: keep the focus where it is rather than let it leave.
+      event.preventDefault();
+      return;
+    }
+    const first = stops[0];
+    const last = stops[stops.length - 1];
+    if (event.shiftKey && document.activeElement === first) {
+      event.preventDefault();
+      last.focus();
+    } else if (!event.shiftKey && document.activeElement === last) {
+      event.preventDefault();
+      first.focus();
+    }
+  }
 
   function confirm() {
     setError(null);
@@ -116,10 +146,12 @@ export function ConfirmDialog({
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-scrim p-5" onClick={(e) => e.target === e.currentTarget && !pending && onClose()}>
       <div
+        ref={panel}
         role="alertdialog"
         aria-modal="true"
         aria-labelledby={headingId}
         aria-describedby={bodyId}
+        onKeyDown={keepFocusInside}
         className="w-full max-w-md rounded-2xl border border-line bg-surface p-6 shadow-panel sm:p-8"
       >
         <h2 id={headingId} className="text-xl font-semibold">
@@ -150,7 +182,7 @@ export function ConfirmDialog({
             onClick={confirm}
             disabled={pending}
             className={`inline-flex h-11 items-center rounded-lg px-5 text-base font-medium transition disabled:cursor-wait disabled:opacity-60 ${
-              danger ? "bg-[#a33a3a] text-white hover:bg-[#872e2e]" : "bg-brand text-on-brand hover:bg-brand-hover"
+              danger ? "bg-danger-fill text-white hover:bg-danger-fill-hover" : "bg-brand text-on-brand hover:bg-brand-hover"
             }`}
           >
             {pending ? "Saving..." : yes}

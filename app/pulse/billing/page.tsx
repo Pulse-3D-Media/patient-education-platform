@@ -26,7 +26,7 @@ export const dynamic = "force-dynamic";
 
 const STATUS_LOOK: Record<BillingEventRow["status"], { label: string; className: string }> = {
   RECEIVED: { label: "Not finished", className: "bg-[#f3b94d]/20 text-[#f3b94d]" },
-  FAILED: { label: "Failed", className: "bg-[#f87171]/15 text-[#f87171]" },
+  FAILED: { label: "Failed", className: "bg-danger/15 text-danger" },
   PROCESSED: { label: "Done", className: "bg-[#2a829b]/20 text-[#5fb8d4]" },
   IGNORED: { label: "Nothing to do", className: "bg-white/10 text-[#bfbfbf]" },
 };

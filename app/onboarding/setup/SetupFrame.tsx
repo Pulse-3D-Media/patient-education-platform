@@ -1,6 +1,7 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { ClinicLogo } from "@/components/ui/ClinicLogo";
+import { SkipToContent } from "@/components/ui/SkipToContent";
 import { PULSE_STAFF_LIGHT_THEME, themeVars } from "@/lib/branding";
 import { SETUP_STEPS, setupStepHref, stepBefore, stepIsOpen, type SetupProgress, type SetupStepKey, type SetupStepState } from "@/lib/setup";
 import { SkipButton } from "./SetupButtons";
@@ -57,6 +58,7 @@ export function SetupFrame({
 
   return (
     <div className="flex min-h-screen flex-col bg-sunken text-ink-soft" style={themeVars(PULSE_STAFF_LIGHT_THEME)}>
+      <SkipToContent />
       <header className="flex h-[76px] shrink-0 items-center justify-between gap-4 border-b border-line bg-surface px-6 sm:px-10">
         <ClinicLogo src={clinic.logoUrl} name={clinic.name} boxClassName="h-10 w-[220px] max-w-[60vw]" nameClassName="truncate text-[17px] font-semibold text-ink" />
         {step && (

@@ -15,7 +15,7 @@ const STATUS_LOOK: Record<ClinicStatus, { label: string; className: string }> = 
   ACTIVE: { label: "Active", className: "bg-[#2a829b]/20 text-[#5fb8d4]" },
   PAUSED: { label: "Paused", className: "bg-[#f3b94d]/20 text-[#f3b94d]" },
   PAST_DUE: { label: "Past due", className: "bg-[#f3b94d]/20 text-[#f3b94d]" },
-  CANCELED: { label: "Canceled", className: "bg-[#f87171]/15 text-[#f87171]" },
+  CANCELED: { label: "Canceled", className: "bg-danger/15 text-danger" },
 };
 
 export function statusLabel(status: ClinicStatus) {

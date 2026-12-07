@@ -38,7 +38,12 @@ A clinic that chooses one of the others gets that font for headings and text ali
 The staff fonts are imported only by the staff layouts and are never preloaded: the production build puts the app's CSS in files every page shares, so a preload would have sent both files (about 80 KB) to a patient's phone too, as the build showed on 2026-11-19. Without it a browser fetches a font only when text on the page uses it, so the patient's pages and the calm error pages, which keep Inter, never download them.
 Fonts are built into the deployment and served from our own origin with display: swap; optional fonts are not preloaded.
 Text and playback never wait for them.
-The patient page retains its light background, 18px body copy (20px until the player refresh: every patient-page text size went down one small step on 2026-11-17, line heights unchanged, with a little more space between blocks) and minimum 15px text.
+The patient page retains its light background, 18px body copy (20px until the player refresh: every patient-page text size went down one small step on 2026-11-17, line heights unchanged, with a little more space between blocks) and minimum 16px text (Evan, 2026-12-07; 15px from 2026-11-17 until then): the sender line, the length and deadline lines, the "ends soon" note, the placeholder bar, the player's time and the sentences on the panel shown when a video will not load.
+Ask my clinic and Call are both 17px.
+**Nothing on the patient page moves** (Evan, 2026-12-07): no transition and no press-shrink on its buttons (Try again, Ask my clinic, Call, the Play disc, the calm error page's button), the education box disappears at once, and pointing a patient back to the box jumps rather than scrolls smoothly.
+The player's controls still hide and come back with their fade, and the loading spinner still turns, as the player's own behaviour.
+The brand teal stays on the patient page's buttons (Evan, 2026-12-07).
+The patient player's own fills are documented values: Try again under the box is accent deep `#1e5668` with white words (8.1:1), the ready Play triangle is `#1e5668` on the white disc (8.1:1), the dimmed one `#52616a` (6.4:1, and drawn at 75%), and the panel shown when a video will not load has `#e3e7eb` words on `#12202a` (13.4:1).
 Its authored controls are at least 48px and browser zoom stays enabled.
 Native video control sizes remain the browser's responsibility.
 
@@ -135,11 +140,11 @@ Until 2026-11-18 a save of Dark wrote nothing (dark was the default then), so a 
   **Not affected, on purpose:** the patient page (always light), `/pulse` (always dark, marked `data-theme="dark"` by its own shell so it never depends on the default), the landing page, sign-in, sign-up and onboarding (always light, marked `data-theme="light"` by `LandingProviders` in `components/landing/LandingFrame.tsx` and by the onboarding layout), the printed pamphlet, and the inside of the library's video player, which is black in both modes.
 - **How it works: named colour tokens, one attribute.**
   No page under `app/library`, `app/admin` or the shared staff pieces in `components/ui` holds a hex code or `white/10` for a surface, a border or text.
-  They use the token classes (`bg-ground`, `bg-surface`, `bg-sunken`, `bg-overlay`, `bg-field`, `bg-well`, `border-line`, `border-line-strong`, `text-ink`, `text-ink-soft`, `text-ink-muted`, `hover:bg-wash`, `bg-wash-strong`, `bg-scrim`, `text-warn`, `text-problem`, `text-danger`, `shadow-panel`, `shadow-drawer`, `shadow-lift`), defined in `app/globals.css`.
+  They use the token classes (`bg-ground`, `bg-surface`, `bg-sunken`, `bg-overlay`, `bg-field`, `bg-well`, `border-line`, `border-line-strong`, `text-ink`, `text-ink-soft`, `text-ink-muted`, `hover:bg-wash`, `bg-wash-strong`, `bg-scrim`, `text-warn`, `text-problem`, `text-danger`, `bg-danger-fill`, `hover:bg-danger-fill-hover`, `shadow-panel`, `shadow-drawer`, `shadow-lift`), defined in `app/globals.css`.
   The dark values there are exactly the colours the screens had before tokens existed and are what `:root` holds, so anything outside a shell (a panel drawn straight into the page's body) is dark unless it says otherwise.
   Every shell writes its mode on its outermost element: `data-theme="light"` gives the same names their light values, `data-theme="dark"` the dark ones.
   **New staff UI uses the tokens; a literal colour there is a bug in light mode.**
-  The exceptions are things that sit on a picture or a fill and stay as they are in both modes: the labels and chips over a library tile or a thumbnail, the white box behind a QR code, the red "Yes, cancel it" button, the amber placeholder badge, and the clinic's mark on the video (the round logo and the dark chips) with the players' controls.
+  The exceptions are things that sit on a picture or a fill and stay as they are in both modes: the labels and chips over a library tile or a thumbnail, the white box behind a QR code, the amber placeholder badge, and the clinic's mark on the video (the round logo and the dark chips) with the players' controls.
 - **The server writes the attribute** (`staffLook()` in `app/brand-look.ts`, through `ClinicShell` to `AppShell`, which the library's layout draws, and the admin layout through `AdminChrome`), so the first paint is already right.
   Never set it from a script after load.
 - **The accent is worked out per mode.**
@@ -154,6 +159,13 @@ Until 2026-11-18 a save of Dark wrote nothing (dark was the default then), so a 
 - **The dark muted grey is `#727c91`** (2026-12-07; it was `#667085`, which measured 4.2:1 on black, too faint for text).
   It is the nearest cool grey that reaches 4.5:1 on all three dark grounds: 5.0:1 on the page (`#000000`), 4.5:1 on a card (`#0d1113`) and 4.8:1 on the rail and inside a text box (`#07090b`).
   The `/pulse` pages use it through `text-ink-muted` rather than writing the grey as a hex code.
+- **The edge of a button or a text box on dark screens is `#5f6875`** (2026-12-07; it was white at 15%, about 1.5:1 on a card).
+  It measures 3.4:1 on a card (`#0d1113`), 3.5:1 on the rail and inside a text box (`#07090b`), 3.5:1 on a menu and 3.7:1 on the page; the hovered edge is `#8a93a0` (6.1:1 on a card), so it still brightens on hover.
+  The hairlines (`--ui-line`, card edges and dividers) stay white at 10%.
+- **One danger colour.** A filled destructive button (People's Remove, `/pulse`'s confirm popup, deleting a category) is `bg-danger-fill`, `#a3241c` (white words 7.4:1), and `#8f1d16` while hovered (8.9:1), the same in both modes; red words and red chips use `text-danger`, and an edge `border-danger-line`.
+  No red is written as a hex code on the staff screens.
+- **The patient page's round buttons share one shadow**, `shadow-patient-button` in `app/globals.css`.
+- **Skip to content.** The first thing the keyboard reaches in `AppShell`, `ConsoleShell` and the setup steps' frame is a "Skip to content" link, hidden until it has the focus, that moves the focus to the page's `<main>` (`components/ui/SkipToContent.tsx`); never on the patient's pages.
 - **A selected text box shows a ring.**
   Every text box, number box, list and multi-line box, on every staff screen, gets a 2px ring in `--ui-focus` while it has the cursor: `#12202a` on light (15:1 or more on every light surface) and white on dark (19:1 or more).
   The rule sits in `app/globals.css` outside Tailwind's layers, so it wins over a box's own `focus:outline-none`, and it covers the library's search box too; tick boxes, round choices, sliders and file pickers keep the browser's own.
@@ -180,6 +192,8 @@ What moves:
   A change of the part after "?" alone (a filter, a page of a list, the tour) does not fade.
 - **The library's Send and Show QR panels** fade in from nothing over 150 ms as they open (`useModalFocus()`); the keyboard is already inside the panel when the fade starts, and closing is instant.
 - **The side rail** opening over the page, as before: its width over 150 ms, never moving the page.
+
+The "More categories" arrow in the library turns at once, with no transition (2026-12-07), so all staff motion stays in `components/ui/motion.ts` and the rail.
 
 The rules it keeps:
 

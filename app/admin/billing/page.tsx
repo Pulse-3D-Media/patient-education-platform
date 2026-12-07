@@ -607,7 +607,7 @@ function invoiceAmount(cents: number, currency: string): string {
 const STATUS_WORDS: Record<BillingHistoryEntry["status"], string> = {
   paid: "Paid",
   open: "Not paid yet",
-  void: "Cancelled",
+  void: "Ended",
   uncollectible: "Not collected",
   draft: "Draft",
   other: "See Stripe",

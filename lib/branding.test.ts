@@ -353,6 +353,36 @@ describe("the dark mode colours in app/globals.css", () => {
   it("keeps the ring around a selected text box visible (3:1) on every dark surface", () => {
     for (const ground of grounds) expect(contrastRatio(dark["--ui-focus"], ground), `--ui-focus on ${ground}`).toBeGreaterThanOrEqual(3);
   });
+
+  it("keeps the edge of a button or a text box visible (3:1) on every dark surface, and the hovered edge brighter still", () => {
+    // Since 2026-12-07; white at 15% before, about 1.5:1 on a card.
+    for (const ground of grounds) {
+      expect(contrastRatio(dark["--ui-line-strong"], ground), `--ui-line-strong on ${ground}`).toBeGreaterThanOrEqual(3);
+      expect(contrastRatio(dark["--ui-line-hover"], ground)).toBeGreaterThan(contrastRatio(dark["--ui-line-strong"], ground));
+    }
+  });
+
+  it("leaves the hairlines light, so only the edges of buttons and text boxes got stronger", () => {
+    expect(dark["--ui-line"]).toBe("rgba(255, 255, 255, 0.1)");
+  });
+});
+
+describe("the filled destructive button (Remove, Delete), in both modes", () => {
+  it("keeps its white words readable (4.5:1), resting and hovered", () => {
+    for (const tokens of [lightTokens(), darkTokens()]) {
+      expect(contrastRatio("#ffffff", tokens["--ui-danger-fill"])).toBeGreaterThanOrEqual(4.5);
+      expect(contrastRatio("#ffffff", tokens["--ui-danger-fill-hover"])).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+});
+
+describe("the patient player's own colours (app/watch/[code]/WatchPlayer.tsx)", () => {
+  it("keeps every pair readable: Try again, the Play disc and the panel shown when the video will not load", () => {
+    expect(contrastRatio("#ffffff", "#1e5668")).toBeGreaterThanOrEqual(4.5); // Try again under the box: white on accent deep
+    expect(contrastRatio("#1e5668", "#ffffff")).toBeGreaterThanOrEqual(4.5); // the ready Play triangle, and Try again on the panel
+    expect(contrastRatio("#52616a", "#ffffff")).toBeGreaterThanOrEqual(4.5); // the dimmed Play triangle, before it is ready
+    expect(contrastRatio("#e3e7eb", "#12202a")).toBeGreaterThanOrEqual(4.5); // the panel's second sentence
+  });
 });
 
 describe("the patient page, for every colour a clinic could pick", () => {

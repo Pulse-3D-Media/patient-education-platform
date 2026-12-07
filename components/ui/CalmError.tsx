@@ -26,7 +26,7 @@ export function CalmError({ heading, body, retry }: { heading: string; body: str
         type="button"
         onClick={() => startTransition(() => retry())}
         disabled={pending}
-        className="mt-7 flex min-h-14 items-center rounded-full bg-brand px-8 text-[19px] font-semibold text-on-brand shadow-[0_6px_18px_-8px_rgba(18,32,42,.45)] transition active:scale-[0.98] disabled:opacity-70 focus-visible:outline-solid focus-visible:outline-[3px] focus-visible:outline-offset-2 focus-visible:outline-[#12202a]"
+        className="mt-7 flex min-h-14 items-center rounded-full bg-brand px-8 text-[19px] font-semibold text-on-brand shadow-patient-button disabled:opacity-70 focus-visible:outline-solid focus-visible:outline-[3px] focus-visible:outline-offset-2 focus-visible:outline-[#12202a]"
       >
         {pending ? "Trying again..." : "Try again"}
       </button>

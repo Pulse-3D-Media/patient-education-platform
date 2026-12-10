@@ -13,7 +13,7 @@ import { cleanCode, looksLikeEmail, splitFullName } from "@/lib/landing";
  *
  * The steps, as the person sees them:
  *
- *   1. details   "Your name" and "Work email", then Continue. Clerk is asked
+ *   1. details   "First and last name" and "Work email", then Continue. Clerk is asked
  *                to start a sign-up and to email a six-digit code.
  *   2. code      "Code from your email", then Continue. Clerk checks it.
  *   3. password  Only if Clerk still says a password is missing. The design
@@ -56,6 +56,22 @@ export interface Problem {
   signInInstead?: boolean;
   /** The code ran out or was tried too often: the form points at "Send it again". */
   needsNewCode?: boolean;
+}
+
+/** The id of the line that says what went wrong, so the box it is about can point at it (aria-describedby). */
+export const PROBLEM_LINE_ID = "setup-problem";
+
+/** The id of the box each problem is about: the form moves the keyboard there when that box needs fixing. */
+export const PROBLEM_BOX_IDS: Record<Exclude<ProblemField, null>, string> = {
+  name: "setup-name",
+  email: "setup-email",
+  code: "setup-code",
+  password: "setup-password",
+};
+
+/** The box to move to for a problem, or null when the problem is about no one box (a lost connection, say). */
+export function problemBoxId(problem: Pick<Problem, "field"> | null): string | null {
+  return problem?.field ? PROBLEM_BOX_IDS[problem.field] : null;
 }
 
 export type StepResult = { step: SignUpStep; problem?: undefined } | { step?: undefined; problem: Problem };

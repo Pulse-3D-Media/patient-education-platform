@@ -8,7 +8,9 @@ import { SITE_CALL, SITE_LINKS, SITE_ORIGIN } from "@/lib/landing";
  * Every link goes to the website; "Patient Education" is marked as the
  * section this page belongs to.
  *
- * On a phone the links fold into a menu button. It is a plain
+ * Below 1018 px wide (a phone, a tablet, a narrow window) the links fold into
+ * a menu button: 1018 px is the narrowest width, measured in Chromium with a
+ * Windows scrollbar, where every link and Schedule a Call fit on one line. It is a plain
  * <details> element, which the browser opens and closes itself, so there is
  * no script to load.
  */
@@ -20,7 +22,7 @@ export function SiteNav() {
         <img src={LOGO_URL} width={LOGO_WIDTH} height={LOGO_HEIGHT} alt="Pulse 3D Media" className="block h-10 w-auto" />
       </a>
 
-      <nav aria-label="Pulse 3D Media" className="hidden items-center gap-0.5 min-[860px]:flex">
+      <nav aria-label="Pulse 3D Media" className="hidden items-center gap-0.5 min-[1018px]:flex">
         {SITE_LINKS.map((item) => (
           <a key={item.label} href={item.href} aria-current={item.current ? "page" : undefined} className={`${link} ${item.current ? "text-brand-bright" : "text-ink"}`}>
             {item.label}
@@ -31,7 +33,7 @@ export function SiteNav() {
         </a>
       </nav>
 
-      <details className="group min-[860px]:hidden">
+      <details className="group min-[1018px]:hidden">
         <summary className="grid size-11 cursor-pointer list-none place-items-center text-ink [&::-webkit-details-marker]:hidden" aria-label="Menu">
           <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true">
             <path d="M4 7h16M4 12h16M4 17h16" className="group-open:hidden" />

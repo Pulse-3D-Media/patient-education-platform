@@ -16,7 +16,7 @@ const JOIN_PATH = "/onboarding/join";
  * The sign-up page, at /sign-up: the landing page with its "Set up a
  * clinic" tab open. What the box holds depends on how the person arrived.
  *
- *   Nothing special (the usual case): our two-box form, "Your name" and
+ *   Nothing special (the usual case): our two-box form, "First and last name" and
  *   "Work email", then the email code (SetUpClinicForm, which drives Clerk's
  *   own sign-up; see the top of that file for why it is not Clerk's
  *   ready-made form). A new account then goes on to /onboarding, or back to

@@ -12,6 +12,9 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // Other sessions' copies of the project and agent tool folders: their own checkouts, not this app's code.
+    ".claude/worktrees/**",
+    ".agents/**",
   ]),
 ]);
 

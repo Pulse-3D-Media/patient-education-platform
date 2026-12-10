@@ -140,9 +140,9 @@ An applied migration is never edited, never deleted from the folder, and never r
 
 ### 4. Do not remove things that look unused.
 
-Several fields exist for later phases and are deliberately unused right now, including `Video.isPublished` (only ever set by the seed scripts so far).
-**They are load-bearing later.
-Leave them alone.**
+Some fields exist for later phases and look unused today, and others that once looked unused now carry real behavior (`Video.isPublished` started that way and now decides which videos the library shows and what staff publish).
+**A field that looks unused may be load-bearing now or later.
+Leave it alone.**
 
 ### 5. One task at a time. One prompt is one pull request.
 

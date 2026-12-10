@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addPassword, checkCode, clerkErrorCode, problemFor, provisionalClinicName, resendCode, setUpProvisionalClinic, SIGN_UP_WORDS, startIfIdle, startSignUp, type ClinicApi, type SignUpApi } from "./sign-up-flow";
+import { addPassword, checkCode, PROBLEM_BOX_IDS, problemBoxId, clerkErrorCode, problemFor, provisionalClinicName, resendCode, setUpProvisionalClinic, SIGN_UP_WORDS, startIfIdle, startSignUp, type ClinicApi, type SignUpApi } from "./sign-up-flow";
 
 /**
  * The steps of "Set up a clinic", against a stand-in for Clerk's sign-up
@@ -264,5 +264,23 @@ describe("the clinic after the account: a provisional name, never a second clini
     const later = clinicApi(false, { activate: true });
     expect(await setUpProvisionalClinic(later.api, "Jane Smith")).toBe("choose");
     expect(later.calls.filter((call) => call.startsWith("create:"))).toHaveLength(1);
+  });
+});
+
+describe("where the keyboard goes after a problem", () => {
+  it("moves to the box the problem is about", async () => {
+    const empty = await startSignUp(fakeClerk().api, { name: "", email: "name@clinic.com" });
+    expect(problemBoxId(empty.problem ?? null)).toBe("setup-name");
+    const badEmail = await startSignUp(fakeClerk().api, { name: "Jane Smith", email: "nope" });
+    expect(problemBoxId(badEmail.problem ?? null)).toBe("setup-email");
+  });
+
+  it("has a box for every kind of problem field, with the ids the form uses", () => {
+    expect(PROBLEM_BOX_IDS).toEqual({ name: "setup-name", email: "setup-email", code: "setup-code", password: "setup-password" });
+  });
+
+  it("stays put for a problem about no one box, or no problem", () => {
+    expect(problemBoxId({ field: null })).toBeNull();
+    expect(problemBoxId(null)).toBeNull();
   });
 });

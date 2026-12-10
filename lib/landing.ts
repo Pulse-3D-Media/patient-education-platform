@@ -73,7 +73,7 @@ export function safeReturnPath(raw: unknown, origin: string): string {
 }
 
 /**
- * "Your name" is one box, and Clerk keeps a first and a last name. The last
+ * "First and last name" is one box, and Clerk keeps a first and a last name. The last
  * word is the last name and everything before it the first name, so
  * "Mary Ann Lee" is "Mary Ann" and "Lee". One word alone is not enough:
  * Clerk asks for both, so the person is asked for both.

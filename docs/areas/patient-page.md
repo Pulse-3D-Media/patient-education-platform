@@ -21,6 +21,11 @@ The video stays frozen until it is ticked, and the server enforces that: the pag
 Play (a plain white circle with the triangle, no words on screen) is drawn dimmed until then, and says "Tick the box above to play" to a screen reader.
 **Once ticked, the box disappears at once**, with no fold or fade (Evan, 2026-12-07: no motion on the patient page; it folded away over a quarter of a second before) (it cannot be unticked; a reload brings it back, unticked) and Play turns from dimmed to ready as soon as the video has arrived.
 **Ticking never starts the video: only the Play tap does** (both decided by Evan on 2026-10-10).
+**A tick made before the page's script has arrived still counts** (fixed 2026-12-09).
+The box is in the page's HTML before the script, so on a slow connection a patient can tick it while no code is listening yet; before the fix that tick never reached the server and Play stayed dimmed until the box was unticked and ticked again.
+Now the player looks at the box once when it starts, and if it is already ticked it acts on that tick exactly as on a fresh one: the same single request to the accept route, the same move of focus to Play.
+Both paths go through `TickOnce` (`app/watch/[code]/tick-once.ts`), which does the work the first time only, so a tap in that same moment, or React's double start-up in development, never sends a second request; Try again after a failed answer asks afresh as before.
+The server's record of the tick still comes before any video address, on a direct link and on a printed code alike.
 The box is the page's one "for education only" statement: the sentence that used to sit under the video (`EDUCATION_ONLY`, Van's wording, approved by Evan on 2026-10-02) was taken off the patient page when the box arrived (option B, chosen by Evan on 2026-10-10), and now appears only on the printed pamphlet.
 So once the box is ticked and gone, no "for education only" words remain on the page while the video plays (accepted with option B and the box going away).
 Neither wording is changed without asking.

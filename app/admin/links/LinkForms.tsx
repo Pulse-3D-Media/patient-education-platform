@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState, type FormEvent } from "react";
+import { useReducer, useRef, useState, type FormEvent } from "react";
 import { PrinterIcon } from "@/components/ui/icons";
 import { PatientMessageButtons } from "@/components/ui/PatientMessageButtons";
 import { patientMessage } from "@/lib/patient-message";
@@ -9,6 +9,7 @@ import type { Sender } from "@/lib/sender-name";
 import { watchLink } from "@/lib/share-link";
 import { ConfirmButton } from "../people/ConfirmButton";
 import { QR_LABEL_MAX, readQrLabel } from "@/lib/qr-label";
+import { emptyForm, formStep, forLine, type FormState } from "./form-state";
 import { createLinkAction, createQrCodeAction, renameQrCodeAction, replaceQrCodeAction, retireQrCodeAction } from "./actions";
 
 /**
@@ -143,14 +144,28 @@ function Picks({
 }
 
 /** The link the form just made. */
-export type MadeLink = { code: string; senderName: string | null; title: string; isPlaceholder: boolean };
+export type MadeLink = {
+  code: string;
+  /** The name patients see, used in the ready-made message. Null when the doctor has none set. */
+  senderName: string | null;
+  /** The doctor as staff know them, for the staff-side line only: the patient name, else the office name. */
+  doctorName: string | null;
+  title: string;
+  isPlaceholder: boolean;
+};
+
+/** What staff call the chosen doctor on the result: the name patients see, else their name for the office. */
+function doctorNameFor(senders: Sender[], userId: string): string | null {
+  const person = senders.find((entry) => entry.userId === userId);
+  return person ? (person.patientName ?? person.name) : null;
+}
 
 export function NewLinkForm({ procedures, senders, blocked, baseUrl, clinicName }: Choices & { baseUrl: string; clinicName: string }) {
-  const [procedure, setProcedure] = useState("");
-  const [sender, setSender] = useState("");
+  // The picks, the error and the link just made live together (form-state.ts): changing a pick takes the old link off screen.
+  const [state, dispatch] = useReducer(formStep<MadeLink>, undefined, () => emptyForm<MadeLink>() as FormState<MadeLink>);
+  const { procedure, sender, error, made } = state;
+  const setError = (text: string) => dispatch({ type: "error", error: text });
   const [pending, setPending] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [made, setMade] = useState<MadeLink | null>(null);
   // Set the moment the button is pressed, before React has redrawn it as disabled, so a double press makes one link.
   const busy = useRef(false);
 
@@ -162,12 +177,21 @@ export function NewLinkForm({ procedures, senders, blocked, baseUrl, clinicName 
     if (!sender) return setError("Choose the doctor this link is from.");
     busy.current = true;
     setPending(true);
-    setError(null);
+    dispatch({ type: "sending" });
     try {
       const result = await createLinkAction(procedure, sender);
       if (result.ok) {
         const item = procedures.find((entry) => entry.id === procedure);
-        setMade({ code: result.code, senderName: result.senderName, title: item?.title ?? "", isPlaceholder: item?.isPlaceholder ?? false });
+        dispatch({
+          type: "made",
+          made: {
+            code: result.code,
+            senderName: result.senderName,
+            doctorName: result.senderName ?? doctorNameFor(senders, sender),
+            title: item?.title ?? "",
+            isPlaceholder: item?.isPlaceholder ?? false,
+          },
+        });
       } else {
         setError(result.error);
       }
@@ -182,7 +206,16 @@ export function NewLinkForm({ procedures, senders, blocked, baseUrl, clinicName 
 
   return (
     <form onSubmit={submit} className="mt-8 max-w-2xl">
-      <Picks idPrefix="link" procedures={procedures} senders={senders} procedure={procedure} sender={sender} onProcedure={setProcedure} onSender={setSender} disabled={pending} />
+      <Picks
+        idPrefix="link"
+        procedures={procedures}
+        senders={senders}
+        procedure={procedure}
+        sender={sender}
+        onProcedure={(id) => dispatch({ type: "procedure", id })}
+        onSender={(id) => dispatch({ type: "sender", id })}
+        disabled={pending}
+      />
       <div className="mt-5 flex flex-wrap items-center gap-3">
         <button type="submit" disabled={pending} className={BIG_PRIMARY}>
           {pending ? "Creating..." : "Create link"}
@@ -198,7 +231,10 @@ export function NewLinkForm({ procedures, senders, blocked, baseUrl, clinicName 
   );
 }
 
-/** The new link: its QR code, its address, and what can be done with it. Making another link replaces it here; this one keeps working. */
+/**
+ * The new link: its QR code, its address, and what can be done with it. Making another link replaces it here; this one keeps working.
+ * It names the procedure and the doctor for staff, and goes away the moment either pick changes (form-state.ts).
+ */
 export function LinkReady({ link, baseUrl, clinicName }: { link: MadeLink; baseUrl: string; clinicName: string }) {
   const address = watchLink(baseUrl, link.code);
 
@@ -211,8 +247,10 @@ export function LinkReady({ link, baseUrl, clinicName }: { link: MadeLink; baseU
       <div className="min-w-0">
         <p role="status" className="flex items-center gap-2 text-sm font-semibold text-brand-bright">
           <span aria-hidden="true" className="h-2 w-2 rounded-sm bg-brand" />
-          Link ready{link.senderName ? `, from ${link.senderName}` : ""}
+          Link ready
         </p>
+        {/* Staff side only: which procedure and which doctor this link is for. The patient's message below is unchanged. */}
+        <p className="mt-1 text-[15px] font-semibold text-ink">For {forLine(link.title, link.doctorName)}</p>
         <p className="mt-1 break-all text-[17px] font-semibold text-ink">{address}</p>
         {link.isPlaceholder && <p className="mt-1 text-sm text-warn">This plays a placeholder animation, not this procedure.</p>}
         {/* Copy link, Copy link with message, Share message, and the message under them: the same row as the library's Send panel.
@@ -258,16 +296,16 @@ function NameBox({ id, value, onChange, disabled }: { id: string; value: string;
 }
 
 /** The printed code the form just made, or found already live for that doctor, with its name as the server now has it. */
-type MadeCode = { id: string; created: boolean; title: string; label: string | null; namedNow: boolean };
+export type MadeCode = { id: string; created: boolean; title: string; doctorName: string | null; label: string | null; namedNow: boolean };
 
 export function NewCodeForm({ procedures, senders, blocked }: Choices) {
-  const [procedure, setProcedure] = useState("");
-  const [sender, setSender] = useState("");
+  // The same rule as NewLinkForm: changing a pick takes the code just made off screen, so Print never prints the wrong one.
+  const [state, dispatch] = useReducer(formStep<MadeCode>, undefined, () => emptyForm<MadeCode>() as FormState<MadeCode>);
+  const { procedure, sender, error, made } = state;
+  const setError = (text: string) => dispatch({ type: "error", error: text });
   // The optional name for where the code goes (lib/qr-label.ts). Kept as typed when something goes wrong.
   const [label, setLabel] = useState("");
   const [pending, setPending] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [made, setMade] = useState<MadeCode | null>(null);
   const busy = useRef(false);
 
   async function submit(event: FormEvent) {
@@ -281,16 +319,20 @@ export function NewCodeForm({ procedures, senders, blocked }: Choices) {
     if ("error" in name) return setError(name.error);
     busy.current = true;
     setPending(true);
-    setError(null);
+    dispatch({ type: "sending" });
     try {
       const result = await createQrCodeAction(procedure, sender, label);
       if (result.ok) {
-        setMade({
-          id: result.id,
-          created: result.created,
-          title: procedures.find((entry) => entry.id === procedure)?.title ?? "",
-          label: result.label,
-          namedNow: !result.created && name.label !== null,
+        dispatch({
+          type: "made",
+          made: {
+            id: result.id,
+            created: result.created,
+            title: procedures.find((entry) => entry.id === procedure)?.title ?? "",
+            doctorName: doctorNameFor(senders, sender),
+            label: result.label,
+            namedNow: !result.created && name.label !== null,
+          },
         });
       } else setError(result.error);
     } catch {
@@ -303,7 +345,16 @@ export function NewCodeForm({ procedures, senders, blocked }: Choices) {
 
   return (
     <form onSubmit={submit} className="mt-8 max-w-2xl">
-      <Picks idPrefix="code" procedures={procedures} senders={senders} procedure={procedure} sender={sender} onProcedure={setProcedure} onSender={setSender} disabled={pending} />
+      <Picks
+        idPrefix="code"
+        procedures={procedures}
+        senders={senders}
+        procedure={procedure}
+        sender={sender}
+        onProcedure={(id) => dispatch({ type: "procedure", id })}
+        onSender={(id) => dispatch({ type: "sender", id })}
+        disabled={pending}
+      />
       <div className="mt-4 sm:max-w-[calc(50%-0.5rem)]">
         <NameBox id="code-name" value={label} onChange={setLabel} disabled={pending} />
       </div>
@@ -317,33 +368,39 @@ export function NewCodeForm({ procedures, senders, blocked }: Choices) {
           </p>
         )}
       </div>
-      {made && (
-        <div key={made.id} className="mt-6 flex flex-col gap-5 rounded-2xl border border-line bg-surface p-5 sm:flex-row sm:items-center">
-          <div className="shrink-0 self-center rounded-lg bg-white p-1.5">
-            {/* eslint-disable-next-line @next/next/no-img-element -- a drawn QR code, not a photo to resize */}
-            <img src={`/admin/qr-codes/${made.id}/image`} alt="" width={112} height={112} className="h-28 w-28" />
-          </div>
-          <div className="min-w-0">
-            <p role="status" className="text-sm font-semibold text-brand-bright">
-              {made.created ? "Printed code made" : "This doctor already has a printed code for this procedure"}
-              {made.namedNow ? ". It now has the name you typed." : ""}
-            </p>
-            {/* The office's name first when there is one, with the procedure under it. Staff side only. */}
-            <p className="mt-1 break-words text-[17px] font-semibold text-ink">{made.label ?? made.title}</p>
-            {made.label && <p className="text-[15px] text-ink-soft">{made.title}</p>}
-            <div className="mt-3 flex flex-wrap gap-2">
-              <a href={`/admin/qr-codes/${made.id}`} target="_blank" rel="noopener" className={BIG_PRIMARY}>
-                <PrinterIcon className="h-5 w-5" />
-                Print
-              </a>
-              <a href={`/admin/qr-codes/${made.id}/image`} download className={BIG_SECONDARY}>
-                Download QR
-              </a>
-            </div>
-          </div>
-        </div>
-      )}
+      {made && <CodeReady key={made.id} code={made} />}
     </form>
+  );
+}
+
+/** The printed code just made, or found: its picture, its name or procedure, the doctor, Print and Download. Goes away the moment a pick changes. */
+export function CodeReady({ code }: { code: MadeCode }) {
+  const made = code;
+  return (
+    <div className="mt-6 flex flex-col gap-5 rounded-2xl border border-line bg-surface p-5 sm:flex-row sm:items-center">
+      <div className="shrink-0 self-center rounded-lg bg-white p-1.5">
+        {/* eslint-disable-next-line @next/next/no-img-element -- a drawn QR code, not a photo to resize */}
+        <img src={`/admin/qr-codes/${made.id}/image`} alt="" width={112} height={112} className="h-28 w-28" />
+      </div>
+      <div className="min-w-0">
+        <p role="status" className="text-sm font-semibold text-brand-bright">
+          {made.created ? "Printed code made" : "This doctor already has a printed code for this procedure"}
+          {made.namedNow ? ". It now has the name you typed." : ""}
+        </p>
+        {/* The office's name first when there is one, with the procedure under it. Staff side only. */}
+        <p className="mt-1 break-words text-[17px] font-semibold text-ink">{made.label ?? `For ${forLine(made.title, made.doctorName)}`}</p>
+        {made.label && <p className="text-[15px] text-ink-soft">For {forLine(made.title, made.doctorName)}</p>}
+        <div className="mt-3 flex flex-wrap gap-2">
+          <a href={`/admin/qr-codes/${made.id}`} target="_blank" rel="noopener" className={BIG_PRIMARY}>
+            <PrinterIcon className="h-5 w-5" />
+            Print
+          </a>
+          <a href={`/admin/qr-codes/${made.id}/image`} download className={BIG_SECONDARY}>
+            Download QR
+          </a>
+        </div>
+      </div>
+    </div>
   );
 }
 

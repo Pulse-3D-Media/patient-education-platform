@@ -1,11 +1,14 @@
 "use client";
 
 import { ClerkFailed, TaskChooseOrganization, useAuth, useClerk, useSignUp } from "@clerk/nextjs";
-import { useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { safeReturnPath, tabHref } from "@/lib/landing";
 import {
   addPassword,
   checkCode,
+  PROBLEM_BOX_IDS,
+  PROBLEM_LINE_ID,
+  problemBoxId,
   resendCode,
   setUpProvisionalClinic,
   SIGN_UP_WORDS,
@@ -20,7 +23,7 @@ import { BOX_APPEARANCE } from "./clerk-look";
 
 /**
  * "Set up a clinic": sign-up step one in the landing page's box (the
- * approved design, screens 02-signup-1 and 1b). Your name and your work
+ * approved design, screens 02-signup-1 and 1b). First and last name and work
  * email, then the six-digit code Clerk emails. No password and no credential
  * are asked for (decided by Evan, 2026-11-19; the credential is added later
  * on People).
@@ -72,6 +75,13 @@ export function SetUpClinicForm({ redirectUrl }: { redirectUrl?: string }) {
   const running = useRef(false);
   /** Where the new account goes once Clerk has finished with it (the page it came from, or /onboarding). */
   const [destination, setDestination] = useState("/onboarding");
+
+  // When a problem is about one box, the keyboard moves to that box, so someone using a keyboard or a screen
+  // reader lands where the fix is (what was typed stays). A problem about no one box leaves the focus alone.
+  useEffect(() => {
+    const id = problemBoxId(problem);
+    if (id) document.getElementById(id)?.focus();
+  }, [problem]);
 
   // Clerk's sign-up object is shaped like SignUpApi (lib/sign-up-flow.ts lists the parts used).
   const api = signUp as unknown as SignUpApi;
@@ -214,12 +224,15 @@ export function SetUpClinicForm({ redirectUrl }: { redirectUrl?: string }) {
   const label = "mb-1.5 block text-[0.9375rem] font-semibold text-ink";
   const box = (field: Problem["field"]) =>
     `block min-h-[50px] w-full rounded-xl border bg-field px-3.5 text-[1rem] text-ink ${problem?.field === field ? "border-problem" : "border-line-strong"}`;
+  /** The error wiring every box shares: marked wrong, and pointing at the problem line, only when the problem is about it. */
+  const problemProps = (field: Exclude<Problem["field"], null>) =>
+    problem?.field === field ? { "aria-invalid": true as const, "aria-describedby": PROBLEM_LINE_ID } : {};
   const primary =
     "inline-flex min-h-[54px] w-full items-center justify-center gap-2.5 rounded-full bg-brand px-6 text-[1rem] font-semibold text-on-brand hover:bg-brand-hover disabled:opacity-60";
   const linkButton = "font-semibold text-brand-bright underline underline-offset-2 hover:text-ink disabled:opacity-60";
 
   const problemLine = problem ? (
-    <p role="alert" className="mb-4 text-[0.9375rem] font-medium text-problem">
+    <p id={PROBLEM_LINE_ID} role="alert" className="mb-4 text-[0.9375rem] font-medium text-problem">
       {problem.message}
       {problem.signInInstead ? (
         <>
@@ -253,24 +266,24 @@ export function SetUpClinicForm({ redirectUrl }: { redirectUrl?: string }) {
         <form onSubmit={onDetails} noValidate>
           {problemLine}
           <div className="mb-4">
-            <label htmlFor="setup-name" className={label}>
-              Your name
+            <label htmlFor={PROBLEM_BOX_IDS.name} className={label}>
+              First and last name
             </label>
-            <input id="setup-name" type="text" autoComplete="name" value={name} onChange={(e) => setName(e.target.value)} className={box("name")} aria-invalid={problem?.field === "name" || undefined} />
+            <input id={PROBLEM_BOX_IDS.name} type="text" autoComplete="name" value={name} onChange={(e) => setName(e.target.value)} className={box("name")} {...problemProps("name")} />
           </div>
           <div className="mb-4">
-            <label htmlFor="setup-email" className={label}>
+            <label htmlFor={PROBLEM_BOX_IDS.email} className={label}>
               Work email
             </label>
             <input
-              id="setup-email"
+              id={PROBLEM_BOX_IDS.email}
               type="email"
               autoComplete="email"
               placeholder="name@clinic.com"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               className={box("email")}
-              aria-invalid={problem?.field === "email" || undefined}
+              {...problemProps("email")}
             />
           </div>
           {/* Clerk's bot check draws itself here when it needs to (Clerk's custom flows require this element). */}
@@ -292,11 +305,11 @@ export function SetUpClinicForm({ redirectUrl }: { redirectUrl?: string }) {
         <form onSubmit={onCode} noValidate>
           {problemLine}
           <div className="mb-4">
-            <label htmlFor="setup-code" className={label}>
+            <label htmlFor={PROBLEM_BOX_IDS.code} className={label}>
               Code from your email
             </label>
             <input
-              id="setup-code"
+              id={PROBLEM_BOX_IDS.code}
               type="text"
               inputMode="numeric"
               autoComplete="one-time-code"
@@ -305,7 +318,7 @@ export function SetUpClinicForm({ redirectUrl }: { redirectUrl?: string }) {
               value={code}
               onChange={(e) => setCode(e.target.value)}
               className={box("code")}
-              aria-invalid={problem?.field === "code" || undefined}
+              {...problemProps("code")}
               autoFocus
             />
           </div>
@@ -333,17 +346,17 @@ export function SetUpClinicForm({ redirectUrl }: { redirectUrl?: string }) {
           {problemLine}
           <input type="email" autoComplete="username" value={email.trim()} readOnly hidden />
           <div className="mb-4">
-            <label htmlFor="setup-password" className={label}>
+            <label htmlFor={PROBLEM_BOX_IDS.password} className={label}>
               Choose a password
             </label>
             <input
-              id="setup-password"
+              id={PROBLEM_BOX_IDS.password}
               type="password"
               autoComplete="new-password"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               className={box("password")}
-              aria-invalid={problem?.field === "password" || undefined}
+              {...problemProps("password")}
               autoFocus
             />
           </div>

@@ -112,12 +112,15 @@ describe("/sign-in", () => {
 describe("/sign-up", () => {
   const draw = (values: Record<string, string>, path: string[] = []) => SignUpPage({ params: steps(path), searchParams: query(values) } as never);
 
-  it("shows our two boxes, Your name and Work email, and no password box, to a new visitor", async () => {
+  it("shows our two boxes, First and last name and Work email, and no password box, to a new visitor", async () => {
     signedIn(null);
     const html = renderToStaticMarkup(await draw({}));
     expect(html).toContain("Set up your <span");
-    expect(html).toContain(">Your name</label>");
+    expect(html).toContain(">First and last name</label>");
     expect(html).toContain(">Work email</label>");
+    // With nothing wrong yet, no box is marked wrong or points at a problem line.
+    expect(html).not.toContain("aria-invalid");
+    expect(html).not.toContain("aria-describedby");
     expect(html).not.toContain('type="password"');
     expect(html).toContain('id="clerk-captcha"');
     expect(html).toContain("Continue with Google");
@@ -135,7 +138,7 @@ describe("/sign-up", () => {
     expect(html).toContain('data-testid="clerk-sign-up"');
     expect(html).toContain('data-path="/sign-up"');
     expect(html).toContain('data-after="/onboarding/join"');
-    expect(html).not.toContain(">Your name</label>");
+    expect(html).not.toContain(">First and last name</label>");
     // The invitation's ticket never leaks into the page.
     expect(html).not.toContain("made.up.ticket");
     expect(auth).not.toHaveBeenCalled();

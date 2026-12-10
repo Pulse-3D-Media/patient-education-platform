@@ -29,7 +29,7 @@ export function OfficeRequestActions({ requestId, baseUrl, clinicName }: { reque
     try {
       if (which === "make") {
         const result = await makeOfficeLinkAction(requestId);
-        if (result.ok) setMade({ code: result.code, senderName: result.senderName, title: result.title, isPlaceholder: result.isPlaceholder });
+        if (result.ok) setMade({ code: result.code, senderName: result.senderName, doctorName: result.senderName, title: result.title, isPlaceholder: result.isPlaceholder });
         else setError(result.error);
       } else {
         const result = await dismissOfficeRequestAction(requestId);

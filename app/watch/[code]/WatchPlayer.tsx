@@ -15,6 +15,7 @@ import { acceptDisclaimer } from "../accept-disclaimer";
 import { recordPlay, refreshPlayback } from "../patient-calls";
 import { CallNumber } from "./CallButton";
 import { playerAnnouncement } from "./player-announcement";
+import { TickOnce } from "./tick-once";
 import { PLAYER_BOX_FOCUS } from "@/components/ui/styles";
 
 /**
@@ -196,6 +197,8 @@ export function WatchPlayer({
   const tickBox = useRef<HTMLInputElement>(null);
   const playButton = useRef<HTMLButtonElement>(null);
   const tickId = useId();
+  /** Acts on the box's tick once per page load, whether it was ticked before or after this script started (see tick-once.ts). */
+  const tickOnce = useRef<TickOnce | null>(null);
   /** The box is ticked right now. */
   const [ticked, setTicked] = useState(false);
   /** What to play: nothing until a tick's answer brings it (see the note at the top). */
@@ -295,13 +298,31 @@ export function WatchPlayer({
 
   useEffect(() => () => window.clearTimeout(slowTimer.current), []);
 
+  // The box may have been ticked before this script arrived (a slow connection): the browser shows it ticked, but no
+  // code heard it. Act on that tick now, once, exactly as a fresh tick (see tick-once.ts). Runs only when the player
+  // starts; TickOnce keeps a second run, or a tap in the same moment, from sending a second request.
+  useEffect(() => {
+    takeTick(tickBox.current?.checked === true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once, at start: later ticks come through onTick.
+  }, []);
+
   // (Before the box existed, a file in the page's HTML could fail before this component was listening, and an
   // effect here asked the element afterwards. The HTML carries no address now: the file arrives after the tick,
   // when the listeners below are already attached.)
 
   /** The box was ticked: it disappears, focus goes to Play, and the video is asked for (once per page load; see the note at the top). */
   function onTick(event: React.ChangeEvent<HTMLInputElement>) {
-    if (!event.target.checked || ticked) return;
+    takeTick(event.target.checked);
+  }
+
+  /** Every tick goes through here, so the work is done once per page load however the tick arrived. */
+  function takeTick(boxChecked: boolean) {
+    tickOnce.current ??= new TickOnce(actOnTick);
+    tickOnce.current.take(boxChecked);
+  }
+
+  /** What a tick does, run once per page load by TickOnce (see tick-once.ts). */
+  function actOnTick() {
     setTicked(true);
     // The box is about to disappear with the focus in it; put the focus on Play, where the next step is.
     playButton.current?.focus({ preventScroll: true });

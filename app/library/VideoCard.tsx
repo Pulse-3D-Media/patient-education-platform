@@ -98,12 +98,18 @@ export function VideoCard({ video, size }: { video: LibraryItem; size: "hero" | 
   );
 }
 
-/** The card's picture: a still, the video's own frame once the card is near the screen, or the branded panel. */
+/**
+ * The card's picture, chosen on the server (libraryPicture() in lib/playback-auth.ts) and drawn here:
+ *   - a still (`posterUrl`: the staff poster, or a Mux video's signed still);
+ *   - else, for a plain CDN file, its frame at one second (`frameUrl`), loaded only once the card is near the screen;
+ *   - else, or when either fails to load, the branded panel.
+ * The card is never given anything that plays, so there is nothing else to fall back to.
+ */
 export function Thumbnail({ video }: { video: LibraryItem }) {
   const [failed, setFailed] = useState(false);
-  const still = video.posterUrl ?? (video.source.kind === "stream" ? video.source.poster : null);
+  const still = video.posterUrl;
 
-  if (failed || (!still && video.source.kind !== "file")) return <BrandedFallback />;
+  if (failed) return <BrandedFallback />;
   if (still) {
     return (
       // A picture, never a stream: a page of cards must not load a streaming library or a playlist per card.
@@ -119,7 +125,8 @@ export function Thumbnail({ video }: { video: LibraryItem }) {
       />
     );
   }
-  return <FrameAtOneSecond src={video.source.kind === "file" ? video.source.src : ""} onError={() => setFailed(true)} />;
+  if (!video.frameUrl) return <BrandedFallback />;
+  return <FrameAtOneSecond src={video.frameUrl} onError={() => setFailed(true)} />;
 }
 
 /**

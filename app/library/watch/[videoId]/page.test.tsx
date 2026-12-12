@@ -1,14 +1,15 @@
 import { auth, clerkClient } from "@clerk/nextjs/server";
-import { randomBytes } from "node:crypto";
+import { generateKeyPairSync, randomBytes } from "node:crypto";
+import { isValidElement, type ComponentProps } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { CATEGORY_DEFAULTS as CATEGORIES } from "@/lib/categories";
 import { prisma } from "@/lib/db/client";
 import { setFavorite } from "@/lib/db/personal-videos";
 import { watchPageHref } from "@/lib/library-rows";
 import CategoryPage from "../../[category]/page";
 import WatchPage from "./page";
-import { CategoryAvatar } from "./WatchView";
+import { CategoryAvatar, WatchView } from "./WatchView";
 
 /**
  * The watch page (/library/watch/<videoId>) rendered on the server the way
@@ -58,6 +59,14 @@ function signInAs(orgId: string, orgName: string, userId = "user_vitestwatch") {
     },
   } as never);
 }
+
+/** A Mux signing key made here for the tests that need Mux to sign (never a real one). */
+const MUX_ENV = {
+  MUX_SIGNING_KEY_ID: "testkey0001",
+  MUX_SIGNING_PRIVATE_KEY: Buffer.from(
+    generateKeyPairSync("rsa", { modulusLength: 2048 }).privateKey.export({ type: "pkcs8", format: "pem" }).toString(),
+  ).toString("base64"),
+};
 
 const tag = randomBytes(4).toString("hex");
 const fakeOrg = () => `org_test_${randomBytes(8).toString("hex")}`;
@@ -289,6 +298,90 @@ describe("any other video id is not found, with nothing playable sent", () => {
     const html = await renderWatch(v.watched);
     expect(html).toContain("Choose a plan to start");
     expect(html).not.toContain(src("watched"));
+  });
+});
+
+/**
+ * What the watch page hands its player, read from the page's own output
+ * (the props it gives WatchView), not only from the HTML: a video the clinic
+ * may use gets something it can really play. A video on Mux gets a signed
+ * stream made just now (never its old CDN address), and a CDN video its file.
+ * The "More in" cards beside it get pictures only.
+ */
+describe("the watch page hands its player a source that plays", () => {
+  const muxTag = randomBytes(4).toString("hex");
+  const playbackId = `VitestWatch${muxTag}`;
+  const oldCdn = `https://cdn.prod.website-files.com/vitest/${muxTag}-old.mp4`;
+  let muxVideo = "";
+
+  beforeAll(async () => {
+    // Made long ago, so it never takes a place in another test's "More in" list.
+    const video = await prisma.video.create({
+      data: { title: title(`mux ${muxTag}`), category: "KNEE", videoUrl: oldCdn, muxPlaybackId: playbackId, durationSeconds: 252, isPublished: true, createdAt: new Date("2001-01-01T00:00:00Z") },
+      select: { id: true },
+    });
+    muxVideo = video.id;
+    createdVideoIds.push(video.id);
+  });
+
+  beforeEach(() => {
+    Object.assign(process.env, MUX_ENV);
+  });
+
+  afterEach(() => {
+    delete process.env.MUX_SIGNING_KEY_ID;
+    delete process.env.MUX_SIGNING_PRIVATE_KEY;
+    vi.restoreAllMocks();
+  });
+
+  /** The props the page gives WatchView, found in its output before it is turned into HTML. */
+  function watchViewProps(page: React.ReactNode): ComponentProps<typeof WatchView> {
+    const found: ComponentProps<typeof WatchView>[] = [];
+    const visit = (node: unknown): void => {
+      if (Array.isArray(node)) return node.forEach(visit);
+      if (!isValidElement(node)) return;
+      if (node.type === WatchView) found.push(node.props as ComponentProps<typeof WatchView>);
+      visit((node.props as { children?: unknown }).children);
+    };
+    visit(page);
+    expect(found).toHaveLength(1);
+    return found[0]!;
+  }
+
+  async function watchPage(videoId: string) {
+    return WatchPage({ params: Promise.resolve({ videoId }) } as never);
+  }
+
+  it("a video on Mux: a signed stream and still, good for at least the video's length, and never the old CDN address", async () => {
+    signInAs(orgKnee, "Vitest watch clinic (knee)");
+    const before = Date.now();
+    const { video, more } = watchViewProps(await watchPage(muxVideo));
+    expect(video.id).toBe(muxVideo);
+    const source = video.source;
+    if (source.kind !== "stream") throw new Error(`expected a stream, got ${source.kind}`);
+    expect(source.src).toMatch(new RegExp(`^https://stream\\.mux\\.com/${playbackId}\\.m3u8\\?token=`));
+    expect(source.poster).toMatch(new RegExp(`^https://image\\.mux\\.com/${playbackId}/thumbnail\\.jpg\\?token=`));
+    expect(source.expiresAt).toBeGreaterThan(before + 252_000);
+    expect(JSON.stringify(video)).not.toContain(oldCdn);
+    // The cards beside it are pictures only.
+    for (const card of more) expect(card).not.toHaveProperty("source");
+    expect(JSON.stringify(more)).not.toContain(".m3u8");
+  });
+
+  it("a video on the CDN: its file, as before", async () => {
+    signInAs(orgKnee, "Vitest watch clinic (knee)");
+    const { video } = watchViewProps(await watchPage(v.watched));
+    expect(video.source).toEqual({ kind: "file", src: src("watched") });
+  });
+
+  it("a video on Mux where Mux cannot sign: unavailable (the calm panel), never the old CDN address", async () => {
+    delete process.env.MUX_SIGNING_KEY_ID;
+    delete process.env.MUX_SIGNING_PRIVATE_KEY;
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    signInAs(orgKnee, "Vitest watch clinic (knee)");
+    const { video } = watchViewProps(await watchPage(muxVideo));
+    expect(video.source).toEqual({ kind: "unavailable" });
+    expect(JSON.stringify(video)).not.toContain(oldCdn);
   });
 });
 

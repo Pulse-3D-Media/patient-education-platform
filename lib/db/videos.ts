@@ -1,8 +1,9 @@
+import type { Video } from "@prisma/client";
 import type { Category } from "../categories";
 import type { ClinicAccess, PublishedCounts } from "../access";
 import type { CategoryDetails } from "../categories";
 import { getCategoryList } from "./category-config";
-import { categoriesNamed } from "../library-rows";
+import { CATEGORY_ROW_LIMIT, categoriesNamed } from "../library-rows";
 import type { Chapter } from "../chapters";
 import { hasPlayableSource } from "../video";
 import { keepUnchangedFields, type GuardedVideoValues, type ShownVideoValues } from "../video-form-guard";
@@ -95,6 +96,11 @@ export async function countPublishedVideosByKind(category?: Category): Promise<P
 /**
  * The where-clause for "this clinic may use it". Callers have already checked the clinic is open and has categories.
  * Exported for lib/db/personal-videos.ts, which applies it to a person's favorites and plays through the relation.
+ *
+ * THIS RULE HAS ONE COPY IN PLAIN SQL: listHomeVideos() below writes the same three conditions by hand, because
+ * Prisma cannot ask for "the newest five in each category" in one query. If a condition is added or changed here,
+ * change listHomeVideos() the same way. lib/db/videos.test.ts fails until both agree: it checks this clause's
+ * conditions are exactly the three the SQL copies, and that the two give the same videos.
  */
 export function usableClause(access: ClinicAccess) {
   return {
@@ -102,6 +108,55 @@ export function usableClause(access: ClinicAccess) {
     category: { in: access.categories },
     ...placeholderClause({ includePlaceholders: access.showPlaceholders }),
   };
+}
+
+/** Just the fields a library card needs, before the server chooses its picture (app/library/items.ts). Never a video's notes. */
+type CardRow = Pick<Video, "category" | "id" | "title" | "durationSeconds" | "isPlaceholder" | "posterUrl" | "videoUrl" | "muxPlaybackId">;
+
+/**
+ * The library home's category rows: for every category on the clinic's
+ * plan, its newest CATEGORY_ROW_LIMIT (five) videos this clinic may use,
+ * newest first, in ONE database query. Before, the home page asked once per
+ * category. The result is a map from category to its videos; a category
+ * with nothing to show is simply missing. Empty, without a query, when the
+ * clinic is not open or has no categories.
+ *
+ * How the query works, in plain words:
+ *   1. The inner part picks the videos this clinic may use (the same three
+ *      conditions as usableClause() above: published, in a category on the
+ *      plan, and not a placeholder unless the clinic is shown placeholders).
+ *   2. Within each category it numbers them 1, 2, 3... newest first (ties
+ *      broken by id, as on the category page), with Postgres's row_number().
+ *   3. The outer part keeps numbers 1 to 5.
+ * Filtering BEFORE numbering matters: numbering first would let a hidden
+ * video take one of the five places and leave a row short.
+ *
+ * The three conditions are a hand-written copy of usableClause(); see the
+ * note there. The values are passed as query parameters, never pasted into
+ * the SQL text. Only the card fields are read, never a video's staff notes.
+ */
+export async function listHomeVideos(access: ClinicAccess) {
+  const byCategory = new Map<Category, CardRow[]>();
+  if (!access.open || !access.categories.length) return byCategory;
+
+  const rows = await prisma.$queryRaw<CardRow[]>`
+    SELECT category, id, title, "durationSeconds", "isPlaceholder", "posterUrl", "videoUrl", "muxPlaybackId"
+    FROM (
+      SELECT category, id, title, "durationSeconds", "isPlaceholder", "posterUrl", "videoUrl", "muxPlaybackId",
+             row_number() OVER (PARTITION BY category ORDER BY "createdAt" DESC, id ASC) AS position
+      FROM "Video"
+      WHERE "isPublished" AND category = ANY(${access.categories}::text[])
+        AND (${access.showPlaceholders} OR NOT "isPlaceholder")
+    ) ranked
+    WHERE position <= ${CATEGORY_ROW_LIMIT}
+    ORDER BY category, position`;
+
+  for (const video of rows) {
+    const group = byCategory.get(video.category);
+    if (group) group.push(video);
+    else byCategory.set(video.category, [video]);
+  }
+  return byCategory;
 }
 
 /**
@@ -115,7 +170,7 @@ export async function listUsableVideosInCategory(access: ClinicAccess, category:
     where: { ...usableClause(access), category },
     // The id breaks a tie between videos added in the same instant, so a row of five is always the same five.
     orderBy: [{ createdAt: "desc" }, { id: "asc" }],
-    // The home page's row for the category asks for its newest few (lib/library-rows.ts); the category page asks for all.
+    // The category page asks for all. A caller can also request a shorter list.
     ...(limit !== undefined ? { take: limit } : {}),
   });
 }
@@ -203,9 +258,13 @@ export async function listUsableVideos(access: ClinicAccess) {
 /**
  * What a player needs to know about one video to be handed a source
  * (lib/playback-auth.ts): where its file lives, how long it runs, and
- * whether it is published. No clinic here: whether a clinic may play it is
- * decided first, with canUseVideo(), and nothing is read for a video it
- * may not. Null for an unknown id.
+ * whether it is published. No clinic here. Null for an unknown id.
+ *
+ * No app code calls it since 2026-12-12: the library now reads its video
+ * through the access rule (getUsableVideo()) and signs that same row
+ * (playbackForLibraryRow()). Kept, like every field and function that looks
+ * unused (rule 4); a caller must decide whether the clinic may play the
+ * video before using it.
  */
 export async function getVideoForPlayback(videoId: string) {
   return prisma.video.findUnique({

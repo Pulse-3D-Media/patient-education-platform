@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { afterAll, describe, expect, it } from "vitest";
-import { accessFromClinic } from "../access";
+import { accessFromClinic, decideVideoAccess } from "../access";
 import { prisma } from "./client";
 import { createShare, getShareByCode } from "./shares";
 import { playAfterTick } from "@/lib/testing/ticked-play";
@@ -17,10 +17,12 @@ import {
   listPublishedVideosByCategory,
   listUsableVideos,
   listUsableVideosInCategory,
+  listHomeVideos,
   listMoreInCategory,
   searchUsableVideos,
   listVideosForPulse,
   updateVideo,
+  usableClause,
   type VideoInput,
 } from "./videos";
 
@@ -235,6 +237,81 @@ describe("what one clinic may use", () => {
     const order = ["SPINE", "KNEE", "HIP"];
     const positions = videos.map((v) => order.indexOf(v.category));
     expect([...positions].sort((a, b) => a - b)).toEqual(positions);
+  });
+});
+
+/**
+ * listHomeVideos() writes the access rule by hand in SQL, a copy of usableClause() (see the note on usableClause()).
+ * These tests are what keeps the two copies in step: the clause is pinned to exactly the conditions the SQL copies,
+ * and the SQL's answer is compared with the clause's own query and with the rule itself, for every kind of video.
+ */
+describe("the library home", () => {
+  it("usableClause() is still exactly the three conditions listHomeVideos() copies in SQL", async () => {
+    // If this fails, a condition was added to or changed in usableClause(): change listHomeVideos()'s SQL to match,
+    // then update this test. The SQL is: "isPublished" AND category = ANY(plan) AND (showPlaceholders OR NOT "isPlaceholder").
+    const access = await accessOf(await makeClinic());
+    expect(usableClause({ ...access, showPlaceholders: true })).toEqual({ isPublished: true, category: { in: access.categories } });
+    expect(usableClause({ ...access, showPlaceholders: false })).toEqual({ isPublished: true, category: { in: access.categories }, isPlaceholder: false });
+  });
+
+  it("agrees with the rule for every kind of video, filtering BEFORE the five are counted", async () => {
+    const access = await accessOf(await makeClinic());
+    // Per category, newest first: the three hidden kinds are the newest, so a query that counted the five before
+    // filtering would give a short row. Spine is off this clinic's plan (Knee and Hip are on it).
+    const kinds = [
+      { isPublished: false, isPlaceholder: false },
+      { isPublished: true, isPlaceholder: true },
+      { isPublished: false, isPlaceholder: true },
+      ...Array.from({ length: 6 }, () => ({ isPublished: true, isPlaceholder: false })),
+    ];
+    const made = new Map<string, { id: string; isPublished: boolean; isPlaceholder: boolean; category: string }[]>();
+    for (const category of ["KNEE", "HIP", "SPINE"]) {
+      const videos = [];
+      for (const [i, kind] of kinds.entries()) {
+        const video = await makeVideo({ category, ...kind });
+        await prisma.video.update({ where: { id: video.id }, data: { createdAt: new Date(Date.UTC(2091, 0, 1, 0, 0, 59 - i)) } });
+        videos.push({ id: video.id, category, ...kind });
+      }
+      made.set(category, videos);
+    }
+
+    for (const showPlaceholders of [false, true]) {
+      const plan = { ...access, showPlaceholders };
+      const rows = await listHomeVideos(plan);
+      expect([...rows.keys()].sort()).toEqual(["HIP", "KNEE"]);
+      for (const category of ["KNEE", "HIP"] as const) {
+        const got = rows.get(category)!.map((v) => v.id);
+        // The rule, asked about each video made here, newest first, then the first five it allows.
+        const allowed = made.get(category)!.filter((v) => decideVideoAccess(plan, v).allowed).map((v) => v.id);
+        expect(got).toEqual(allowed.slice(0, 5));
+        // And the same five as the Prisma query built from usableClause().
+        expect(got).toEqual((await listUsableVideosInCategory(plan, category, 5)).map((v) => v.id));
+      }
+    }
+  });
+
+  it("matches the individual top five in each category, filtering before the limit and breaking ties by id", async () => {
+    const access = await accessOf(await makeClinic());
+    for (const category of ["KNEE", "HIP", "SPINE"]) {
+      const videos = await Promise.all(Array.from({ length: 8 }, (_, i) =>
+        makeVideo({ category, isPlaceholder: i === 6, isPublished: i !== 7 })));
+      await prisma.video.updateMany({
+        where: { id: { in: videos.map((v) => v.id) } },
+        data: { createdAt: new Date("2090-01-01") },
+      });
+    }
+    for (const showPlaceholders of [false, true]) {
+      const plan = { ...access, showPlaceholders };
+      const rows = await listHomeVideos(plan);
+      expect(rows.size).toBe(2);
+      for (const category of plan.categories) {
+        const expected = await listUsableVideosInCategory(plan, category, 5);
+        expect(rows.get(category)?.map((v) => v.id)).toEqual(expected.map((v) => v.id));
+        expect(rows.get(category)?.[0]).not.toHaveProperty("notes");
+      }
+    }
+    expect((await listHomeVideos({ ...access, open: false })).size).toBe(0);
+    expect((await listHomeVideos({ ...access, categories: [] })).size).toBe(0);
   });
 });
 

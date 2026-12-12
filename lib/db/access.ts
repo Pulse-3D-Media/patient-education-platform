@@ -13,7 +13,10 @@ import { prisma } from "./client";
  *                                    Pages call it once per request and
  *                                    then decide for every video in memory.
  *   canUseVideo(clinicId, videoId)   one video, with the reason when the
- *                                    answer is no.
+ *                                    answer is no. (The library no longer
+ *                                    calls it: since 2026-12-12 it asks the
+ *                                    rule about the very row it signs, in
+ *                                    playbackForLibraryRow(). Kept, rule 4.)
  *
  * Both take a clinicId that came from the server's own check of who is
  * signed in (getCurrentClinicId() in lib/clinic.ts), never from the

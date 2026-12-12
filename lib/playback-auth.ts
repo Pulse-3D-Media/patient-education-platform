@@ -1,6 +1,7 @@
 import "server-only";
-import { canUseVideo } from "./db/access";
-import { getVideoForPlayback } from "./db/videos";
+import { decideVideoAccess, type ClinicAccess, type VideoFacts } from "./access";
+import { getClinicAccess } from "./db/access";
+import { getUsableVideo } from "./db/videos";
 import { errorKind } from "./error-kind";
 import { MUX_IMAGE_ORIGIN, MUX_STREAM_ORIGIN, muxIsConfigured, signedPlaylistUrl, signedThumbnailUrl } from "./mux";
 import { tokenExpiry, type PlaybackSource } from "./playback-source";
@@ -18,13 +19,17 @@ import { usesProtectedPlayback } from "./video";
  *                              checked it is working and its video published.
  *                              A signed address lives no longer than the
  *                              link does.
- *   playbackForLibraryVideo()  a signed-in person in the library. The clinic
+ *   playbackForLibraryRow()    a signed-in person on the library's watch
+ *   playbackForLibraryVideo()  page, and the player's refresh. The clinic
  *                              comes from the server's own idea of who is
  *                              signed in (never the browser), and the
  *                              clinic's plan is asked about the video with
  *                              the same rule that governs new links
- *                              (canUseVideo). A video id on its own, sent by
- *                              a browser, obtains nothing.
+ *                              (decideVideoAccess). A video id on its own,
+ *                              sent by a browser, obtains nothing.
+ *
+ * The library's cards get no source at all: libraryPicture() gives them a
+ * picture only, so nothing on a page of cards can be played.
  *
  * A video still on the Webflow CDN is a plain "file" source, as in Phase 1.
  * A video that has moved to Mux is a "stream" source: a signed playlist and
@@ -167,17 +172,56 @@ export function posterForVideo(video: PlayableVideo & { posterUrl: string | null
 }
 
 /**
- * A source for the library: the clinic's plan is asked about the video
- * first (the same rule that lets a link be made), and nothing is signed
- * when the answer is no. Null means refused: the clinic is not open, the
- * video is not on its plan, is a placeholder it is not shown, is not
- * published, or does not exist. The clinic id is the server's, from the
- * signed-in session; a clinic id from a form is never passed here.
+ * The picture on a library card (home rows, a category page, search, and
+ * "More in" on the watch page). A card never plays anything, so it is given
+ * a picture and nothing that plays. In order:
+ *
+ *   - the poster Pulse staff set on /pulse/videos, when there is one;
+ *   - for a video on Mux: its signed still (a picture, never the playlist),
+ *     good for the usual hour. If Mux cannot sign here, no picture, and the
+ *     card shows the branded panel. Never the CDN address the row may still
+ *     hold, because that video was moved to protected playback on purpose;
+ *   - for a plain CDN file: the file's address as `frameUrl`, so the card
+ *     can show the video's own frame at one second once it is near the
+ *     screen. That file is a public address anyway (see the honesty note at
+ *     the top of this file).
+ *
+ * Only the watch page is handed something to play (playbackForLibraryRow).
+ */
+export function libraryPicture(video: PlayableVideo & { posterUrl: string | null }, now: Date) {
+  if (video.posterUrl) return { posterUrl: video.posterUrl, frameUrl: null };
+  if (usesProtectedPlayback(video)) return { posterUrl: posterForVideo(video, now, null), frameUrl: null };
+  return { posterUrl: null, frameUrl: video.videoUrl };
+}
+
+/**
+ * What the library's watch page plays: the plan is asked about THIS row,
+ * the one the page has just read, and the same row is then signed. Null
+ * means refused (the clinic is not open, the video is off its plan, an
+ * unpublished video, a placeholder it is not shown), and nothing is signed.
+ *
+ * Why the row and not the id: before, the page checked the video with one
+ * read and signed it from another, so a staff edit landing between the two
+ * (an unpublish, say) could be signed anyway. Checking the very row that is
+ * signed closes that gap, and saves the extra reads.
+ *
+ * `access` must come from getClinicAccess() for the signed-in clinic, read
+ * on this request; a clinic id from a form is never used.
+ */
+export function playbackForLibraryRow(access: ClinicAccess, video: VideoFacts & PlayableVideo, now: Date) {
+  return decideVideoAccess(access, video).allowed ? playbackForVideo(video, now, null) : null;
+}
+
+/**
+ * A fresh source for a library player whose token is about to run out
+ * (refreshPlaybackAction). It starts from scratch every time: the clinic's
+ * access read again, the video read through the access rule, and that row
+ * checked and signed by playbackForLibraryRow(). So a plan change, an
+ * unpublish or a closed clinic stops the refresh at once. Null means refused.
  */
 export async function playbackForLibraryVideo(clinicId: string, videoId: string, now: Date = new Date()): Promise<PlaybackSource | null> {
-  const decision = await canUseVideo(clinicId, videoId);
-  if (!decision.allowed) return null;
-  const video = await getVideoForPlayback(videoId);
-  if (!video || !video.isPublished) return null;
-  return playbackForVideo(video, now, null);
+  const access = await getClinicAccess(clinicId);
+  if (!access) return null;
+  const video = await getUsableVideo(access, videoId);
+  return video ? playbackForLibraryRow(access, video, now) : null;
 }

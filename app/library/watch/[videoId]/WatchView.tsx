@@ -11,7 +11,7 @@ import { watchPageHref } from "@/lib/library-rows";
 import { refreshPlaybackAction } from "../../[category]/actions";
 import { recordLibraryPlayAction } from "../../actions";
 import { useLibrary } from "../../LibraryBrowser";
-import type { LibraryItem } from "../../library-item";
+import type { LibraryItem, WatchItem } from "../../library-item";
 import { Thumbnail } from "../../VideoCard";
 
 /** The video's category, as the channel line under the title shows it. */
@@ -56,7 +56,7 @@ export function WatchView({
   senderName,
   chapters,
 }: {
-  video: LibraryItem;
+  video: WatchItem;
   category: WatchCategory;
   /** Other videos in the same category this clinic may use, newest first. */
   more: LibraryItem[];

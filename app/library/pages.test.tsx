@@ -1,7 +1,8 @@
 import { auth, clerkClient } from "@clerk/nextjs/server";
-import { randomBytes } from "node:crypto";
+import { generateKeyPairSync, randomBytes } from "node:crypto";
+import { isValidElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { categoryState, type CategoryState } from "@/lib/access";
 import { CATEGORY_DEFAULTS as CATEGORIES } from "@/lib/categories";
 import { getClinicAccess } from "@/lib/db/access";
@@ -11,7 +12,11 @@ import { recordLibraryPlay, setFavorite } from "@/lib/db/personal-videos";
 import { countPublishedVideosByKind, searchUsableVideos } from "@/lib/db/videos";
 import { FAVORITES_EMPTY } from "@/lib/library-rows";
 import { NoSeatPage } from "./NoSeatPage";
+import { LibraryBrowser } from "./LibraryBrowser";
+import type { LibraryItem } from "./library-item";
+import { VideoRow } from "./VideoRow";
 import CategoryPage from "./[category]/page";
+import { VideoGrid } from "./[category]/VideoGrid";
 import SearchPage from "./search/page";
 import LibraryPage from "./page";
 
@@ -68,6 +73,14 @@ async function hipForSale(sellable: boolean) {
   const real = await actual.getCategoryConfigs();
   vi.mocked(getCategoryConfigs).mockResolvedValue({ ...real, HIP: { sellable, comingSoonText: null } });
 }
+
+/** A Mux signing key made here for the tests that need Mux to sign (never a real one). */
+const MUX_ENV = {
+  MUX_SIGNING_KEY_ID: "testkey0001",
+  MUX_SIGNING_PRIVATE_KEY: Buffer.from(
+    generateKeyPairSync("rsa", { modulusLength: 2048 }).privateKey.export({ type: "pkcs8", format: "pem" }).toString(),
+  ).toString("base64"),
+};
 
 /** The address "Add to your plan" goes to for one category. */
 const addLink = (slug: string) => `href="/admin/billing?add=${slug}#change"`;
@@ -725,6 +738,21 @@ describe("the library home's rows", () => {
     expect(knee).toMatch(new RegExp(`aria-pressed="false"[^>]*aria-label="Add ${titles[4]} to my favorites"`));
   });
 
+  it("names the first card on the page for the tour: a favorite drawn above the rows, not the newest video in a row", async () => {
+    // ids[0] is the oldest of this file's Knee videos, so it is in no row of five. Hearted last, it is the first
+    // favorite, which the page draws above every category row. Until 2026-12-12 the tour named the Knee row's first
+    // card (ids[5], the newest) instead, though a favorite was drawn above it.
+    await setFavorite(rowsClinic, "user_vitest", ids[0]!, true, new Date("2026-10-03T00:00:00Z"));
+    try {
+      const html = await renderHome();
+      expect(section(html, 'id="favorites"').match(/href="\/library\/watch\/([^"]+)"/)?.[1]).toBe(ids[0]);
+      expect(section(html, 'id="row-knee"')).not.toContain(`/library/watch/${ids[0]}"`);
+      expect(html.match(/data-tour-video="([^"]+)"/)?.[1]).toBe(ids[0]);
+    } finally {
+      await setFavorite(rowsClinic, "user_vitest", ids[0]!, false);
+    }
+  });
+
   it("hides a favorite whose category is not on the plan, and sends nothing playable for it", async () => {
     // A heart left over from when Hip was on the plan (written directly: the app would refuse it today).
     const hipId = createdVideoIds[0]!;
@@ -821,5 +849,98 @@ describe("the library home's rows", () => {
     const html = renderToStaticMarkup(await SearchPage({ searchParams: Promise.resolve({ q: "knee" }) } as never));
     expect(html).toContain("Choose a plan to start");
     expect(html).not.toContain("<article");
+  });
+});
+
+/**
+ * A video on Mux (with its old CDN address still on the row, as many are) on
+ * the pages of cards: the home page and its category's page. Checked in the
+ * data the server hands to the cards (the props of the components that draw
+ * them), not only in the HTML: a card carries its signed still and nothing
+ * that plays, never the stream and never the old CDN address.
+ */
+describe("a video on Mux on the pages of cards", () => {
+  const orgMux = fakeOrgId();
+  const muxTag = randomBytes(4).toString("hex");
+  const playbackId = `VitestCards${muxTag}`;
+  const oldCdn = `https://cdn.prod.website-files.com/vitest/${muxTag}-old.mp4`;
+  let muxClinic = "";
+  let muxVideo = "";
+
+  beforeAll(async () => {
+    const clinic = await prisma.clinic.create({
+      data: { name: "Vitest library clinic (mux cards)", clerkOrgId: orgMux, status: "ACTIVE", categories: ["KNEE"] },
+      select: { id: true },
+    });
+    muxClinic = clinic.id;
+    createdClinicIds.push(clinic.id);
+    await seatUser(clinic.id);
+    // Made long ago, so it never takes a place in another test's newest five; the heart puts it on the home page.
+    const video = await prisma.video.create({
+      data: { title: `Vitest mux card ${muxTag}`, category: "KNEE", videoUrl: oldCdn, muxPlaybackId: playbackId, isPublished: true, createdAt: new Date("2001-01-01T00:00:00Z") },
+      select: { id: true },
+    });
+    muxVideo = video.id;
+    createdVideoIds.push(video.id);
+    await setFavorite(muxClinic, "user_vitest", muxVideo, true);
+  });
+
+  beforeEach(() => {
+    Object.assign(process.env, MUX_ENV);
+  });
+
+  afterEach(() => {
+    delete process.env.MUX_SIGNING_KEY_ID;
+    delete process.env.MUX_SIGNING_PRIVATE_KEY;
+  });
+
+  /** Every card a page hands to its card components, found in the page's own output before it is turned into HTML. */
+  function cardsIn(page: React.ReactNode): LibraryItem[] {
+    const cards: LibraryItem[] = [];
+    const visit = (node: unknown): void => {
+      if (Array.isArray(node)) return node.forEach(visit);
+      if (!isValidElement(node)) return;
+      const props = node.props as { children?: unknown; favorites?: LibraryItem[]; items?: LibraryItem[]; videos?: LibraryItem[] };
+      if (node.type === LibraryBrowser && props.favorites) cards.push(...props.favorites);
+      if (node.type === VideoRow && props.items) cards.push(...props.items);
+      if (node.type === VideoGrid && props.videos) cards.push(...props.videos);
+      visit(props.children);
+    };
+    visit(page);
+    return cards;
+  }
+
+  /** The checks every Mux card must pass. */
+  function expectPictureOnly(card: LibraryItem) {
+    expect(Object.keys(card).sort()).toEqual(["durationSeconds", "frameUrl", "id", "isPlaceholder", "posterUrl", "title"]);
+    expect(card.frameUrl).toBeNull();
+    expect(card.posterUrl).toMatch(new RegExp(`^https://image\\.mux\\.com/${playbackId}/thumbnail\\.jpg\\?token=`));
+    const all = JSON.stringify(card);
+    expect(all).not.toContain(oldCdn);
+    expect(all).not.toContain("stream.mux.com");
+    expect(all).not.toContain(".m3u8");
+  }
+
+  it("the home page: the favorite's card data is its signed still only, and the HTML holds no stream or old address", async () => {
+    signInAs(orgMux, "Vitest library clinic (mux cards)");
+    const page = await LibraryPage();
+    const mine = cardsIn(page).filter((card) => card.id === muxVideo);
+    expect(mine.length).toBeGreaterThan(0);
+    mine.forEach(expectPictureOnly);
+    const html = renderToStaticMarkup(page);
+    expect(html).toContain(`https://image.mux.com/${playbackId}/thumbnail.jpg?token=`);
+    expect(html).not.toContain(oldCdn);
+    expect(html).not.toContain(".m3u8");
+  });
+
+  it("the category page: the same, though the category page reads the full video rows", async () => {
+    signInAs(orgMux, "Vitest library clinic (mux cards)");
+    const page = await CategoryPage({ params: Promise.resolve({ category: "knee" }) } as never);
+    const mine = cardsIn(page).filter((card) => card.id === muxVideo);
+    expect(mine).toHaveLength(1);
+    mine.forEach(expectPictureOnly);
+    const html = renderToStaticMarkup(page);
+    expect(html).not.toContain(oldCdn);
+    expect(html).not.toContain(".m3u8");
   });
 });

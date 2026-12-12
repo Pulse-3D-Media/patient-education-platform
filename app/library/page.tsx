@@ -12,11 +12,11 @@ import { getClinicAccess } from "@/lib/db/access";
 import { getCategoryConfigs, getCategoryList } from "@/lib/db/category-config";
 import { listFavoriteIdsAmong, listFavoriteVideos, listMostWatchedVideos } from "@/lib/db/personal-videos";
 import { getSeatFor } from "@/lib/db/seats";
-import { countPublishedVideosByKind, listUsableVideosInCategory } from "@/lib/db/videos";
-import { CATEGORY_ROW_LIMIT, showMostWatched } from "@/lib/library-rows";
+import { countPublishedVideosByKind, listHomeVideos } from "@/lib/db/videos";
+import { showMostWatched } from "@/lib/library-rows";
 import { ONLY_PLACEHOLDERS } from "./CategoryStates";
 import { CategoryTabs } from "./CategoryTabs";
-import { toLibraryItems } from "./items";
+import { libraryCards } from "./items";
 import { LibraryBrowser } from "./LibraryBrowser";
 import { FavoritesRow, VideoRow } from "./VideoRow";
 import { WelcomeDialog } from "./WelcomeDialog";
@@ -72,25 +72,23 @@ export default async function LibraryPage({ searchParams }: { searchParams?: Pro
   // Billing, where a plan is chosen; a member is told to ask an admin.
   if (!clinicIsOpen(clinic)) return <ClinicClosed status={clinic.status} clinicName={clinic.name} billingLink={clinic.isAdmin} />;
 
-  const access = await getClinicAccess(clinic.id);
+  const [access, { userId }, list] = await Promise.all([getClinicAccess(clinic.id), auth(), getCategoryList()]);
   // The clinic was read a moment ago, so it exists; this covers it having
   // been closed since, or removed, without a crash.
   if (!access || !access.open) return <ClinicClosed status={access?.status ?? clinic.status} clinicName={clinic.name} billingLink={clinic.isAdmin} />;
 
   // The person, from Clerk's session (never the browser). requireClinicPage() has just made sure there is one.
-  const { userId } = await auth();
   const person = userId ?? "";
   // Each category's current name, address and place (Pulse staff can change them on /pulse/videos).
-  const list = await getCategoryList();
   const mine = list.filter((category) => access.categories.includes(category.value));
 
-  const [counts, configs, seatRead, favorites, mostPlayed, rows] = await Promise.all([
+  const [counts, configs, seatRead, favorites, mostPlayed, byCategory] = await Promise.all([
     countPublishedVideosByKind(),
     getCategoryConfigs(),
     person ? getSeatFor(clinic.id, person) : null,
     person ? listFavoriteVideos(clinic.id, person, access) : [],
     person ? listMostWatchedVideos(clinic.id, person, access) : [],
-    Promise.all(mine.map((category) => listUsableVideosInCategory(access, category.value, CATEGORY_ROW_LIMIT))),
+    listHomeVideos(access),
   ]);
 
   // No seat, no library (2026-12-02): the calm no-seat page instead, before anything is drawn. The seat was read above,
@@ -98,13 +96,21 @@ export default async function LibraryPage({ searchParams }: { searchParams?: Pro
   const seat = await librarySeat(clinic, userId ?? null, seatRead);
   if (!seat) return <NoSeatPage clinicName={clinic.name} help={await seatHelpFor(clinic)} />;
 
-  // The hearts on the other rows' cards: the favorites read above cover most, and one bounded read covers the rest.
+  // Every card in the category rows, in the order the page draws them (the plan's categories in library order).
+  const rows = mine.flatMap((category) => byCategory.get(category.value) ?? []);
+  // Most watched is drawn only once this person has played enough different videos (showMostWatched). When it is not
+  // drawn, its videos take no part in anything below: no heart is looked up for them and the tour cannot pick one.
+  const watched = showMostWatched(mostPlayed) ? mostPlayed : [];
+
+  // The hearts on the cards the page draws: the favorites read above cover most, and one bounded read covers the rest.
   const favoriteIds = new Set(favorites.map((video) => video.id));
-  const others = [...new Set([...rows.flat(), ...mostPlayed].map((video) => video.id))].filter((id) => !favoriteIds.has(id));
+  const others = [...new Set([...rows, ...watched].map((video) => video.id))].filter((id) => !favoriteIds.has(id));
   const heartedIds = person ? await listFavoriteIdsAmong(clinic.id, person, others) : [];
 
-  const now = new Date();
-  const mostWatched = showMostWatched(mostPlayed) ? toLibraryItems(mostPlayed, now) : [];
+  // One card maker for the whole page, so a video in two rows has its Mux still signed once (see app/library/items.ts).
+  // Cards carry a picture only; nothing on this page can be played.
+  const cards = libraryCards();
+  const mostWatched = cards(watched);
 
   // The categories with something in them that are not on the plan, each with what can be done about it: a link to
   // Billing for an office admin, "ask your admin" for a member, nothing when it is not for sale.
@@ -123,9 +129,12 @@ export default async function LibraryPage({ searchParams }: { searchParams?: Pro
   // Setup shows as done (ticked, with anything skipped named) once its steps are behind the clinic.
   const setupDone = clinic.setup?.finished ? { left: setupLeftWords(clinic.setup) } : null;
 
-  // The video the quick tour opens at its second stop (components/tour): the first one on this page, so one this clinic
-  // may use (every list above is read through the access rule). None means the tour skips that stop. No extra read.
-  const tourVideoId = [...rows.flat(), ...favorites, ...mostPlayed][0]?.id ?? null;
+  // The video the quick tour opens at its second stop (components/tour): the first card on this page, so one this clinic
+  // may use (every list above is read through the access rule). The page draws My favorites first, then Most watched
+  // when it is shown, then the category rows, so the first card is looked for in that same order. (Until 2026-12-12 it
+  // was the first category row's card even when a favorite was drawn above it.) None means the tour skips that stop.
+  // No extra read.
+  const tourVideoId = favorites[0]?.id ?? watched[0]?.id ?? rows[0]?.id ?? null;
 
   return (
     // data-tour-home tells the quick tour (components/tour) that the home page has been drawn, so its first stop can begin.
@@ -154,7 +163,7 @@ export default async function LibraryPage({ searchParams }: { searchParams?: Pro
           <CategoryTabs list={list} categories={access.categories} current="all" />
 
           <LibraryBrowser
-            favorites={toLibraryItems(favorites, now)}
+            favorites={cards(favorites)}
             heartedIds={heartedIds}
             canSend={seat !== null}
             clinicName={clinic.name}
@@ -173,9 +182,9 @@ export default async function LibraryPage({ searchParams }: { searchParams?: Pro
                 </section>
               )}
 
-              {mine.map((category, index) => {
+              {mine.map((category) => {
                 const state = categoryState(access, category.value, counts[category.value]);
-                const items = toLibraryItems(rows[index] ?? [], now);
+                const items = cards(byCategory.get(category.value) ?? []);
                 const headingId = `row-${category.slug}`;
                 return (
                   <section key={category.value} aria-labelledby={headingId}>

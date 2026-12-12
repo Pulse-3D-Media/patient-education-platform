@@ -12,7 +12,9 @@ A player is handed a **`PlaybackSource`** (`lib/playback-source.ts`, pure, safe 
 // lib/playback-auth.ts (server only)
 export function playbackForVideo(video, now, windowEnd): PlaybackSource          // the one place an address is built
 export function playbackForShare(share, now): PlaybackSource                      // the patient: the link is the permission
-export async function playbackForLibraryVideo(clinicId, videoId): PlaybackSource | null  // the library: canUseVideo() decides first
+export function playbackForLibraryRow(access, video, now): PlaybackSource | null       // the library's watch page: the rule is asked about this row, then it is signed
+export async function playbackForLibraryVideo(clinicId, videoId): PlaybackSource | null  // the library player's refresh: access and the row read again, then playbackForLibraryRow()
+export function libraryPicture(video, now): { posterUrl, frameUrl }                       // a library card: a picture only, never a source
 ```
 
 A source is one of three things.
@@ -26,7 +28,8 @@ Nothing plays from the address while a playback id is set.
 
 - **Who gets a token.**
   The patient's authorization is the link AND a recorded tick of the "for education only" box: the patient page hands out no address at all, and `POST /watch/<code>/accept` finds the link by its code, checks it is working and its video published, records the tick, and only then hands out the source, bounded by the link's deadline (`tokenExpiry()`: the usual hour, stretched to cover the video's length as Mux asks but never past three hours (`MAX_TOKEN_LIFETIME_MS`, so a mistyped length cannot make a token last all day, in the library and on a printed code's page too), cut to the link's deadline, nothing at all once it has passed).
-  In the library the clinic comes from the server's own lookup of who is signed in, and `canUseVideo()` is asked with the same rule that lets a link be made; a video id on its own, sent by a browser, obtains nothing.
+  In the library the clinic comes from the server's own lookup of who is signed in, the video is read through the access rule, and the same rule that lets a link be made (`decideVideoAccess()`) is asked about that very row before it is signed (`playbackForLibraryRow()`); a video id on its own, sent by a browser, obtains nothing.
+  Only the watch page and its refresh get a token for the video itself; a library card gets a signed still at most (below).
   Another clinic, a category off the plan, a hidden placeholder, an unpublished or unknown video, a clinic that is not open: nothing.
   A link already issued keeps its stream after its category leaves the plan, like every issued link.
 - **Tokens are signed only on the server**, in `lib/mux.ts`, which starts with the `server-only` guard: RS256 over the claims Mux documents (`sub` the playback id, `aud` "v" for the video or "t" for a still, `exp`, `kid`), with Node's own crypto and no Mux package.
@@ -46,7 +49,8 @@ Nothing plays from the address while a playback id is set.
   `useVideoSource()` (`components/ui/useVideoSource.ts`, the machinery in `video-source-loader.ts`) puts the source on the element: on the patient page nothing until the box is ticked (`null`), then a file, written on the element so the browser starts fetching at once, or a stream; in the library, a file in the page's own HTML as before; a stream through the browser's own HLS where it has it (Safari on iPhone, iPad and Mac), and through **hls.js**, imported only then, everywhere else (on the patient page the download starts a moment sooner, at the tick, when the page was told the video is a stream: `warmUpStreamLibrary()`; hls.js is told not to fetch a picture bigger than the player, `capLevelToPlayerSize`, and steps up when the player goes full screen).
   Before the tick the patient page carries early-connection hints (`<link rel="preconnect">`) for the bare host the video will come from, Mux's or the CDN's, never an address (`earlyConnectionsFor()` in `lib/playback-auth.ts`).
   Which browsers have HLS of their own is decided by what they have, never by their name (`browserPrefersNativeHls()`: no MediaSource at all, which is an iPhone, or Safari's ManagedMediaSource): Chrome on Windows and Android browsers also answer "maybe" to the question and then play HLS badly or not at all, so they get hls.js.
-  A grid card never loads a stream: a Mux video's card shows its signed still.
+  A card never loads a stream, and is never handed one: a Mux video's card is given only its signed still (`libraryPicture()`, the usual hour, not stretched to the video's length), never its playlist and never the CDN address its row may keep; a CDN video's card is given its file's address, for the frame at one second (`docs/areas/library.md`, "A card carries a picture and nothing that plays").
+  `app/library/items.test.ts` checks the card data itself, that no playlist is even signed for a card, and `app/library/pages.test.tsx` the same on the home and category pages.
   Closing the player takes hls.js down and stops the timers.
   The strip on the video, the placeholder mark, the sender lines, `controlsList`, the browser's text tracks and both players' controls are unchanged by the engine.
 - **Uploading from the app (the usual way in; decided by Evan on 2026-10-05).**

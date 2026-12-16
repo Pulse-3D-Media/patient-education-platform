@@ -33,6 +33,14 @@ import { checkSeats } from "./seat-changes";
 
 export type ClerkEventOutcome = "no-clinic" | "nothing-to-report" | OwnerFinding;
 
+/** Part of the seat check could not be done: the route answers 500, so Clerk sends the notification again. */
+export class SeatCheckIncompleteError extends Error {
+  constructor() {
+    super("The seat check could not be finished; Clerk will send the notification again.");
+    this.name = "SeatCheckIncompleteError";
+  }
+}
+
 export async function handleClerkEvent(
   event: ClerkEvent,
   deliveryId: string | null,
@@ -47,6 +55,11 @@ export async function handleClerkEvent(
   } else {
     const ownerBefore = clinic.ownerClerkUserId;
     const board = await checkSeats(clinic.id);
+    // Part of the seat check failed (a database error putting the seats right, Clerk's invitations unreadable, an
+    // accepted owner invitation not finished). Throw, so the route answers 500 and Clerk sends the notification again:
+    // nothing else would run the check for this clinic until someone opened its People page. Every step is safe to
+    // repeat, and what this delivery already found is found again (audit, 2026-12-16, Codex M6).
+    if (board.incomplete) throw new SeatCheckIncompleteError();
     if (ownerBefore && board.ownerUserId === null) finding = "owner-left";
     else if (board.ownerNotAdmin && event.userId !== null && event.userId === board.ownerUserId) finding = "owner-not-admin";
   }

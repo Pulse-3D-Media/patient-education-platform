@@ -4,7 +4,9 @@ import { CLERK_AUTHOR, FINDING_NOTES } from "./clerk-events";
 import { handleClerkEvent } from "./clerk-webhook";
 import { prisma } from "./db/client";
 import { listNotesForClinic } from "./db/notes";
+import * as seatsDb from "./db/seats";
 import { listSeatRows, reserveSeat } from "./db/seats";
+import * as people from "./people";
 import type { sendEmail } from "./email";
 import * as ownerEmail from "./owner-email";
 import { fakeClerk } from "./testing/fake-clerk";
@@ -27,6 +29,16 @@ import { fakeClerk } from "./testing/fake-clerk";
 
 vi.mock("@clerk/nextjs/server", async () => (await import("@/lib/testing/fake-clerk")).clerkServerModule());
 vi.setConfig({ testTimeout: 30_000 });
+// The real seat check's write, wrapped so one test can make it fail once (a database error inside the check).
+vi.mock("./db/seats", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./db/seats")>();
+  return { ...actual, applySeatCheck: vi.fn(actual.applySeatCheck) };
+});
+// Clerk's invitation list, wrapped so one test can make it fail on its own.
+vi.mock("./people", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./people")>();
+  return { ...actual, listOpenInvitations: vi.fn(actual.listOpenInvitations) };
+});
 // Counted, to prove the webhook never sends the owner email (it only ever clears an owner who left).
 vi.mock("./owner-email", async (importOriginal) => {
   const actual = await importOriginal<typeof import("./owner-email")>();
@@ -203,5 +215,30 @@ describe("what it never does", () => {
     expect(await handleClerkEvent(membership(orgId, owner), "msg_quiet", { env: { RESEND_API_KEY: "re_madeup", EMAIL_FROM: "app@example.test" }, send })).toBe("owner-left");
     expect(await clerkEntries(clinicId)).toHaveLength(1);
     expect(send).not.toHaveBeenCalled();
+  });
+});
+
+describe("a seat check that fails part way (audit 2026-12-16, M6)", () => {
+  it("a database error while putting the seats right: throws, so the route answers 500 and Clerk sends it again; the repeat finishes the work", async () => {
+    const { clinicId, orgId, owner } = await makeClinic([{ userId: user(), firstName: "Ada", lastName: "Admin", role: "org:admin" }]);
+    const leaver = user();
+    fakeClerk.addMember(orgId, { userId: leaver, firstName: "Lee", lastName: "Leaver" });
+    await reserveSeat(clinicId, leaver);
+    fakeClerk.removeMember(orgId, leaver);
+
+    vi.mocked(seatsDb.applySeatCheck).mockRejectedValueOnce(new Error("the database could not be reached"));
+    await expect(handleClerkEvent(membership(orgId, leaver), "msg_retry", { env: ENV, send })).rejects.toThrow("Clerk will send the notification again");
+    expect((await listSeatRows(clinicId)).map((row) => row.clerkUserId)).toContain(leaver);
+
+    // Clerk's repeat of the same delivery: the seat is let go, and nothing about the owner is reported.
+    expect(await handleClerkEvent(membership(orgId, leaver), "msg_retry", { env: ENV, send })).toBe("nothing-to-report");
+    expect((await listSeatRows(clinicId)).map((row) => row.clerkUserId)).not.toContain(leaver);
+    expect(await ownerOf(clinicId)).toBe(owner);
+  });
+
+  it("Clerk's invitations unreadable: throws too, so the check is run again", async () => {
+    const { orgId, owner } = await makeClinic();
+    vi.mocked(people.listOpenInvitations).mockRejectedValueOnce(new Error("Clerk did not answer"));
+    await expect(handleClerkEvent(membership(orgId, owner), "msg_invites", { env: ENV, send })).rejects.toThrow("Clerk will send the notification again");
   });
 });

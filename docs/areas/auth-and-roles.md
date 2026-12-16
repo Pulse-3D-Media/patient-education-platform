@@ -205,6 +205,7 @@ When the owner has gone, or the owner's admin is off, or the organization was de
 A repeat of the newest entry is not written again; a notification about anyone else writes nothing of its own.
 It finds a change, never prevents one, and cannot say who made it (Clerk's notification carries the request's address and browser, which are never read).
 With no secret set it answers 503; a failure answers 500 and Clerk sends it again; a missed delivery leaves the seat check as the backstop.
+A seat check that could not finish part of its work (a database error putting the seats right, Clerk's invitations unreadable, an accepted owner invitation not finished) counts as a failure here (`SeatBoard.incomplete`; audit, 2026-12-16): it used to be logged and answered "ok", so Clerk never sent it again; on a page the check still shows where everyone stands and tries again next time.
 A preview cannot receive it (Vercel's sign-in answers first), so the stand-in tests (`lib/clerk-webhook.test.ts`, `app/api/webhooks/clerk/route.test.ts`) and one real delivery after release are the checks.
 
 **The seat** is described under "Surgeon seats".

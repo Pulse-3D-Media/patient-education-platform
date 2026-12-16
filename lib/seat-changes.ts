@@ -943,7 +943,8 @@ export async function setOwnerByStaff(args: { clinicId: string; toUserId: unknow
  *   3. the mark cleared from their membership.
  * The owner email is sent as for any owner change, only when step 2 wrote the change. Returns the owner now.
  */
-async function adoptInvitedOwner(clinicId: string, orgId: string, people: Person[], owner: string | null): Promise<string | null> {
+async function adoptInvitedOwner(clinicId: string, orgId: string, people: Person[], owner: string | null): Promise<{ owner: string | null; failed: boolean }> {
+  let failed = false;
   for (const person of people) {
     const staffName = person.ownerInvitedBy;
     if (!staffName) continue;
@@ -979,9 +980,10 @@ async function adoptInvitedOwner(clinicId: string, orgId: string, people: Person
       await clearOwnerInviteMark(orgId, person.userId);
     } catch (error) {
       logFailure("an accepted owner invitation could not be finished; the next seat check tries again", error);
+      failed = true;
     }
   }
-  return owner;
+  return { owner, failed };
 }
 
 // ---------------------------------------------------------------------------
@@ -1017,6 +1019,13 @@ export type SeatBoard = {
   ownerNotAdmin: boolean;
   /** Seats and holds this check let go. */
   released: number;
+  /**
+   * True when part of the check could not be done this time: Clerk's invitations could not be read, putting the
+   * seats right failed, or an accepted owner invitation could not be finished. The page still shows where everyone
+   * stands and the next check tries again; the Clerk webhook answers with a failure instead, so Clerk sends the
+   * notification again (audit, 2026-12-16, Codex M6: it used to answer "ok", and the work was never retried).
+   */
+  incomplete: boolean;
 };
 
 /**
@@ -1081,6 +1090,8 @@ export async function checkSeats(clinicId: string, now: Date = new Date()): Prom
 
   let released = 0;
   let owner = clinic.ownerClerkUserId;
+  // Clerk's invitations could not be read: every hold was kept, which is safe, but the check is not finished.
+  let incomplete = Boolean(clinic.clerkOrgId) && invitationRead === null;
   const plan = planSeatCheck({
     seats: clinic.surgeonSeats,
     ownerUserId: owner,
@@ -1100,12 +1111,15 @@ export async function checkSeats(clinicId: string, now: Date = new Date()): Prom
     } catch (error) {
       // The page still shows where everyone stands; the check runs again next time.
       logFailure("the seat check could not be applied", error);
+      incomplete = true;
     }
   }
 
   // Someone who accepted the owner invitation is made the account owner, when the clinic has none.
   if (clinic.clerkOrgId && people.some((person) => person.ownerInvitedBy)) {
-    owner = await adoptInvitedOwner(clinicId, clinic.clerkOrgId, people, owner);
+    const adopted = await adoptInvitedOwner(clinicId, clinic.clerkOrgId, people, owner);
+    owner = adopted.owner;
+    if (adopted.failed) incomplete = true;
   }
 
   const heldHoldIds = new Set(holds.map((hold) => hold.id));
@@ -1131,5 +1145,6 @@ export async function checkSeats(clinicId: string, now: Date = new Date()): Prom
     ownerUserId: owner,
     ownerNotAdmin: seated.some((person) => person.isOwner && person.role !== "admin"),
     released,
+    incomplete,
   };
 }

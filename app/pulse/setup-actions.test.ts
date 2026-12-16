@@ -4,7 +4,7 @@ import { prisma } from "@/lib/db/client";
 import { setupGaps } from "@/lib/clinic-setup";
 import { fakeClerk } from "@/lib/testing/fake-clerk";
 import * as ownerEmail from "@/lib/owner-email";
-import { ORGANIZATION_GONE, checkSeats } from "@/lib/seat-changes";
+import { ORGANIZATION_GONE, checkSeats, resendInvitation } from "@/lib/seat-changes";
 import { inviteOwnerAction, openAfterSetupAction, revokeOwnerInvitationAction, setManagedAction, setOwnerAction, setPlanAction } from "./actions";
 
 /**
@@ -248,6 +248,24 @@ describe("the owner invitation, accepted (Evan, 2026-12-03: automatic)", () => {
     expect(await prisma.seatInvitation.count({ where: { clinicId } })).toBe(0);
     expect((await openAfterSetupAction(null, form({ clinicId })))?.error).toContain("Account owner");
     expect((await inviteOwnerAction(null, form({ clinicId, email: "other@example.test" })))?.ok).toContain("Invitation sent");
+  });
+
+  it("stays the owner invitation when an admin sends it again from People: the person still becomes the owner (audit 2026-12-16, M5)", async () => {
+    const { clinicId, orgId, invitation } = await clinicWithOwnerInvitation();
+    // An admin in the clinic (not the owner: there is none) presses Resend on People.
+    const admin = user();
+    fakeClerk.addMember(orgId, { userId: admin, firstName: "Ada", lastName: "Admin", role: "org:admin" });
+    expect(await resendInvitation({ clinicId, invitationId: invitation.id, actor: { userId: admin, name: "Ada Admin" } })).toEqual({ ok: true, message: "Invitation sent again." });
+
+    const resent = fakeClerk.invitations(orgId).find((one) => one.status === "pending");
+    expect(resent?.id).not.toBe(invitation.id);
+    expect(resent?.publicMetadata.ownerInvitedBy).toBe("Evan Miller");
+
+    const boss = user();
+    fakeClerk.acceptInvitation(orgId, resent!.id, boss);
+    await checkSeats(clinicId);
+    expect(await ownerOf(clinicId)).toBe(boss);
+    expect(await notesLike(clinicId, "they accepted the owner invitation sent by Evan Miller")).toBe(1);
   });
 
   it("is finished by the next seat check when Clerk fails part way", async () => {

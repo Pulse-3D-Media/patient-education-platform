@@ -440,6 +440,9 @@ export async function resendInvitation(args: { clinicId: string; invitationId: u
         role: invitation.role,
         inviterUserId: args.actor.userId,
         seatHoldId: invitation.seatHoldId,
+        // An owner invitation stays one when sent again: the person still becomes the owner on accepting (audit,
+        // 2026-12-16, Codex M5). Without this the new invitation carried no mark and they joined as a plain admin.
+        ownerInvitedBy: invitation.ownerInvitedBy,
         acceptUrl: args.acceptUrl ? invitationAcceptUrl(args.acceptUrl, clinic.name) : null,
       });
     } catch (error) {

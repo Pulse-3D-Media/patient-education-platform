@@ -4,7 +4,7 @@ import * as adminLock from "./db/admin-change-lock";
 import { prisma } from "./db/client";
 import * as clinicsDb from "./db/clinics";
 import { listNotesForClinic } from "./db/notes";
-import { handOffOwner, removePerson, setAdmin, setOwnerByStaff, takeSeatAway, type Outcome } from "./seat-changes";
+import { handOffOwner, inviteOwnerByStaff, removePerson, setAdmin, setOwnerByStaff, takeSeatAway, type Outcome } from "./seat-changes";
 import { fakeClerk } from "./testing/fake-clerk";
 import { TimeoutError } from "./timeout";
 
@@ -324,6 +324,29 @@ describe("the account owner changing hands while an admin acts on the new owner 
     expect(await ownerOf(clinicId)).toBe(bea.userId);
     // The owner is always an admin: staff's change waited, saw a plain member, and switched admin back on.
     expect(fakeClerk.roleOf(orgId, bea.userId)).toBe("org:admin");
+  });
+});
+
+describe("two owner invitations sent at the same moment (audit 2026-12-16, M4)", () => {
+  it("to two addresses: the second waits for the first, sees it open, and is refused, so exactly one is sent", async () => {
+    const orgId = `org_test_${id()}`;
+    const clinic = await prisma.clinic.create({
+      data: { name: `Vitest owner invite race ${id()}`, status: "PENDING", clerkOrgId: orgId, surgeonSeats: 5, ownerClerkUserId: null },
+      select: { id: true },
+    });
+    createdClinicIds.push(clinic.id);
+    fakeClerk.addOrg(orgId, "Vitest owner invite race", []);
+
+    const [first, second] = await overlap(
+      () => inviteOwnerByStaff({ clinicId: clinic.id, email: "first@example.test", staffName: "Evan Miller" }),
+      () => inviteOwnerByStaff({ clinicId: clinic.id, email: "second@example.test", staffName: "Van Miller" }),
+    );
+    expect(first).toMatchObject({ ok: true });
+    expect(second).toMatchObject({ ok: false, message: expect.stringContaining("first@example.test already has the owner invitation") });
+    const pending = fakeClerk.invitations(orgId).filter((one) => one.status === "pending");
+    expect(pending.map((one) => one.emailAddress)).toEqual(["first@example.test"]);
+    // The refused one held no seat: only the sent invitation's hold is left.
+    expect(await prisma.seatInvitation.count({ where: { clinicId: clinic.id } })).toBe(1);
   });
 });
 

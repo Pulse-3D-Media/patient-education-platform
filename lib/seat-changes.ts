@@ -90,6 +90,10 @@ import { sendOwnerEmails, sendOwnerEmailsLater } from "./owner-email";
  *                   admins acting on each other at once cannot leave the
  *                   clinic with none. It is the one lock held across a call
  *                   to Clerk, and only other admin changes wait for it.
+ *                   Every owner change (handing over, owner by staff) takes
+ *                   the same turn, and the admin changes read the owner
+ *                   again under it, so the owner is never left a plain
+ *                   member or someone who has left (audit 2026-12-16, H1).
  *   Owner by staff  1. admin on in Clerk if needed; 2. the owner here. If 2
  *                   fails after 1, the answer says admin was switched on.
  *   Giving a seat   one write here, under the lock. Clerk is not touched.
@@ -146,6 +150,17 @@ async function goneOr(orgId: string, otherwise: string): Promise<string> {
 async function clinicFor(clinicId: string) {
   const clinic = await getSeatClinic(clinicId);
   return clinic?.clerkOrgId ? { ...clinic, orgId: clinic.clerkOrgId } : null;
+}
+
+/**
+ * Who owns the clinic right now, read again under the admin-change lock. The clinic read at the top of an
+ * admin change is from before the lock, and a handover or Pulse staff's "Make account owner" may have
+ * committed while this change waited for its turn; deciding "is this the owner?" on the old read could
+ * switch admin off for, or remove, someone who has just become the owner (audit, 2026-12-16, Codex H1).
+ * Throws on a failed read, which the lock's caller answers with "nothing was changed".
+ */
+async function ownerNow(clinicId: string): Promise<string | null> {
+  return (await getSeatClinic(clinicId))?.ownerClerkUserId ?? null;
 }
 
 /** Is this person in the clinic's organization? Asked of Clerk about the clinic's own organization. Null on a failed call. */
@@ -491,7 +506,7 @@ export async function setAdmin(args: { clinicId: string; targetUserId: unknown; 
     if (member.role === role) return { ok: true, changed: null };
 
     if (!args.admin) {
-      if (member.userId === clinic.ownerClerkUserId) {
+      if (member.userId === (await ownerNow(args.clinicId))) {
         return { ok: false, message: "The account owner always has admin. To switch it off, make someone else the account owner first." };
       }
       try {
@@ -539,7 +554,7 @@ export async function removePerson(args: { clinicId: string; targetUserId: unkno
     const member = await memberOf(clinic.orgId, targetUserId);
     if (member === null) return { ok: false, message: NOT_SAVED };
     if (member === "not-a-member") return { ok: false, message: NOT_IN_CLINIC };
-    if (member.userId === clinic.ownerClerkUserId) {
+    if (member.userId === (await ownerNow(args.clinicId))) {
       return { ok: false, message: "The account owner cannot be removed. Make someone else the account owner first." };
     }
     if (member.userId === args.actor.userId) return { ok: false, message: "You cannot remove yourself here. Ask another admin to do it." };
@@ -603,7 +618,7 @@ export async function takeSeatAway(args: { clinicId: string; targetUserId: unkno
     const member = await memberOf(clinic.orgId, targetUserId);
     if (member === null) return { ok: false, message: NOT_SAVED };
     if (member === "not-a-member") return { ok: false, message: NOT_IN_CLINIC };
-    if (member.userId === clinic.ownerClerkUserId) {
+    if (member.userId === (await ownerNow(args.clinicId))) {
       return { ok: false, message: "The account owner's seat cannot be taken away. Make someone else the account owner first." };
     }
     if (member.userId === args.actor.userId) return { ok: false, message: "You cannot take away your own seat. Ask another admin to do it." };
@@ -816,29 +831,40 @@ export async function handOffOwner(args: { clinicId: string; toUserId: unknown; 
 
   const toUserId = typeof args.toUserId === "string" ? args.toUserId : "";
   if (toUserId === args.actor.userId) return { ok: false, message: "You are already the account owner." };
-  const member = await memberOf(clinic.orgId, toUserId);
-  if (member === null) return { ok: false, message: NOT_SAVED };
-  if (member === "not-a-member") return { ok: false, message: NOT_IN_CLINIC };
-  if (member.role !== "admin") return { ok: false, message: `Switch admin on for ${member.name} first. The account owner is always an admin.` };
 
-  try {
-    const saved = await setClinicOwner(
-      args.clinicId,
-      member.userId,
-      { newOwnerName: member.name, oldOwnerName: args.actor.name, how: `handed over by ${args.actor.name}` },
-      byAdmin(args.actor),
-      { expectedOwner: args.actor.userId },
-    );
-    // The change has committed. Tell the new owner, without waiting for it. Only a change that was
-    // logged sends, once, keyed by its log entry. The old owner handed it over themselves, so is not emailed.
-    if (saved.noteId) {
-      sendOwnerEmailsLater({ clinicId: args.clinicId, changeId: saved.noteId, newOwnerId: member.userId, changedBy: { handedOverBy: args.actor.name } }, sendOwnerEmails);
+  // Checked and written under the clinic's admin-change lock, like switching admin off and removing someone, so
+  // "the new owner is an admin" is still true when the owner is written: an admin switched off, or removed, a
+  // moment ago is seen here, and one being switched off right now waits for the handover and then finds them the
+  // owner (audit, 2026-12-16, Codex H1). The write itself is unchanged: setClinicOwner, which refuses unless the
+  // actor is still the owner. No Clerk write happens here, so the lock's answer on failure is "nothing was changed".
+  const result = await underAdminLock<{ ok: true; member: Person }>(args.clinicId, async () => {
+    const member = await memberOf(clinic.orgId, toUserId);
+    if (member === null) return { ok: false, message: NOT_SAVED };
+    if (member === "not-a-member") return { ok: false, message: NOT_IN_CLINIC };
+    if (member.role !== "admin") return { ok: false, message: `Switch admin on for ${member.name} first. The account owner is always an admin.` };
+
+    try {
+      const saved = await setClinicOwner(
+        args.clinicId,
+        member.userId,
+        { newOwnerName: member.name, oldOwnerName: args.actor.name, how: `handed over by ${args.actor.name}` },
+        byAdmin(args.actor),
+        { expectedOwner: args.actor.userId },
+      );
+      // The change has committed. Tell the new owner, without waiting for it. Only a change that was
+      // logged sends, once, keyed by its log entry. The old owner handed it over themselves, so is not emailed.
+      if (saved.noteId) {
+        sendOwnerEmailsLater({ clinicId: args.clinicId, changeId: saved.noteId, newOwnerId: member.userId, changedBy: { handedOverBy: args.actor.name } }, sendOwnerEmails);
+      }
+    } catch (error) {
+      if (error instanceof OwnerChangeRefusedError) return { ok: false, message: error.message };
+      logFailure("the account owner could not be changed", error);
+      return { ok: false, message: NOT_SAVED };
     }
-  } catch (error) {
-    if (error instanceof OwnerChangeRefusedError) return { ok: false, message: error.message };
-    logFailure("the account owner could not be changed", error);
-    return { ok: false, message: NOT_SAVED };
-  }
+    return { ok: true, member };
+  });
+  if (!result.ok) return result;
+  const { member } = result;
 
   const board = await checkSeats(args.clinicId).catch((error) => {
     logFailure("the seats could not be checked after a handoff", error);
@@ -858,74 +884,84 @@ export async function setOwnerByStaff(args: { clinicId: string; toUserId: unknow
   const clinic = await clinicFor(args.clinicId);
   if (!clinic) return { ok: false, message: "This clinic has no Clerk organization, so it has no people to choose from." };
 
-  const member = await memberOf(clinic.orgId, typeof args.toUserId === "string" ? args.toUserId : "");
-  if (member === null) return { ok: false, message: await goneOr(clinic.orgId, "Could not reach Clerk to check that person. Nothing was changed. Try again in a moment.") };
-  if (member === "not-a-member") return { ok: false, message: "That person is not a member of this clinic." };
+  // The whole change runs under the clinic's admin-change lock, like a handover on People and every admin switch-off
+  // or removal, so an admin switching this person's admin off at the same moment either finishes first (and the
+  // check below sees a plain member and switches admin back on) or waits and then finds them the owner. Without
+  // it, the owner could end up a plain member (audit, 2026-12-16, Codex H1).
+  const result = await underAdminLock<{ ok: true; member: Person; logged: boolean }>(args.clinicId, async (startWrite) => {
+    const member = await memberOf(clinic.orgId, typeof args.toUserId === "string" ? args.toUserId : "");
+    if (member === null) return { ok: false, message: await goneOr(clinic.orgId, "Could not reach Clerk to check that person. Nothing was changed. Try again in a moment.") };
+    if (member === "not-a-member") return { ok: false, message: "That person is not a member of this clinic." };
 
-  // Two steps: admin on in Clerk (when needed), then the owner on our row. If the second fails after the
-  // first went through, the answer says so: "nothing was changed" would not be true.
-  let madeAdmin = false;
-  if (member.role !== "admin") {
-    try {
-      await setRoleInClerk(clinic.orgId, member.userId, "admin");
-    } catch (error) {
-      logFailure("Clerk did not make the new owner an admin", error);
-      // A timeout means Clerk may still switch it on after we stopped waiting (failedWrite's MAYBE_SAVED).
-      if (isClerkTimeout(error)) return { ok: false, message: MAYBE_SAVED };
-      return { ok: false, message: "Could not switch admin on for that person in Clerk. Nothing was changed. Try again in a moment." };
-    }
-    madeAdmin = true;
-    await addClinicNote(args.clinicId, { kind: "STATUS", authorName: args.staffName, body: `Admin switched on for ${member.name}, to make them the account owner.` }).catch(
-      (error) => logFailure("a role change could not be written to the log", error),
-    );
-  }
-
-  let logged = false;
-  try {
-    // The old owner, if still in the clinic, gets the new owner's seat the same way as in a handoff.
-    let oldOwnerName: string | null = null;
-    if (clinic.ownerClerkUserId && clinic.ownerClerkUserId !== member.userId) {
-      const old = await memberOf(clinic.orgId, clinic.ownerClerkUserId);
-      oldOwnerName = typeof old === "object" && old !== null ? old.name : null;
-    }
-    const saved = await setClinicOwner(
-      args.clinicId,
-      member.userId,
-      { newOwnerName: member.name, oldOwnerName, how: "set by Pulse 3D staff" },
-      args.staffName,
-    );
-    logged = Boolean(saved.logged);
-    // The former owner to tell is the one found under the clinic's row lock (saved.previousOwner), not the one read
-    // above: a handover on People in between would otherwise email someone who was no longer the owner. When it is
-    // the one read above, they are told only if Clerk said they are still in the clinic; when it changed in between,
-    // the owner email asks Clerk itself and sends nothing to someone no longer in the clinic.
-    const underLock = saved.previousOwner;
-    const tellFormerOwner =
-      !underLock || underLock === member.userId ? null : underLock === clinic.ownerClerkUserId ? (oldOwnerName !== null ? underLock : null) : underLock;
-    // The change has committed. Tell the new owner, and the old owner when they are still in the clinic
-    // (someone else moved them out of the role), without waiting. Only a logged change sends, once.
-    if (saved.noteId) {
-      sendOwnerEmailsLater(
-        {
-          clinicId: args.clinicId,
-          changeId: saved.noteId,
-          newOwnerId: member.userId,
-          changedBy: { pulse: true },
-          tellFormerOwner,
-        },
-        sendOwnerEmails,
+    // Two steps: admin on in Clerk (when needed), then the owner on our row. If the second fails after the
+    // first went through, the answer says so: "nothing was changed" would not be true.
+    let madeAdmin = false;
+    if (member.role !== "admin") {
+      try {
+        startWrite();
+        await setRoleInClerk(clinic.orgId, member.userId, "admin");
+      } catch (error) {
+        logFailure("Clerk did not make the new owner an admin", error);
+        // A timeout means Clerk may still switch it on after we stopped waiting (failedWrite's MAYBE_SAVED).
+        if (isClerkTimeout(error)) return { ok: false, message: MAYBE_SAVED };
+        return { ok: false, message: "Could not switch admin on for that person in Clerk. Nothing was changed. Try again in a moment." };
+      }
+      madeAdmin = true;
+      await addClinicNote(args.clinicId, { kind: "STATUS", authorName: args.staffName, body: `Admin switched on for ${member.name}, to make them the account owner.` }).catch(
+        (error) => logFailure("a role change could not be written to the log", error),
       );
     }
-  } catch (error) {
-    logFailure("the account owner could not be set", error);
-    const why = error instanceof OwnerChangeRefusedError ? `${error.message} ` : "";
-    return {
-      ok: false,
-      message: madeAdmin
-        ? `Admin was switched on for ${member.name} in Clerk, but they could not be made the account owner just now. ${why}They stay an admin. Try again in a moment.`
-        : `${why || "That could not be saved just now. "}Nothing was changed. Try again in a moment.`,
-    };
-  }
+
+    let logged = false;
+    try {
+      // The old owner, if still in the clinic, gets the new owner's seat the same way as in a handoff.
+      let oldOwnerName: string | null = null;
+      if (clinic.ownerClerkUserId && clinic.ownerClerkUserId !== member.userId) {
+        const old = await memberOf(clinic.orgId, clinic.ownerClerkUserId);
+        oldOwnerName = typeof old === "object" && old !== null ? old.name : null;
+      }
+      const saved = await setClinicOwner(
+        args.clinicId,
+        member.userId,
+        { newOwnerName: member.name, oldOwnerName, how: "set by Pulse 3D staff" },
+        args.staffName,
+      );
+      logged = Boolean(saved.logged);
+      // The former owner to tell is the one found under the clinic's row lock (saved.previousOwner), not the one read
+      // above: a handover on People in between would otherwise email someone who was no longer the owner. When it is
+      // the one read above, they are told only if Clerk said they are still in the clinic; when it changed in between,
+      // the owner email asks Clerk itself and sends nothing to someone no longer in the clinic.
+      const underLock = saved.previousOwner;
+      const tellFormerOwner =
+        !underLock || underLock === member.userId ? null : underLock === clinic.ownerClerkUserId ? (oldOwnerName !== null ? underLock : null) : underLock;
+      // The change has committed. Tell the new owner, and the old owner when they are still in the clinic
+      // (someone else moved them out of the role), without waiting. Only a logged change sends, once.
+      if (saved.noteId) {
+        sendOwnerEmailsLater(
+          {
+            clinicId: args.clinicId,
+            changeId: saved.noteId,
+            newOwnerId: member.userId,
+            changedBy: { pulse: true },
+            tellFormerOwner,
+          },
+          sendOwnerEmails,
+        );
+      }
+    } catch (error) {
+      logFailure("the account owner could not be set", error);
+      const why = error instanceof OwnerChangeRefusedError ? `${error.message} ` : "";
+      return {
+        ok: false,
+        message: madeAdmin
+          ? `Admin was switched on for ${member.name} in Clerk, but they could not be made the account owner just now. ${why}They stay an admin. Try again in a moment.`
+          : `${why || "That could not be saved just now. "}Nothing was changed. Try again in a moment.`,
+      };
+    }
+    return { ok: true, member, logged };
+  });
+  if (!result.ok) return result;
+  const { member, logged } = result;
   await checkSeats(args.clinicId).catch((error) => logFailure("the seats could not be checked after an owner change", error));
   return { ok: true, message: logged ? `${member.name} is now the account owner.` : `${member.name} was already the account owner.` };
 }

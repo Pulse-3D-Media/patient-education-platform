@@ -2,7 +2,8 @@ import { prisma } from "./client";
 
 /**
  * The lock that makes admin changes at one clinic take turns: switching admin
- * on or off, and removing someone (lib/seat-changes.ts).
+ * on or off, removing someone, taking a seat away, and changing the account
+ * owner (lib/seat-changes.ts).
  *
  * Why it is needed: each of those checks with Clerk first (is the person
  * asking still an admin? would this leave the clinic with no admin?) and then
@@ -25,10 +26,13 @@ import { prisma } from "./client";
  * each other briefly; nothing is mixed up. It is released when the work
  * finishes, whether it succeeded or threw.
  *
- * `work` must not use the database itself while the lock is held (it runs
- * outside the lock's transaction, so a write there would not be part of it);
- * it is for the Clerk checks and the Clerk write. Log entries and seat writes
- * come after, once the lock is let go.
+ * `work` runs outside the lock's transaction, so a database write inside it
+ * is NOT part of that transaction: it commits (or fails) on its own, on its
+ * own connection, with its own locks. Only the writes that must take turns
+ * with admin changes go there (taking a seat away, and the owner's row in a
+ * handover or an owner set by staff); log entries and other seat writes come
+ * after, once the lock is let go. The order is always this lock first, then
+ * any row lock, never the other way round.
  */
 
 /** What the lock is for. Different from every other lock's first number. */

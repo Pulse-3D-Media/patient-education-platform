@@ -4,7 +4,7 @@ import * as adminLock from "./db/admin-change-lock";
 import { prisma } from "./db/client";
 import * as clinicsDb from "./db/clinics";
 import { listNotesForClinic } from "./db/notes";
-import { removePerson, setAdmin, setOwnerByStaff, type Outcome } from "./seat-changes";
+import { handOffOwner, removePerson, setAdmin, setOwnerByStaff, takeSeatAway, type Outcome } from "./seat-changes";
 import { fakeClerk } from "./testing/fake-clerk";
 import { TimeoutError } from "./timeout";
 
@@ -20,6 +20,16 @@ import { TimeoutError } from "./timeout";
  *      lock the second waits, checks again, and is refused. The control takes
  *      the lock away and shows both getting through, so the test would catch
  *      the lock's removal.
+ *   3. (audit, 2026-12-16, Codex H1) The account owner changing hands while
+ *      an admin switches the new owner's admin off, removes them or takes
+ *      their seat. The admin change read "who is the owner?" before waiting
+ *      for its turn, and the handover (and Pulse staff's "Make account
+ *      owner") did not take turns at all, so the clinic could end with an
+ *      owner who is a plain member, or an owner who has left. Now every owner
+ *      change runs under the same lock, and the admin changes read the owner
+ *      again once it is their turn. Forced both ways: the owner change landing
+ *      after the admin change read the owner but before its turn, and the
+ *      owner change started while the admin change is about to write.
  *   2. Pulse staff setting the owner is two steps (admin on in Clerk, then the
  *      owner here). When the second failed after the first, staff were told
  *      "Nothing was changed". Now the answer says admin was switched on, and a
@@ -195,6 +205,125 @@ describe("two admins acting on each other at the same moment", () => {
       ok: false,
       message: expect.stringContaining("Nothing was changed"),
     });
+  });
+});
+
+describe("the account owner changing hands while an admin acts on the new owner (audit 2026-12-16, H1)", () => {
+  /** An open clinic owned by Olga (an admin), with two more admins, Bea (about to be the owner) and Cy (acting on her). */
+  async function ownedClinic() {
+    const orgId = `org_test_${id()}`;
+    const [olga, bea, cy] = [user(), user(), user()];
+    const clinic = await prisma.clinic.create({
+      data: {
+        name: `Vitest owner race ${id()}`,
+        status: "ACTIVE",
+        clerkOrgId: orgId,
+        surgeonSeats: 3,
+        ownerClerkUserId: olga,
+        seatAllocations: { create: [{ clerkUserId: bea, syncState: "SYNCED" }, { clerkUserId: cy, syncState: "SYNCED" }] },
+      },
+      select: { id: true },
+    });
+    createdClinicIds.push(clinic.id);
+    fakeClerk.addOrg(orgId, "Vitest owner race", [
+      { userId: olga, firstName: "Olga", lastName: "Owner", role: "org:admin" },
+      { userId: bea, firstName: "Bea", lastName: "Next", role: "org:admin" },
+      { userId: cy, firstName: "Cy", lastName: "Admin", role: "org:admin" },
+    ]);
+    return {
+      clinicId: clinic.id,
+      orgId,
+      olga: { userId: olga, name: "Olga Owner" },
+      bea: { userId: bea, name: "Bea Next" },
+      cy: { userId: cy, name: "Cy Admin" },
+    };
+  }
+  const ownerOf = async (clinicId: string) => (await prisma.clinic.findUnique({ where: { id: clinicId }, select: { ownerClerkUserId: true } }))?.ownerClerkUserId;
+
+  /**
+   * Run `adminChange`, and hand the account over (`ownerChange`) in the gap after it has read the clinic and
+   * before it takes its turn under the admin-change lock: the next call to the lock is wrapped once to do that.
+   */
+  async function ownerChangesBeforeTurn(adminChange: () => Promise<Outcome>, ownerChange: () => Promise<Outcome>) {
+    let handed: Outcome | null = null;
+    const actual = await vi.importActual<typeof import("./db/admin-change-lock")>("./db/admin-change-lock");
+    vi.mocked(adminLock.withAdminChangeLock).mockImplementationOnce(async (clinicId, work) => {
+      handed = await ownerChange();
+      return actual.withAdminChangeLock(clinicId, work);
+    });
+    const changed = await adminChange();
+    return [handed as Outcome | null, changed] as const;
+  }
+
+  it("admin switched off for someone who became the owner while the switch-off waited its turn: refused, and the owner keeps admin", async () => {
+    const { clinicId, orgId, olga, bea, cy } = await ownedClinic();
+    const [handed, switched] = await ownerChangesBeforeTurn(
+      () => setAdmin({ clinicId, targetUserId: bea.userId, admin: false, actor: cy }),
+      () => handOffOwner({ clinicId, toUserId: bea.userId, actor: olga }),
+    );
+    expect(handed).toMatchObject({ ok: true });
+    expect(switched).toMatchObject({ ok: false, message: expect.stringContaining("The account owner always has admin") });
+    expect(await ownerOf(clinicId)).toBe(bea.userId);
+    expect(fakeClerk.roleOf(orgId, bea.userId)).toBe("org:admin");
+  });
+
+  it("someone removed who became the owner while the removal waited its turn: refused, and the owner stays in the clinic", async () => {
+    const { clinicId, orgId, olga, bea, cy } = await ownedClinic();
+    const [handed, removed] = await ownerChangesBeforeTurn(
+      () => removePerson({ clinicId, targetUserId: bea.userId, actor: cy }),
+      () => handOffOwner({ clinicId, toUserId: bea.userId, actor: olga }),
+    );
+    expect(handed).toMatchObject({ ok: true });
+    expect(removed).toMatchObject({ ok: false, message: expect.stringContaining("The account owner cannot be removed") });
+    expect(await ownerOf(clinicId)).toBe(bea.userId);
+    expect(fakeClerk.isMember(orgId, bea.userId)).toBe(true);
+  });
+
+  it("a seat taken from someone who became the owner while it waited its turn: refused, and the owner keeps the seat", async () => {
+    const { clinicId, olga, bea, cy } = await ownedClinic();
+    const [handed, taken] = await ownerChangesBeforeTurn(
+      () => takeSeatAway({ clinicId, targetUserId: bea.userId, actor: cy }),
+      () => handOffOwner({ clinicId, toUserId: bea.userId, actor: olga }),
+    );
+    expect(handed).toMatchObject({ ok: true });
+    expect(taken).toMatchObject({ ok: false, message: expect.stringContaining("The account owner's seat cannot be taken away") });
+    expect(await prisma.seatAllocation.count({ where: { clinicId, clerkUserId: bea.userId } })).toBe(1);
+  });
+
+  it("a handover started while an admin is switching the new owner's admin off: the handover waits, then is refused", async () => {
+    const { clinicId, orgId, olga, bea, cy } = await ownedClinic();
+    const [switched, handed] = await overlap(
+      () => setAdmin({ clinicId, targetUserId: bea.userId, admin: false, actor: cy }),
+      () => handOffOwner({ clinicId, toUserId: bea.userId, actor: olga }),
+    );
+    expect(switched).toEqual({ ok: true });
+    expect(handed).toMatchObject({ ok: false, message: expect.stringContaining("Switch admin on for Bea Next first") });
+    expect(await ownerOf(clinicId)).toBe(olga.userId);
+    expect(fakeClerk.roleOf(orgId, bea.userId)).toBe("org:member");
+  });
+
+  it("a handover started while an admin is removing the new owner: the handover waits, then is refused", async () => {
+    const { clinicId, olga, bea, cy } = await ownedClinic();
+    const [removed, handed] = await overlap(
+      () => removePerson({ clinicId, targetUserId: bea.userId, actor: cy }),
+      () => handOffOwner({ clinicId, toUserId: bea.userId, actor: olga }),
+    );
+    expect(removed).toMatchObject({ ok: true });
+    expect(handed).toMatchObject({ ok: false });
+    expect(await ownerOf(clinicId)).toBe(olga.userId);
+  });
+
+  it("Pulse staff making someone the owner while an admin switches their admin off: they end up the owner AND an admin", async () => {
+    const { clinicId, orgId, bea, cy } = await ownedClinic();
+    const [switched, set] = await overlap(
+      () => setAdmin({ clinicId, targetUserId: bea.userId, admin: false, actor: cy }),
+      () => setOwnerByStaff({ clinicId, toUserId: bea.userId, staffName: "Evan Miller" }),
+    );
+    expect(switched).toEqual({ ok: true });
+    expect(set).toMatchObject({ ok: true });
+    expect(await ownerOf(clinicId)).toBe(bea.userId);
+    // The owner is always an admin: staff's change waited, saw a plain member, and switched admin back on.
+    expect(fakeClerk.roleOf(orgId, bea.userId)).toBe("org:admin");
   });
 });
 

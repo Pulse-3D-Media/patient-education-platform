@@ -151,6 +151,8 @@ The People page calls them by plain names:
 A person cannot turn admin on for themselves (only an admin can call it), switching it never changes the seat count, and the last admin cannot be made a plain member.
 **Admin on or off and Remove take turns per clinic** (`withAdminChangeLock()` in `lib/db/admin-change-lock.ts`, a named Postgres lock, added in November 2026): their checks (is the person asking still an admin, asked of Clerk again under the lock; would this leave no admin?) and their Clerk write run one request at a time, so two admins switching each other off or removing each other at the same moment cannot leave the clinic with no admin.
 The second waits, finds it is no longer an admin, and is refused (`lib/seat-changes.race.test.ts`, with a control).
+**Every change of owner takes turns with them too** (audit, 2026-12-16, Codex H1): a handover on People (`handOffOwner()`) and Pulse staff's "Make account owner" (`setOwnerByStaff()`) run under the same lock, and Admin off, Remove and Take seat away read who owns the clinic again once it is their turn (`ownerNow()`), never from before they waited.
+So an admin switched off or removed a moment ago cannot be handed the account, and someone handed the account a moment ago cannot then have admin switched off, be removed, or lose their seat: the clinic never ends with an owner who is a plain member or who has left (`lib/seat-changes.race.test.ts`, forced both ways).
 Pulse staff setting the owner (`setOwnerByStaff()`) is two steps, admin on in Clerk, then the owner; if the second fails after the first, staff are told admin was switched on, never "Nothing was changed", and a Clerk that timed out is "we cannot be sure".
 
 **The account owner** (`Clinic.ownerClerkUserId`, a Clerk user id) is the one person who runs the clinic's account.
@@ -166,7 +168,7 @@ The owner:
   They are given a free seat on their own when the clinic opens, and when they open the library without one; never one that is not free, and never a paid one (see "Surgeon seats").
 - hands the account over on `/admin/people` to someone who already has admin on, after a popup (`handOffOwner()`). Seats do not move with it (2026-12-02, replacing "the free spot moves with it" of 2026-09-25): each keeps the seat they hold, so the count is unchanged, and the confirmation says so; if the new owner holds no seat it says they cannot open the library until they are given one.
   Pulse staff setting a new owner moves no seat either.
-  The handoff is checked again under the clinic's row lock, so two tabs handing over at once end with one owner and one log entry.
+  The handoff is checked again under the clinic's row lock, so two tabs handing over at once end with one owner and one log entry, and it takes turns with admin changes under the admin-change lock (above).
 
 **The owner email** (Evan, 2026-11-20; `lib/owner-email.ts`).
 Whoever is handed the account gets one email saying so: which clinic, that they are now its account owner, what that means (always an admin, cannot be removed or have admin switched off on the People page, needs a seat like everyone else, can hand it on), who made the change, and an Open People button on the app's own address.

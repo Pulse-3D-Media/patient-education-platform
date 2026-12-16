@@ -71,7 +71,7 @@ A person with no row is **waiting for a seat**, and is **shut out of the library
   No database row lock is ever held across a call to Clerk.
   The one lock that is, the admin-change lock above, is a named lock only other admin changes at the same clinic wait for, and each Clerk call under it has the five-second limit.
   Every change that writes to Clerk (invite, revoke, remove, admin on or off, making someone owner) is ordered in `lib/seat-changes.ts` so that every way it can stop halfway leaves something harmless that `checkSeats()` puts right.
-  Giving a seat and handing over the owner touch only our database.
+  Giving a seat and handing over the owner touch only our database; the handover still takes its turn under the admin-change lock, so it cannot cross an admin being switched off or removed (audit, 2026-12-16).
 - **`lib/seat-changes.ts` is the only place the Clerk writes in `lib/people.ts` may be called from.**
   A test reads the source tree and fails if anything else uses them, or calls Clerk's membership or invitation writes directly.
   Every function there looks the clinic's own organization up from the clinic's row and checks with Clerk that the person is a member of **that** organization (or, for an invitation, that it is open in that organization) before anything is written, so an id sent by the browser can never reach into another clinic.

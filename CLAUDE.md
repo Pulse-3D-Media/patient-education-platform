@@ -334,7 +334,7 @@ prisma/              Schema, migrations, and the operator scripts (each refuses 
 docs/areas/          The detail for each area. Read the right one before editing.
 docs/decisions.md    Dated decisions: who decided what, and when.
 .github/             The automatic checks on every pull request.
-.claude/skills/      Two process skills Claude loads here. Never put .ts files under .claude/.
+.claude/skills/      Three process skills Claude loads here. Never put .ts files under .claude/.
 ```
 
 ---

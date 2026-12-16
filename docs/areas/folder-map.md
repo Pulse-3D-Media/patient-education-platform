@@ -152,7 +152,7 @@ instrumentation.ts   onRequestError: what happens when the server captures an er
 vitest.server-only.ts An empty stand-in for the "server-only" package, which refuses to load outside Next.js's server build. The alias is in vitest.config.mts.
 vitest.fonts.ts      A stand-in for Next.js's font loader, which only exists inside a Next.js build. It needs one line for each font named in app/brand-fonts.ts.
 .github/             The automatic checks on every pull request (see "Automatic checks"): workflows/checks.yml (lint, types, build, and the tests against a throwaway database), workflows/migration-check.yml (which runs main's copy of the rule and takes an old production-migrated label off after a push that changes the migrations), scripts/check-migrations.sh, the migration rule itself, and dependabot.yml (a monthly pull request for the actions the workflows use, nothing else).
-.claude/skills/      Two process skills Claude loads here automatically: verification-before-completion, systematic-debugging. See its README. Never put .ts files under .claude/.
+.claude/skills/      Three process skills Claude loads here automatically: verification-before-completion, systematic-debugging, zilnav-engineering. See its README. Never put .ts files under .claude/.
 ```
 
 ---

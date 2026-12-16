@@ -6,14 +6,17 @@ Claude Code loads the skills in this folder automatically in any session opened 
 |---|---|
 | `verification-before-completion` | Run the check and show the output before saying anything is done, fixed or passing. Evidence before claims. |
 | `systematic-debugging` | Find the root cause of a bug before proposing a fix, and stop to rethink after three failed fixes. |
+| `zilnav-engineering` | Plan, implement, review or verify one fix at a time, read-only unless an approved plan says otherwise, with a standard report and a copyable brief for an independent reviewer. |
 
-Both exist because this project is built by someone who does not read code, so "it's done" has to come with proof.
+All three exist because this project is built by someone who does not read code, so "it's done" has to come with proof.
 
 ## Where they came from
 
-Adapted from [obra/superpowers](https://github.com/obra/superpowers) by Jesse Vincent, MIT licensed (see `LICENSE` in this folder), at commit `b36e0829c6d0140e93cfef2ca599b1b07d4a7797`.
+`zilnav-engineering` is this project's own, written for the audit-fix workflow and used locally since December 2026; it was added to the repository on 2026-12-16 so cloud sessions load it too.
 
-Only these two skills were taken. The rest of Superpowers, including its always-on session hook, mandatory test-first rule, plan documents, subagents and git worktrees, was deliberately not installed.
+The other two are adapted from [obra/superpowers](https://github.com/obra/superpowers) by Jesse Vincent, MIT licensed (see `LICENSE` in this folder), at commit `b36e0829c6d0140e93cfef2ca599b1b07d4a7797`.
+
+Only those two skills were taken. The rest of Superpowers, including its always-on session hook, mandatory test-first rule, plan documents, subagents and git worktrees, was deliberately not installed.
 
 ## What was changed from the original
 

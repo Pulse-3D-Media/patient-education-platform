@@ -375,9 +375,15 @@ export type SeatCheckPlan = {
  * waits for a free seat like everyone else (since 2026-12-02).
  *
  * `members` must be the clinic's COMPLETE list of people. An empty list is
- * treated as "Clerk could not say" rather than "everyone left", and nothing
- * is changed: a clinic always has at least the person looking at it, and
- * letting every seat go on a bad answer would be the expensive mistake.
+ * treated as "Clerk could not say" rather than "everyone left": no seat is
+ * let go and the owner is not cleared, because letting every seat go on a
+ * bad answer would be the expensive mistake. The invitations' holds are still
+ * put right, because they do not depend on the member list: a hold is let go
+ * only on Clerk's own word about its invitation (revoked or expired), or when
+ * its invitation was never made. A clinic set up by hand on /pulse has nobody
+ * in it until its owner invitation is accepted, and before this (audit,
+ * 2026-12-16, Codex M3) an expired owner invitation held its seat for good
+ * there, so a replacement was refused with "no free seat".
  *
  * The numbers here come from a snapshot. lib/db/seats.ts applies the plan
  * under the clinic's lock and counts again before each seat it gives, so a
@@ -394,12 +400,13 @@ export function planSeatCheck(input: {
 }): SeatCheckPlan {
   const { members, rows, holds, invitations, now, ownerUserId } = input;
   const plan: SeatCheckPlan = { confirm: [], release: [], convert: [], link: [], dropHolds: [], ownerLeft: false };
-  if (members.length === 0) return plan;
+  // No members: "Clerk could not say" for the seats and the owner (see above), so only the holds below are looked at.
+  const noMembers = members.length === 0;
 
   const memberIds = new Set(members.map((member) => member.userId));
   const seated = new Set<string>();
 
-  for (const row of rows) {
+  for (const row of noMembers ? [] : rows) {
     if (!memberIds.has(row.clerkUserId)) {
       plan.release.push(row.clerkUserId);
       continue;
@@ -451,7 +458,7 @@ export function planSeatCheck(input: {
   // counted above, so the check's answer about holds stays the same.
   void openHolds;
 
-  plan.ownerLeft = ownerUserId !== null && !memberIds.has(ownerUserId);
+  plan.ownerLeft = !noMembers && ownerUserId !== null && !memberIds.has(ownerUserId);
   return plan;
 }
 

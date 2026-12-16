@@ -232,7 +232,13 @@ export async function inviteSomeone(args: { clinicId: string; email: unknown; ro
  * refused while the first is open. Safe to press twice.
  */
 export async function inviteOwnerByStaff(args: { clinicId: string; email: unknown; staffName: string; acceptUrl?: string | null }): Promise<Outcome> {
-  return invite({ ...args, role: "admin" }, { userId: null, authorName: `${args.staffName} (Pulse 3D staff)`, ownerInvitedBy: args.staffName });
+  // "One owner invitation at a time" is a check (is one open?) and then a send, with Clerk in between. Two staff
+  // presses at the same moment, to two addresses, could both pass the check before either invitation existed, and
+  // both be sent (audit, 2026-12-16, Codex M4). So owner invitations take turns per clinic under the admin-change
+  // lock: the second waits, then sees the first one open, and is refused.
+  return underAdminLock(args.clinicId, (startWrite) =>
+    invite({ ...args, role: "admin" }, { userId: null, authorName: `${args.staffName} (Pulse 3D staff)`, ownerInvitedBy: args.staffName }, startWrite),
+  );
 }
 
 /**
@@ -255,6 +261,8 @@ export async function ownerInvitationOpen(clinicId: string): Promise<boolean | n
 async function invite(
   args: { clinicId: string; email: unknown; role: unknown; acceptUrl?: string | null },
   inviter: { userId: string | null; authorName: string; ownerInvitedBy?: string },
+  /** Under the admin-change lock (an owner invitation), called right before the invitation goes to Clerk: see underAdminLock. */
+  startWrite: () => void = () => {},
 ): Promise<Outcome> {
   const email = parseEmail(args.email);
   if (!email) return { ok: false, message: "Enter an email address, like name@clinic.com." };
@@ -298,6 +306,7 @@ async function invite(
   }
 
   let invitationId: string;
+  startWrite();
   try {
     invitationId = await sendInvitationFromClerk(clinic.orgId, { email, role, inviterUserId: inviter.userId, seatHoldId: hold.holdId, ownerInvitedBy: inviter.ownerInvitedBy ?? null,
       // The clinic's name rides in the accept address, as words for the invited person's heading only (lib/invitation-name.ts).

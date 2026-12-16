@@ -2,8 +2,8 @@ import { prisma } from "./client";
 
 /**
  * The lock that makes admin changes at one clinic take turns: switching admin
- * on or off, removing someone, taking a seat away, and changing the account
- * owner (lib/seat-changes.ts).
+ * on or off, removing someone, taking a seat away, changing the account
+ * owner, and Pulse staff sending the owner invitation (lib/seat-changes.ts).
  *
  * Why it is needed: each of those checks with Clerk first (is the person
  * asking still an admin? would this leave the clinic with no admin?) and then
@@ -29,8 +29,9 @@ import { prisma } from "./client";
  * `work` runs outside the lock's transaction, so a database write inside it
  * is NOT part of that transaction: it commits (or fails) on its own, on its
  * own connection, with its own locks. Only the writes that must take turns
- * with admin changes go there (taking a seat away, and the owner's row in a
- * handover or an owner set by staff); log entries and other seat writes come
+ * with admin changes go there (taking a seat away, the owner's row in a
+ * handover or an owner set by staff, and an owner invitation's seat hold);
+ * log entries and other seat writes come
  * after, once the lock is let go. The order is always this lock first, then
  * any row lock, never the other way round.
  */

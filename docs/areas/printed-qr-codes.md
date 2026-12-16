@@ -36,7 +36,7 @@ Read the top of `lib/qr-code.ts` first.
   With no address it can trust, a deployment makes no link: a phone on a developer's local network address gets none, and a local `next start` needs `APP_ORIGINS`.
 - **Opening the page makes nothing.**
   GET `/q/<code>` reads the code and draws the page, with the "for education only" box and no playable address; a text-message preview, an email scanner, a crawler or a HEAD request leaves no link.
-  Ticking the box posts to `/q/<code>/accept` (`app/q/[code]/accept/route.ts`), which checks the code as the page does and hands out the video, and **writes nothing**: there is no link to write on yet.
+  Ticking the box posts to `/q/<code>/accept` (`app/q/[code]/accept/route.ts`), which checks the code as the page does, and the daily limit too (below), and hands out the video, and **writes nothing**: there is no link to write on yet.
   Only the Play tap makes one: the player starts the video INSIDE the tap (phones allow sound only there) and at the same moment posts to `/q/<code>/issue` (`app/q/[code]/issue/route.ts`, POST only) with the visit's one-time key and the version of the words that were ticked (refused without one), and the new link is written with the tick's record already on it (first ticked at the Play tap's moment, one tick, that version; a retry of the same visit writes nothing more); the answer is the visit's link, and the address bar is changed to `/watch/<that code>` with `history.replaceState`, so a bookmark, a reload or a forwarded address is the patient's own link.
   No second tap, no screen in between.
 - **A retry never makes a second link.**
@@ -55,6 +55,8 @@ Read the top of `lib/qr-code.ts` first.
 - **Abuse.**
   Requests to `/q` count against the Vercel firewall rule (see "Security headers and link guessing").
   **Each code hands out at most `qrDailyCap` links per UTC day** (200 by default, a setting on `/pulse/settings`, 1 to 10,000; decided by Evan on 2026-10-08 in Prompt M, replacing "a flag only, never a stop"): the count is taken under the code's row lock (`lockQrCodeForIssue()` counts as it locks), so two taps at once cannot both take the last place; past it, nothing is written and the patient sees the same "This video isn't available right now" page as any other refusal, until midnight UTC.
+  **The tick checks the limit too** (audit, 2026-12-16): once a code's day is used up, `/q/<code>/accept` hands out no video, with the same answer as any other refusal, so a script that ticks and never presses Play cannot keep getting the video uncounted.
+  That check is a plain count with no lock (`getQrCodeByCode()` with `issuedSince`, counted beside the seat read so the tick waits no longer); the limit itself is still decided under the code's row lock by the Play tap, which stays the only writer.
   A visit that already got its link still gets it back.
   Links already handed out keep working.
   A stored limit outside 1 to 10,000 is read as the default, never as no limit (`effectiveQrDailyCap()`). **The flag comes first, at `qrDailyFlag`** (100 by default, always below the limit; `qrDailyProblem()` in `lib/qr-code.ts` refuses a settings save that breaks that): Pulse staff only, on the clinic's `/pulse` page (which also says "At the daily limit") and in the list at the top of `/pulse`; nothing on the clinic side.

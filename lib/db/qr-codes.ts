@@ -407,8 +407,16 @@ export async function getQrAlertNames(clinicId: string, qrCodeId: string): Promi
  *
  * Public on purpose, like getShareByCode: the patient is not signed in. It
  * reads and changes nothing else; opening the page never makes a link.
+ *
+ * `options.issuedSince`, when given, also counts the links this code has
+ * handed out since that moment (`issuedSince` on the answer; the tick's route
+ * passes midnight UTC, to check the daily limit before it hands out the
+ * video). A plain count with no lock: the limit itself is enforced under the
+ * code's row lock by issueShareFromQrCode(), and this only stops the tick
+ * handing the video out once the day is already used up. Counted alongside the
+ * seat read, so it adds no wait. Left out, nothing is counted (the page).
  */
-export async function getQrCodeByCode(code: string) {
+export async function getQrCodeByCode(code: string, options: { issuedSince?: Date } = {}) {
   const qr = await prisma.qrCode.findUnique({
     where: { code },
     select: {
@@ -427,11 +435,16 @@ export async function getQrCodeByCode(code: string) {
   if (!qr || qr.clinic.deletedAt) return null;
   const { deletedAt: _deleted, ...clinic } = qr.clinic; // the page gets the name and look only
   void _deleted;
-  const seat = await prisma.seatAllocation.findUnique({
-    where: { clinicId_clerkUserId: { clinicId: qr.clinicId, clerkUserId: qr.senderUserId } },
-    select: { displayName: true },
-  });
-  return { ...qr, clinic, senderName: seat ? effectiveSenderName(seat.displayName, qr.senderFallbackName) : null };
+  const since = options.issuedSince;
+  const [seat, issuedSince] = await Promise.all([
+    prisma.seatAllocation.findUnique({
+      where: { clinicId_clerkUserId: { clinicId: qr.clinicId, clerkUserId: qr.senderUserId } },
+      select: { displayName: true },
+    }),
+    // The index on Share(qrCodeId, createdAt) makes this a short count, as in lockQrCodeForIssue.
+    since ? prisma.share.count({ where: { qrCodeId: qr.id, createdAt: { gte: since } } }) : Promise.resolve(null),
+  ]);
+  return { ...qr, clinic, issuedSince, senderName: seat ? effectiveSenderName(seat.displayName, qr.senderFallbackName) : null };
 }
 
 /** One printed code as the clinic's /pulse page shows it: read-only, with how many links it handed out. */

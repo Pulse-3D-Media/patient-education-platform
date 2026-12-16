@@ -12,6 +12,7 @@ import { SLOW_AFTER_MS, playRefusalIsFailure, resumePoint } from "@/lib/playback
 import { grantIsUsable, stillToShow, type PlaybackSource } from "@/lib/playback-source";
 import { issueLink, newVisitKey } from "@/app/q/[code]/issue-link";
 import { acceptDisclaimer } from "../accept-disclaimer";
+import { freshGrant } from "./fresh-grant";
 import { recordPlay, refreshPlayback } from "../patient-calls";
 import { CallNumber } from "./CallButton";
 import { playerAnnouncement } from "./player-announcement";
@@ -227,6 +228,8 @@ export function WatchPlayer({
   const shareCode = useRef<string | null>(code);
   /** The request for this visit's link while it is on its way, so a second ask waits for the same answer. */
   const issuing = useRef<Promise<string | null> | null>(null);
+  /** Play has been tapped on this page load. On a printed code's page, only then may this visit's link be made. */
+  const playTapped = useRef(false);
   /** This visit's one-time key, made at the first tap and sent with every try. */
   const visitKey = useRef<string | null>(null);
   /** A grant for the link's new deadline, handed back when the first play moved it; used in place of asking the server at the next refresh. */
@@ -243,10 +246,13 @@ export function WatchPlayer({
       pendingGrant.current = null;
       // A grant saved from the first play is used only while its own token works; a page left open for hours asks the server.
       if (grantIsUsable(ready, Date.now())) return ready;
-      const linkCode = await ensureCode();
-      if (!linkCode) return { kind: "unavailable" };
-      const answer = await refreshPlayback(linkCode);
-      return answer.ok ? answer.source : answer.reason === "ended" ? null : { kind: "unavailable" };
+      // Before the Play tap on a printed code's page, never through the visit's link: that would make it (see fresh-grant.ts).
+      return freshGrant({
+        printedBeforePlay: !!qrCode && !playTapped.current,
+        acceptPrinted: () => acceptDisclaimer({ kind: "printed", code: qrCode ?? "" }, DISCLAIMER.version),
+        ensureCode,
+        refreshLink: refreshPlayback,
+      });
     },
     onEnded: () => {
       clearSlow();
@@ -405,6 +411,7 @@ export function WatchPlayer({
       pointToBox();
       return;
     }
+    playTapped.current = true;
     // On a printed code's page, ask for this visit's link now, alongside the play below (never before it: the play must start inside the tap).
     if (qrCode) void ensureCode();
     video.current?.play().catch((error: unknown) => {

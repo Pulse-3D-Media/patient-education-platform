@@ -1,7 +1,11 @@
-import { randomBytes } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { prisma } from "@/lib/db/client";
+import { getSettings } from "@/lib/db/settings";
+import { issueShareFromQrCode } from "@/lib/db/shares";
 import { DISCLAIMER } from "@/lib/education-note";
+import { effectiveQrDailyCap } from "@/lib/qr-code";
+import { SETTINGS_DEFAULTS } from "@/lib/settings-defaults";
 
 /**
  * POST /q/<code>/accept, against the testing database: the patient ticked
@@ -12,6 +16,9 @@ import { DISCLAIMER } from "@/lib/education-note";
  *     route makes; see lib/db/qr-codes.test.ts);
  *   - a retired code, an unknown one, a closed clinic and a category off the
  *     plan get no video, with one answer for all of them;
+ *   - a code that has already handed out its daily limit of links gets no
+ *     video either, with the same answer, while one a link short still
+ *     does (audit, 2026-12-16: the limit used to apply only to the Play tap);
  *   - a malformed code or body is refused before the database is asked, and
  *     words the server no longer records are a 409;
  *   - nothing is cached or indexed, and there is no GET.
@@ -100,6 +107,34 @@ describe("POST /q/<code>/accept", () => {
       expect(await response.json()).toEqual({ source: null });
     }
     expect(await prisma.share.count({ where: { clinicId: { in: [retired.clinic, closed.clinic, offPlan.clinic] } } })).toBe(0);
+  });
+
+  it("gives no video once the code has handed out its daily limit, and still does one link short of it", async () => {
+    const { clinic, id, code } = await setUp();
+    const cap = effectiveQrDailyCap((await getSettings()).qrDailyCap, SETTINGS_DEFAULTS.qrDailyCap);
+    // Fill today all but one place, the way the limit's own tests do (links with made-up codes, made now).
+    const fill = (n: number) =>
+      prisma.share.createMany({
+        data: Array.from({ length: n }, () => ({
+          code: `t${randomBytes(8).toString("hex")}`,
+          clinicId: clinic,
+          videoId: video,
+          qrCodeId: id,
+          expiresAt: new Date(Date.now() + 90 * 86_400_000),
+        })),
+      });
+    await fill(cap - 1);
+    const short = await post(code, { version: V });
+    expect(await short.json()).toEqual({ source: { kind: "file", src: "https://example.com/vitest-qr.mp4" } });
+
+    // The last place goes; the Play tap itself now refuses, and so must the tick.
+    await fill(1);
+    expect(await issueShareFromQrCode(code, randomUUID())).toEqual({ ok: false, reason: "daily-cap" });
+    const full = await post(code, { version: V });
+    expect(full.status).toBe(200);
+    expect(await full.json()).toEqual({ source: null });
+    // Nothing more was written by the refusal.
+    expect(await prisma.share.count({ where: { qrCodeId: id } })).toBe(cap);
   });
 
   it("refuses a malformed code or body before the database is asked, and answers 409 for other words", async () => {

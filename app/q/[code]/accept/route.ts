@@ -1,11 +1,13 @@
 import { decideVideoAccess } from "@/lib/access";
 import { getClinicAccess } from "@/lib/db/access";
 import { getQrCodeByCode } from "@/lib/db/qr-codes";
+import { getSettings } from "@/lib/db/settings";
 import { judgeAcceptedVersion } from "@/lib/education-note";
 import { errorKind } from "@/lib/error-kind";
 import { playbackForVideo } from "@/lib/playback-auth";
 import type { PlaybackSource } from "@/lib/playback-source";
-import { isQrCodeShape } from "@/lib/qr-code";
+import { effectiveQrDailyCap, isQrCodeShape, utcDayStart } from "@/lib/qr-code";
+import { SETTINGS_DEFAULTS } from "@/lib/settings-defaults";
 
 /**
  * POST /q/<code>/accept: the patient ticked "I understand this video is for
@@ -23,8 +25,14 @@ import { isQrCodeShape } from "@/lib/qr-code";
  * The checks are the page's own, made again now: the code exists, it has not
  * been retired, and the clinic may show this video at this moment
  * (decideVideoAccess: open, on its plan, published, a placeholder only while
- * shown). One answer for every "no", so a patient is told nothing about the
- * clinic's plan or billing. The video is the same short-lived grant the page
+ * shown). And the code has not already handed out its daily limit of links
+ * (qrDailyCap, since midnight UTC): without this, a code whose day was used up
+ * still handed the video to anyone who ticked, uncounted, because only the
+ * Play tap's route applied the limit (audit, 2026-12-16). The count here is a
+ * plain read; the limit is still enforced under the code's row lock by the
+ * Play tap (issueShareFromQrCode), which stays the only writer. One answer for
+ * every "no", so a patient is told nothing about the clinic's plan, billing or
+ * the limit. The video is the same short-lived grant the page
  * handed out before the box existed (playbackForVideo, bounded by the token's
  * own hour); from the first play on, the player renews it through the
  * patient's own link.
@@ -50,11 +58,14 @@ export async function POST(request: Request, { params }: RouteContext<"/q/[code]
   if (version === "stale") return answer(null, 409);
 
   try {
-    const qr = await getQrCodeByCode(code);
+    const now = new Date();
+    const qr = await getQrCodeByCode(code, { issuedSince: utcDayStart(now) });
     if (!qr || qr.retiredAt) return answer(null, 200);
-    const access = await getClinicAccess(qr.clinicId);
+    const [access, settings] = await Promise.all([getClinicAccess(qr.clinicId), getSettings()]);
     if (!access || !decideVideoAccess(access, qr.video).allowed) return answer(null, 200);
-    return answer(playbackForVideo(qr.video, new Date(), null), 200);
+    // The day's links are used up: the same calm answer as any other "no", until midnight UTC.
+    if ((qr.issuedSince ?? 0) >= effectiveQrDailyCap(settings.qrDailyCap, SETTINGS_DEFAULTS.qrDailyCap)) return answer(null, 200);
+    return answer(playbackForVideo(qr.video, now, null), 200);
   } catch (error) {
     // The kind only: never the printed code, which is a secret like a key.
     console.error("Could not get a printed QR code's video ready.", errorKind(error));

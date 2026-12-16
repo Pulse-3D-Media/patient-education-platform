@@ -167,9 +167,29 @@ describe("checking the seats against the clinic's people", () => {
     expect(result.release).toEqual(["user_gone"]);
   });
 
-  it("treats an empty member list as Clerk not answering, and changes nothing at all", () => {
-    const result = plan({ seats: 2, members: [], rows: [row("user_a")], holds: [hold("holdone00001", null, OLD)] });
+  it("treats an empty member list as Clerk not answering for the seats and the owner: no seat let go, the owner not cleared", () => {
+    const result = plan({ seats: 2, members: [], rows: [row("user_a"), row("user_b", "PENDING")], holds: [hold("holdone00001", "inv_open")], invitations: { pending: [{ id: "inv_open", seatHoldId: "holdone00001" }], closed: [] } });
     expect(seatCheckIsEmpty(result)).toBe(true);
+    expect(result.ownerLeft).toBe(false);
+  });
+
+  it("with an empty member list still lets go holds Clerk says are closed or were never made (audit 2026-12-16, M3)", () => {
+    // A clinic set up by hand: nobody in it yet, an owner invitation that ran out, and a hold whose invitation was never made.
+    const result = plan({
+      seats: 1,
+      members: [],
+      owner: null,
+      holds: [hold("holdexpired1", "inv_expired"), hold("holdnever001", null, OLD), hold("holdyoung001", null, YOUNG)],
+      invitations: { pending: [], closed: ["inv_expired"] },
+    });
+    expect(result.dropHolds).toEqual([
+      { holdId: "holdexpired1", reason: "closed" },
+      { holdId: "holdnever001", reason: "never-made" },
+    ]);
+    expect(result.release).toEqual([]);
+    expect(result.ownerLeft).toBe(false);
+    // Clerk could not be asked about invitations: every hold is kept, as with members.
+    expect(seatCheckIsEmpty(plan({ seats: 1, members: [], owner: null, holds: [hold("holdexpired1", "inv_expired")], invitations: null }))).toBe(true);
   });
 
   it("confirms seats the earlier model left unconfirmed, as housekeeping only", () => {

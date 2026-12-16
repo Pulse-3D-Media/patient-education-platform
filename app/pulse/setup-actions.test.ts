@@ -315,3 +315,21 @@ describe("a clinic whose Clerk organization no longer exists", () => {
     expect(refused?.error).not.toBe(ORGANIZATION_GONE);
   });
 });
+
+describe("an owner invitation that ran out, at a clinic with nobody in it yet (audit 2026-12-16, M3)", () => {
+  it("gives its seat back, so a replacement owner invitation can be sent on a one-seat plan", async () => {
+    const { clinicId, orgId } = await makeClinic({ owner: null });
+    fakeClerk.signIn(STAFF, null);
+    await setPlanAction(null, form({ clinicId, categories: [await anyCategory()], surgeonSeats: "1" }));
+    await setManagedAction(null, form({ clinicId, managedByPulse: "on" }));
+    expect((await inviteOwnerAction(null, form({ clinicId, email: "first@example.test" })))?.ok).toContain("Invitation sent");
+    const [first] = fakeClerk.invitations(orgId);
+    fakeClerk.closeInvitationOutsideTheApp(orgId, first.id, "expired");
+
+    // The clinic is empty (nobody accepted), so the seat check used to change nothing and the hold kept the only seat.
+    expect((await inviteOwnerAction(null, form({ clinicId, email: "second@example.test" })))?.ok).toContain("Invitation sent");
+    const pending = fakeClerk.invitations(orgId).filter((one) => one.status === "pending");
+    expect(pending.map((one) => one.emailAddress)).toEqual(["second@example.test"]);
+    expect(await prisma.seatInvitation.count({ where: { clinicId } })).toBe(1);
+  });
+});

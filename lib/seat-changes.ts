@@ -1069,8 +1069,13 @@ export async function checkSeats(clinicId: string, now: Date = new Date()): Prom
   const clinic = await getSeatClinic(clinicId);
   if (!clinic) throw new Error(`No clinic has the id "${clinicId}".`);
 
-  const people = clinic.clerkOrgId ? await listPeople(clinic.clerkOrgId) : [];
-  let rows = await listSeatRows(clinicId);
+  // THE ORDER OF THESE READS MATTERS (audit, 2026-12-16, Codex M2). An invitation accepted while this check runs is
+  // "closed" in Clerk the moment it is accepted, and its person is a member from that moment. Read the members
+  // first and the invitations second, and an acceptance in between looks like "closed, and nobody arrived with it":
+  // the hold is dropped and the person who just joined has no seat. So the holds and the invitations are read
+  // FIRST and the members LAST: an invitation accepted before the invitation read has its person in the member
+  // list read after it (the hold becomes their seat), and one accepted after it still counts as open (the hold is
+  // kept, and becomes their seat at the next check).
   let holds = await listSeatHolds(clinicId);
   const invitationRead = clinic.clerkOrgId
     ? await readInvitationFacts(
@@ -1078,6 +1083,8 @@ export async function checkSeats(clinicId: string, now: Date = new Date()): Prom
         holds.flatMap((hold) => (hold.clerkInvitationId ? [hold.clerkInvitationId] : [])),
       )
     : null;
+  const people = clinic.clerkOrgId ? await listPeople(clinic.clerkOrgId) : [];
+  let rows = await listSeatRows(clinicId);
 
   let released = 0;
   let owner = clinic.ownerClerkUserId;

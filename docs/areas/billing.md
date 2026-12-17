@@ -289,6 +289,11 @@ The timing rule is `lib/plan-change.ts` (pure; read its top comment first); the 
   Stripe drops it by itself after about a day.
 - **A renewal change** is a Stripe subscription schedule: the current period exactly as it is, then the new plan from the renewal date.
   A subscription has at most one schedule, so there are never two; a new renewal change replaces the waiting one in place, and Cancel this change releases the schedule.
+  Both act only on the change the admin saw (audit M11, 2026-12-16).
+  The review of a renewal change says which change was already waiting (none, or the plan it moves to, `waitingChangeKey()` in `lib/plan-changes.ts`), Confirm sends that back, and if a different change is waiting by then (another admin scheduled, replaced or cancelled one) nothing is changed and the admin is asked to look at Billing and review again.
+  Cancel this change sends the plan the page shows the change moving to, and if a newer change has taken its place since the page loaded, nothing is cancelled and the page says so.
+  Both checks are made under the plan-change lock, against what Stripe says at that moment.
+  Setup's "Add a seat?" does not send it: one more seat always starts now, and a change that starts now is refused while any change is scheduled.
   Nothing is charged or granted until the date.
   **Two settings there were found by testing against Stripe and must stay:** the new phase has `billing_cycle_anchor: "phase_start"` (without it a move from monthly to yearly made NO invoice for the first year), and the schedule is written with `proration_behavior: "none"` at the top and on the current phase (without it Stripe added stray lines to the next invoice, which came to a cent).
   An upgrade is refused while a change is scheduled: one change at a time.

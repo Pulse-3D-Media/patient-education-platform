@@ -78,9 +78,13 @@ export function PayInvoiceButton({ label = "Pay now on Stripe’s page" }: { lab
   );
 }
 
-/** "Cancel this change": the one scheduled for the renewal, or the upgrade waiting for its payment. */
-export function CancelChangeButton({ which }: { which: "scheduled" | "payment" }) {
-  const { press, note, busy } = useBillingAction(() => cancelWaitingChangeAction(which));
+/**
+ * "Cancel this change": the one scheduled for the renewal, or the upgrade waiting for its payment.
+ * For a scheduled change, `planId` is the plan the page shows it moving to, so a newer change someone
+ * else made since the page loaded is never the one cancelled.
+ */
+export function CancelChangeButton({ which, planId }: { which: "scheduled" | "payment"; planId?: string }) {
+  const { press, note, busy } = useBillingAction(() => cancelWaitingChangeAction(which, planId));
   return (
     <div className="flex flex-wrap items-center gap-3">
       <button type="button" onClick={press} disabled={busy} className={SECONDARY_BUTTON}>

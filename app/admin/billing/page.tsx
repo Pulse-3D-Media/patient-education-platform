@@ -268,7 +268,7 @@ function WaitingChanges({ list, view }: { list: CategoryDetails[]; view: Checkou
               ` Because it lowers your seats to ${scheduled.plan.seats}, nobody can be given a seat past that number until then.`}
           </p>
           <div className="mt-3">
-            <CancelChangeButton which="scheduled" />
+            <CancelChangeButton which="scheduled" planId={scheduled.planId} />
           </div>
         </div>
       )}

@@ -137,6 +137,8 @@ export function PlanChanger({ offer, suggested = null }: { offer: Changer; sugge
         data.set("seenAt", String(review.now.atSeconds));
         data.set("seenDueNowCents", String(review.now.dueNowCents));
       }
+      // Which change was already waiting when this was reviewed, so a newer one is never replaced unseen.
+      if (review.renewal) data.set("seenWaiting", review.renewal.waiting);
       const result = await confirmPlanChangeAction(data);
       setReview(null);
       if (result?.done) setNote({ text: result.done, problem: false });

@@ -211,6 +211,15 @@ export type ChangeSeen = {
   at: Date | null;
   /** For a change that starts now: the amount due today that was on screen, in cents. */
   dueNowCents: number | null;
+  /**
+   * For a change that starts at the renewal: which change was already
+   * waiting when the review was shown ("" for none, otherwise its plan's
+   * id; see waitingChangeKey in lib/plan-changes.ts). If another change has
+   * been scheduled since, Confirm stops as out of date rather than replacing
+   * a change the admin never saw (audit M11, 2026-12-16). Left out only by
+   * setup's "Add a seat?", which always starts now.
+   */
+  waiting?: string;
 };
 
 export type ChangeConfirmResult = { ok: true; request: ChangeRequest; seen: ChangeSeen } | { ok: false; error: string };
@@ -222,7 +231,12 @@ export function readChangeConfirm(formData: FormData, known?: Category[]): Chang
   if (!read.ok) return read;
 
   const timing = String(formData.get("seenTiming") ?? "");
-  if (timing === "renewal") return { ok: true, request: read.request, seen: { timing, at: null, dueNowCents: null } };
+  if (timing === "renewal") {
+    // Always sent for a renewal change; "" when nothing was waiting. A plan id is letters, digits, "_" or "-".
+    const waiting = formData.get("seenWaiting");
+    if (typeof waiting !== "string" || !/^[A-Za-z0-9_-]{0,64}$/.test(waiting)) return { ok: false, error: OUT_OF_DATE };
+    return { ok: true, request: read.request, seen: { timing, at: null, dueNowCents: null, waiting } };
+  }
   if (timing !== "now") return { ok: false, error: OUT_OF_DATE };
 
   const atText = String(formData.get("seenAt") ?? "");

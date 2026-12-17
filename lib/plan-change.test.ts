@@ -127,7 +127,8 @@ describe("what the change forms may say", () => {
   });
 
   it("Confirm also says what was on the review step, and junk there means 'review again'", () => {
-    expect(readChangeConfirm(form({ ...PICKS, seenTiming: "renewal" }))).toMatchObject({ ok: true, seen: { timing: "renewal", at: null, dueNowCents: null } });
+    expect(readChangeConfirm(form({ ...PICKS, seenTiming: "renewal", seenWaiting: "" }))).toMatchObject({ ok: true, seen: { timing: "renewal", at: null, dueNowCents: null, waiting: "" } });
+    expect(readChangeConfirm(form({ ...PICKS, seenTiming: "renewal", seenWaiting: "cmplan123abc" }))).toMatchObject({ ok: true, seen: { timing: "renewal", waiting: "cmplan123abc" } });
     expect(readChangeConfirm(form({ ...PICKS, seenTiming: "now", seenAt: "1791720000", seenDueNowCents: "7866" }))).toMatchObject({
       ok: true,
       seen: { timing: "now", at: new Date(1_791_720_000_000), dueNowCents: 7866 },
@@ -139,6 +140,9 @@ describe("what the change forms may say", () => {
       { seenTiming: "now", seenAt: "soon", seenDueNowCents: "7866" },
       { seenTiming: "now", seenAt: "1791720000", seenDueNowCents: "78.66" },
       { seenTiming: "now", seenAt: "1791720000" },
+      // A renewal change must say which change was waiting at the review (audit M11): missing or malformed is out of date.
+      { seenTiming: "renewal" },
+      { seenTiming: "renewal", seenWaiting: "not an id!" },
     ];
     for (const bad of junk) {
       expect(readChangeConfirm(form({ ...PICKS, ...bad }))).toMatchObject({ ok: false, error: expect.stringContaining("Review the change again") });

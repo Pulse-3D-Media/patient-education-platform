@@ -101,7 +101,7 @@ export type ReviewResult =
       /** Starts now: what Stripe will charge today, and the moment that was worked out for (whole seconds). */
       now: { dueNowCents: number; at: Date; renewsAt: Date | null } | null;
       /** Starts at the renewal: when, why, and whether it takes the place of a change already scheduled. */
-      renewal: { at: Date | null; why: RenewalReason; words: string; replaces: boolean } | null;
+      renewal: { at: Date | null; why: RenewalReason; words: string; replaces: boolean; waiting: string } | null;
     }
   | { kind: "same"; message: string }
   /** The total on the form is not the server's (prices changed, or the form was altered). Nothing done; show the message. */
@@ -121,6 +121,7 @@ export type ConfirmResult =
 
 const NOT_FOUND = "Your clinic could not be found. Try again in a moment.";
 const REVIEW_AGAIN = "What this change comes to has moved since you reviewed it. Review it again.";
+const WAITING_MOVED = "The change waiting for your next renewal has changed since you reviewed this one. Look at Billing again, then review your change again.";
 
 type Prepared =
   | { ok: false; result: { kind: "refused" | "same" | "stale"; message: string } }
@@ -265,6 +266,20 @@ const chargeOf = (plan: { perSeatCents: number; extraSeatCents?: number | null; 
 const whole = (date: Date) => new Date(Math.floor(date.getTime() / 1000) * 1000);
 
 /**
+ * Which change is waiting for the renewal, as one short piece of text: ""
+ * when none is, otherwise the id of the plan it moves to ("unknown" for a
+ * schedule this app did not make). The review hands it to the page, and
+ * Confirm and Cancel hand it back, so that a page opened before someone
+ * else scheduled or replaced a change cannot replace or cancel that newer
+ * change without its admin seeing it (audit M11, 2026-12-16).
+ */
+export function waitingChangeKey(state: SubscriptionState): string {
+  const next = state.schedule?.next;
+  if (!next) return "";
+  return next.planId ?? "unknown";
+}
+
+/**
  * Step one: what would this change do, and what would it cost? Changes
  * nothing anywhere. For a change that starts now, Stripe is asked what it
  * would charge today; that is the amount shown, to the cent.
@@ -280,7 +295,12 @@ export async function reviewPlanChange(args: { clinicId: string; request: Change
   if (problem || !state) return { kind: "refused", message: problem ?? NOT_FOUND };
 
   if (change.timing === "renewal") {
-    return { kind: "review", summary, now: null, renewal: { at: state.periodEnd, why: change.why, words: RENEWAL_REASON_WORDS[change.why], replaces: Boolean(state.schedule?.next) } };
+    return {
+      kind: "review",
+      summary,
+      now: null,
+      renewal: { at: state.periodEnd, why: change.why, words: RENEWAL_REASON_WORDS[change.why], replaces: Boolean(state.schedule?.next), waiting: waitingChangeKey(state) },
+    };
   }
 
   if (state.schedule?.next) {
@@ -362,7 +382,7 @@ export async function confirmPlanChange(args: {
   const charge = chargeOf(input);
   const prices = await gateway.ensurePrice({ planId, charge, interval: input.interval });
 
-  type Step = { kind: "refused"; message: string } | { kind: "already" } | { kind: "upgraded"; applied: boolean } | { kind: "scheduled"; at: Date };
+  type Step = { kind: "refused"; message: string } | { kind: "stale" } | { kind: "already" } | { kind: "upgraded"; applied: boolean } | { kind: "scheduled"; at: Date };
   // ensureHeld() before each Stripe write: a change that has overrun its lock stops (withPlanChangeLock).
   const step = await withPlanChangeLock<Step>(clinicId, async (ensureHeld = () => {}) => {
     let state = await gateway.getState(subscriptionId);
@@ -389,12 +409,16 @@ export async function confirmPlanChange(args: {
     // The same change is already scheduled (a double click): nothing more to do.
     const waiting = state.schedule?.next?.planId ? await getPlanShape(clinicId, state.schedule.next.planId) : null;
     if (waiting && samePlanShape(waiting, input)) return { kind: "already" };
+    // A different change than the one the review saw is waiting now (another admin scheduled or cancelled one since):
+    // this confirmation would replace it unseen, so it stops and the admin reviews again (audit M11).
+    if (seen.waiting !== undefined && seen.waiting !== waitingChangeKey(state)) return { kind: "stale" };
     ensureHeld();
     const done = await gateway.scheduleChange({ state, planId, prices, charge, interval: input.interval });
     return { kind: "scheduled", at: done.at };
   });
 
   if (step.kind === "refused") return step;
+  if (step.kind === "stale") return { kind: "stale", message: WAITING_MOVED };
 
   // Whatever Stripe now says is what gets applied: the same rules the webhook runs.
   await reconcileAndTellPulse({ clinicId, subscriptionId, fetchSubscription: deps.fetchSubscription, now: deps.now });
@@ -486,7 +510,13 @@ export type SimpleResult = { ok: true; message: string } | { ok: false; message:
  * in force is not touched by either. Safe to press twice: the second time
  * there is nothing waiting.
  */
-export async function cancelWaitingChange(args: { clinicId: string; which: "scheduled" | "payment"; deps: PlanChangeDeps }): Promise<SimpleResult> {
+export async function cancelWaitingChange(args: {
+  clinicId: string;
+  which: "scheduled" | "payment";
+  /** For "scheduled": the id of the plan the change on the admin's page moves to. A different change waiting now is not cancelled (audit M11). */
+  expected?: string;
+  deps: PlanChangeDeps;
+}): Promise<SimpleResult> {
   const { clinicId, which, deps } = args;
   const { gateway } = deps;
   if (!deps.isOpen) return { ok: false, message: PLAN_CHANGES_CLOSED_MESSAGE };
@@ -496,11 +526,13 @@ export async function cancelWaitingChange(args: { clinicId: string; which: "sche
   const { stripeSubscriptionId: subscriptionId, stripeCustomerId: customerId } = clinic.facts;
   if (!subscriptionId || !customerId) return { ok: false, message: "Your clinic has no subscription, so there is nothing to cancel." };
 
-  const cancelled = await withPlanChangeLock(clinicId, async (ensureHeld = () => {}) => {
+  const cancelled = await withPlanChangeLock<boolean | "moved">(clinicId, async (ensureHeld = () => {}) => {
     const state = await gateway.getState(subscriptionId);
     if (!state || state.customerId !== customerId) return false;
     if (which === "scheduled") {
       if (!state.schedule?.next) return false;
+      // Another admin replaced the change since this page was drawn: cancel nothing they have not seen.
+      if (args.expected !== undefined && args.expected !== waitingChangeKey(state)) return "moved";
       ensureHeld();
       await gateway.releaseSchedule(state.schedule.id);
       return true;
@@ -513,6 +545,7 @@ export async function cancelWaitingChange(args: { clinicId: string; which: "sche
   });
 
   await reconcileAndTellPulse({ clinicId, subscriptionId, fetchSubscription: deps.fetchSubscription, now: deps.now });
+  if (cancelled === "moved") return { ok: false, message: "The change waiting for your next renewal has changed since this page was loaded, so nothing was cancelled. Look at it again below." };
   if (!cancelled) return { ok: true, message: "There was no change waiting, so nothing was cancelled." };
   return { ok: true, message: which === "scheduled" ? "The scheduled change was cancelled. Your plan stays as it is." : "The change was cancelled and nothing was charged for it. Your plan stays as it is." };
 }

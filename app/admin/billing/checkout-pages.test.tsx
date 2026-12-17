@@ -53,7 +53,12 @@ const tag = randomBytes(4).toString("hex");
 const createdClinicIds: string[] = [];
 let versionId = "";
 
-function signInAs(orgId: string, role: "admin" | "member") {
+/**
+ * Sign in with a session token that says `role`. Clerk itself (the membership lookup the live admin check makes)
+ * says `clerkSays`, which is the same unless a test is about the minute before a demoted admin's token refreshes.
+ */
+function signInAs(orgId: string, role: "admin" | "member", clerkSays: "admin" | "member" | "unreachable" = role) {
+  let calls = 0;
   vi.mocked(auth).mockResolvedValue({
     userId: "user_vitest",
     orgId,
@@ -62,9 +67,25 @@ function signInAs(orgId: string, role: "admin" | "member") {
   vi.mocked(auth.protect).mockResolvedValue(undefined as never);
   vi.mocked(clerkClient).mockResolvedValue({
     organizations: {
-      getOrganizationMembershipList: async () => ({
-        data: [{ organization: { name: `Vitest checkout page ${tag}`, hasImage: false, imageUrl: "" }, publicMetadata: { kind: "staff" }, role: role === "admin" ? "org:admin" : "org:member" }],
-      }),
+      // One membership, as Clerk returns it: the clinic lookup reads its organization, the live admin check
+      // (getMember in lib/people.ts) its person and role. The page's first call is the clinic lookup; for
+      // "unreachable" every later call fails, as a Clerk that stopped answering would.
+      getOrganizationMembershipList: async () => {
+        calls += 1;
+        if (clerkSays === "unreachable" && calls > 1) throw new Error("Clerk is not answering");
+        const roleNow = clerkSays === "unreachable" ? role : clerkSays;
+        return {
+          data: [
+            {
+              organization: { name: `Vitest checkout page ${tag}`, hasImage: false, imageUrl: "" },
+              publicUserData: { userId: "user_vitest", firstName: "Vi", lastName: "Test", identifier: "vitest@example.com", imageUrl: "" },
+              publicMetadata: { kind: "staff" },
+              role: calls > 1 ? (roleNow === "admin" ? "org:admin" : "org:member") : role === "admin" ? "org:admin" : "org:member",
+              createdAt: 0,
+            },
+          ],
+        };
+      },
     },
   } as never);
 }
@@ -622,6 +643,25 @@ describe("/admin/billing: a clinic that is paying, whose billing any office admi
 
 describe("/admin/billing: the payment method and billing history, read from Stripe", () => {
   const paying = () => makeClinic({ status: "ACTIVE", categories: ["KNEE", "HIP"], surgeonSeats: 3, billing: { status: "ACTIVE", plan: "current" }, owner: true });
+
+  it("shows no card and no invoices to an admin demoted within the session token's minute, and never asks Stripe (audit item 10)", async () => {
+    signInAs(await paying(), "admin", "member");
+    vi.mocked(readBillingRecord).mockClear();
+    const html = await renderBilling();
+    expect(html).toContain("The card on file and the invoices are for your clinic&#x27;s office admins.");
+    expect(html).not.toContain("Visa ending 4242");
+    expect(html).not.toContain("Oct 5, 2026");
+    expect(vi.mocked(readBillingRecord)).not.toHaveBeenCalled();
+  });
+
+  it("says so calmly when Clerk cannot be asked, and shows no card or invoices (audit item 10)", async () => {
+    signInAs(await paying(), "admin", "unreachable");
+    vi.mocked(readBillingRecord).mockClear();
+    const html = await renderBilling();
+    expect(html).toContain("We could not reach sign-in just now to confirm you are still an office admin");
+    expect(html).not.toContain("Visa ending 4242");
+    expect(vi.mocked(readBillingRecord)).not.toHaveBeenCalled();
+  });
 
   it("lists the newest invoices as Stripe reports them: date, what, amount, status and Stripe's own page", async () => {
     signInAs(await paying(), "admin");

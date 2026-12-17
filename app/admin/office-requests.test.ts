@@ -4,6 +4,7 @@ import { prisma } from "@/lib/db/client";
 import { fakeClerk } from "@/lib/testing/fake-clerk";
 import { notifyOfficeOfRequest, officeRequestEmail } from "@/lib/office-request-email";
 import { askOfficeAction } from "../library/[category]/actions";
+import { ADMIN_CHECK_UNREACHABLE } from "@/lib/clinic";
 import { dismissOfficeRequestAction, makeOfficeLinkAction } from "./office-actions";
 
 /**
@@ -149,6 +150,36 @@ describe("Make the link and Dismiss, from the overview", () => {
     expect(await makeOfficeLinkAction(id)).toEqual({ ok: false, error: expect.stringContaining("no longer waiting") });
     expect(await dismissOfficeRequestAction(id)).toEqual({ ok: false, error: expect.stringContaining("no longer waiting") });
   });
+
+  it("Dismiss is refused for an admin demoted or removed while their session token still says admin (audit item 10)", async () => {
+    const demoted = await makeOrg("ACTIVE");
+    const id = await requestIn(demoted);
+    fakeClerk.signIn(demoted.admin, demoted.org);
+    fakeClerk.freezeToken();
+    fakeClerk.setRoleOutsideTheApp(demoted.org, demoted.admin, "org:member");
+    expect(await dismissOfficeRequestAction(id)).toEqual({ ok: false, error: expect.stringContaining("office admins") });
+    expect(await isOpen(id)).toBe(true);
+
+    const removed = await makeOrg("ACTIVE");
+    const other = await requestIn(removed);
+    fakeClerk.signIn(removed.admin, removed.org);
+    fakeClerk.freezeToken();
+    fakeClerk.removeMember(removed.org, removed.admin);
+    expect((await dismissOfficeRequestAction(other)).ok).toBe(false);
+    expect(await isOpen(other)).toBe(true);
+  });
+
+  it("Dismiss says so in plain words when Clerk does not answer, and dismisses nothing (audit item 10)", async () => {
+    const id = await requestIn(a);
+    fakeClerk.signIn(a.admin, a.org);
+    fakeClerk.hangReads = true;
+    try {
+      expect(await dismissOfficeRequestAction(id)).toEqual({ ok: false, error: ADMIN_CHECK_UNREACHABLE });
+    } finally {
+      fakeClerk.hangReads = false;
+    }
+    expect(await isOpen(id)).toBe(true);
+  }, 30_000);
 
   it("lets the office admin dismiss a request; a second Dismiss says it is no longer waiting", async () => {
     const id = await requestIn(a);

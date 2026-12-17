@@ -11,7 +11,7 @@ import { ADD_ANCHOR, ADD_PARAM, readSuggestedCategory } from "@/lib/add-to-plan"
 import { PULSE_CONTACT_URL } from "@/lib/brand";
 import { findCategoryBySlug, labelOf, labelsInOrder, type CategoryDetails } from "@/lib/categories";
 import { getCategoryList } from "@/lib/db/category-config";
-import { requireClinicPage } from "@/lib/clinic";
+import { confirmAdminWithClerk, requireClinicPage } from "@/lib/clinic";
 import { clinicIsOpen, type ClinicOpenFacts } from "@/lib/clinic-status";
 import { planLibraryGap } from "@/lib/plan-change";
 import { formatCents, priceBreakdownWords } from "@/lib/pricing";
@@ -622,9 +622,30 @@ const STATUS_WORDS: Record<BillingHistoryEntry["status"], string> = {
  * sentences, so Billing stays quick for a closed or past-due clinic.
  */
 async function PaymentArea({ clinicId, live }: { clinicId: string; live: boolean }) {
+  // The card on file and the invoices are asked of Clerk live first (Van, 2026-12-17, audit item 10): an admin demoted
+  // or removed within the session token's minute sees neither. It runs inside this section's Suspense, so the rest of
+  // the page never waits for it; Stripe is not asked at all unless Clerk says admin.
+  const admin = await confirmAdminWithClerk(clinicId);
+  if (!admin.ok) return <PaymentWithheld unreachable={admin.reason === "unreachable"} />;
   const history = await getBillingHistory(clinicId, true);
   if (history.kind === "none") return null;
   return <PaymentSection history={history} live={live} />;
+}
+
+/** In place of the payment method and history when Clerk does not confirm, just now, that this person is an office admin. */
+function PaymentWithheld({ unreachable }: { unreachable: boolean }) {
+  return (
+    <section aria-labelledby="history-heading" className="mt-6">
+      <h2 id="history-heading" className="text-lg font-semibold">
+        Billing history
+      </h2>
+      <p className="mt-3 text-[16px] text-ink-soft">
+        {unreachable
+          ? "We could not reach sign-in just now to confirm you are still an office admin, so the card on file and the invoices are not shown. Reload this page in a moment."
+          : "The card on file and the invoices are for your clinic's office admins."}
+      </p>
+    </section>
+  );
 }
 
 /** What stands in for the payment method and history while Stripe is asked: the two headings, and grey bars where the words will be. */

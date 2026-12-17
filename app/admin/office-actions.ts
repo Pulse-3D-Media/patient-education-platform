@@ -1,7 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { getCurrentClinicId } from "@/lib/clinic";
+import { ADMIN_CHECK_UNREACHABLE, confirmAdminWithClerk, getCurrentClinicId } from "@/lib/clinic";
 import { dismissOfficeRequest, getOpenOfficeRequester, makeLinkFromOfficeRequest } from "@/lib/db/office-requests";
 import { SenderRefusedError, ShareRefusedError } from "@/lib/db/shares";
 import { errorKind } from "@/lib/error-kind";
@@ -69,6 +69,10 @@ export async function dismissOfficeRequestAction(requestId: unknown): Promise<Di
     const clinicId = await getCurrentClinicId();
     if (!clinicId) return { ok: false, error: NOT_ALLOWED };
     if (typeof requestId !== "string" || !requestId || requestId.length > 64) return { ok: false, error: GONE };
+    // Clerk is asked live (Van, 2026-12-17, audit item 10): a request dismissed is a surgeon's ask that nobody acts
+    // on, so an admin demoted or removed within the session token's minute must not be able to do it.
+    const live = await confirmAdminWithClerk(clinicId);
+    if (!live.ok) return { ok: false, error: live.reason === "unreachable" ? ADMIN_CHECK_UNREACHABLE : NOT_ALLOWED };
     const closed = await dismissOfficeRequest(clinicId, requestId);
     revalidatePath("/admin");
     // Already closed (another admin made the link or dismissed it a moment ago): nothing changed here, so say so.

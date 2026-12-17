@@ -150,3 +150,4 @@ A decision is changed only by the person who made it (Evan or Van), and the chan
 - **2026-12-07**: Evan: the "Turned back on before" count stays on the page where an office admin turns a paused link back on. (`docs/areas/patient-page.md`)
 - **2026-12-07**: Evan: the brand teal `#2a829b` stays on the patient page's buttons. (`docs/areas/branding-and-players.md`)
 - **2026-12-07**: Evan: Pulse's internal Notes are left out of the clinic data file ("Download clinic data"); each download is still recorded in Notes. (`docs/areas/pulse-dashboard-and-reports.md`)
+- **2026-12-17**: Van (audit item 10): Clerk is asked live before an office request is dismissed and before Billing shows the card on file and the billing history; making a link by hand or from an office request keeps the session check. (`docs/areas/auth-and-roles.md`)

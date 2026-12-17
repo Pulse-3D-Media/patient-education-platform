@@ -152,6 +152,7 @@ The flow is `startCheckout()` in `lib/checkout.ts` (server only); its pure rules
   Each kind of page has its own key (`checkoutIdempotencyKey()`), and a flow only ever reuses its own kind: Stripe's hosted page for Billing and the hosted sign-up fallback, the card form for the sign-up card form.
   Every other open page of that customer is closed, so a hosted page and a card form are never both payable.
   If a different attempt became the waiting one while this request ran (two tabs, different picks), this request closes its own page and says so.
+  That is checked again after the other open pages are listed and before any is closed (audit, 2026-12-16): before, a request whose check had just passed could close the newer tab's page while the newer tab closed its own, leaving no page that could be paid.
   Stripe answers a repeated key with its **first** answer, so for a reused attempt the page's current state is asked for: already paid sends the admin to the return page, closed starts a fresh attempt.
 - **What Stripe is asked to charge** is `checkoutSessionParams()`, pure and tested, with the lines from `chargeLines()` (see "Pricing shape").
   On an old version, one line: the engine's per-seat amount for the interval as the unit price and the seats as the quantity.

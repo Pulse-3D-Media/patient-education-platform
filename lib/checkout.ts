@@ -269,8 +269,20 @@ export async function startCheckout(args: {
     await gateway.expireSession(session.id);
     return { kind: "refused", message: "Another checkout was started for your clinic a moment ago, so this one was closed. Reload this page and carry on from there." };
   }
-  for (const other of await gateway.listOpenSessions(customerId)) {
-    if (other.id !== session.id) await gateway.expireSession(other.id);
+  // Close every other open page for this clinic, so only this one can be paid. The record is read AGAIN after the
+  // list, because a second checkout (another tab, another admin) may have replaced this attempt since the check just
+  // above: its page would be in the list, and closing it would leave the clinic with no payable page at all, since
+  // that checkout closes this one in turn (audit, 2026-12-16, Codex M9). A page listed here was made after its
+  // attempt was recorded, so the record read after the list knows about it: if it is no longer waiting on this
+  // attempt, this one stands down instead, exactly as above.
+  const others = (await gateway.listOpenSessions(customerId)).filter((other) => other.id !== session.id);
+  if (others.length > 0) {
+    const stillOurs = (await getCheckoutFacts(clinicId))?.facts.pendingPlanId === attempt.planId;
+    if (!stillOurs) {
+      await gateway.expireSession(session.id);
+      return { kind: "refused", message: "Another checkout was started for your clinic a moment ago, so this one was closed. Reload this page and carry on from there." };
+    }
+    for (const other of others) await gateway.expireSession(other.id);
   }
 
   if (embedded) {

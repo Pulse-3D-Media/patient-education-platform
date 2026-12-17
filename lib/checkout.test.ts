@@ -525,6 +525,35 @@ describe("startCheckout: doing it twice", () => {
     expect(() => fake.pay(fake.sessions[0].id)).toThrow();
   });
 
+  it("two tabs with different picks overlapping: the later one keeps its page, and the earlier never closes it (audit 2026-12-16, M9)", async () => {
+    const fake = fakeStripe();
+    const clinicId = await makeClinic("overlapping tabs");
+    // Tab A gets as far as closing the other pages: its own check has passed. Tab B, for a different plan, runs from
+    // start to finish in that moment (and closes A's page). Then A carries on.
+    const list = fake.gateway.listOpenSessions.bind(fake.gateway);
+    let listed = 0;
+    let second: Awaited<ReturnType<typeof startCheckout>> | null = null;
+    const gateway = {
+      ...fake.gateway,
+      async listOpenSessions(customerId: string) {
+        listed += 1;
+        // Tab A's second look at the open pages is the one just before it closes the others.
+        if (listed === 2) second = await startCheckout({ clinicId, selection: pick(["KNEE", "HIP"], 1, "MONTH", 8900), actor, origin: ORIGIN, deps: depsFor(fake) });
+        return list(customerId);
+      },
+    };
+    const first = await startCheckout({ clinicId, selection: pick(["KNEE"], 1, "MONTH", 5900), actor, origin: ORIGIN, deps: { ...depsFor(fake), gateway } });
+
+    expect(second).toMatchObject({ kind: "redirect" });
+    expect(first).toMatchObject({ kind: "refused", message: expect.stringContaining("Another checkout was started") });
+    const plans = await plansOf(clinicId);
+    expect((await billingOf(clinicId))?.pendingPlanId).toBe(plans[1].id);
+    // B's page, for the plan the clinic is waiting on, is still open and can be paid; A's is closed.
+    const open = fake.sessions.filter((session) => session.status === "open");
+    expect(open.map((session) => session.planId)).toEqual([plans[1].id]);
+    expect(() => fake.pay(open[0].id)).not.toThrow();
+  });
+
   it("an attempt older than its page's useful life is not reused", async () => {
     const fake = fakeStripe();
     const clinicId = await makeClinic("old attempt");

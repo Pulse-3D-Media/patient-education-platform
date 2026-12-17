@@ -4,7 +4,7 @@ import type { ClinicAccess, PublishedCounts } from "../access";
 import type { CategoryDetails } from "../categories";
 import { getCategoryList } from "./category-config";
 import { CATEGORY_ROW_LIMIT, categoriesNamed } from "../library-rows";
-import type { Chapter } from "../chapters";
+import { checkChapters, readStoredChapters, type Chapter } from "../chapters";
 import { hasPlayableSource } from "../video";
 import { keepUnchangedFields, type GuardedVideoValues, type ShownVideoValues } from "../video-form-guard";
 import { prisma } from "./client";
@@ -430,11 +430,25 @@ export async function updateVideoKeepingOthers(
   id: string,
   input: VideoInput,
   shown: ShownVideoValues,
+  keep: KeepAsItIs = {},
 ): Promise<{ before: { isPublished: boolean }; after: { id: string; title: string; isPublished: boolean } } | null> {
   return prisma.$transaction(async (tx) => {
     const current = await lockVideoForEdit(tx, id);
     if (!current) return null;
     const data: VideoInput = { ...input, ...keepUnchangedFields(guardedPart(input), shown, current) };
+    // The boxes the staff member left alone take the row's values as they are NOW, read under the lock. The action
+    // decided which boxes were left alone, but read the row before this transaction; an upload that finished in
+    // between (applyReadyUpload) would otherwise be undone by a save that only fixed the title, and every link to the
+    // video would play the old file again (audit, 2026-12-16, Codex H2).
+    if (keep.muxPlaybackId) data.muxPlaybackId = current.muxPlaybackId;
+    if (keep.muxAssetId) data.muxAssetId = current.muxAssetId;
+    if (keep.durationSeconds && current.durationSeconds !== null) data.durationSeconds = current.durationSeconds;
+    if (keep.chapters) {
+      // Still checked against the length being saved, as when the action kept them.
+      const kept = checkChapters(readStoredChapters(current.chapters), data.durationSeconds);
+      if ("error" in kept) throw new VideoSaveRefusedError(kept.error);
+      data.chapters = kept.chapters;
+    }
     if (data.isPublished && !hasPlayableSource(data)) {
       throw new VideoSaveRefusedError("This video was published by someone else while your page was open, and this save would leave it with no file. Reload the page and look again.");
     }
@@ -442,6 +456,13 @@ export async function updateVideoKeepingOthers(
     return { before: { isPublished: current.isPublished }, after };
   });
 }
+
+/**
+ * Which of the boxes an upload or another save may change behind a page (the Mux playback id and asset id, the
+ * length, the chapters) the staff member left as their page showed them. Each one marked here is saved as the row
+ * holds it at the moment of the save, under the row lock (updateVideoKeepingOthers).
+ */
+export type KeepAsItIs = { muxPlaybackId?: boolean; muxAssetId?: boolean; durationSeconds?: boolean; chapters?: boolean };
 
 /**
  * How many links to this video work right now: not run out (expiresAt still

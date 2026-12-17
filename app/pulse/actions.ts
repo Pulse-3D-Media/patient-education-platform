@@ -28,7 +28,7 @@ import { resetVanishedStripeRecord } from "@/lib/db/billing";
 import { addClinicNote } from "@/lib/db/notes";
 import { PricingError, activatePricingVersion, createPricingVersion } from "@/lib/db/pricing";
 import { saveSettingsAndCompare, type Settings } from "@/lib/db/settings";
-import { VideoSaveRefusedError, countWorkingLinksForVideo, createVideo, getVideoForPulse, updateVideoKeepingOthers, type VideoInput } from "@/lib/db/videos";
+import { VideoSaveRefusedError, countWorkingLinksForVideo, createVideo, getVideoForPulse, updateVideoKeepingOthers, type KeepAsItIs, type VideoInput } from "@/lib/db/videos";
 import { settingsChangeWords } from "@/lib/settings-warnings";
 import { readShownVideoValues } from "@/lib/video-form-guard";
 import { errorKind } from "@/lib/error-kind";
@@ -553,7 +553,7 @@ const CHAPTER_LINES_LIMIT = 100;
  * chapters it did not change. Lines that were changed, or every line
  * removed (which clears them), win.
  */
-function videoFromForm(formData: FormData, existing: RowNow | null, known: CategoryDetails[]): { input: VideoInput } | { error: string } {
+function videoFromForm(formData: FormData, existing: RowNow | null, known: CategoryDetails[]): { input: VideoInput; keep: KeepAsItIs } | { error: string } {
   const title = String(formData.get("title") ?? "").trim();
   if (!title) return { error: "The video needs a title: the procedure name a surgeon would look for." };
   if (title.length > TITLE_LIMIT) return { error: `Keep the title under ${TITLE_LIMIT} characters.` };
@@ -604,16 +604,24 @@ function videoFromForm(formData: FormData, existing: RowNow | null, known: Categ
     muxAssetId: muxAssetId || null,
   };
 
-  // Keep what an upload wrote where the staff member left the box as the form showed it.
+  // Keep what an upload wrote where the staff member left the box as the form showed it. The values are taken from
+  // the row read a moment ago, for the checks below; the save itself takes them again from the row as it is under
+  // its lock (`keep`, updateVideoKeepingOthers), so an upload finishing in between is not undone (audit 2026-12-16, H2).
+  const keep: KeepAsItIs = {};
   if (existing) {
     const unchanged = (name: string, sent: string) => String(formData.get(name) ?? "").trim() === sent;
     if (unchanged("shownMuxPlaybackId", muxPlaybackId)) {
       input.muxPlaybackId = existing.muxPlaybackId;
+      keep.muxPlaybackId = true;
       // The asset id belongs with the playback id: keep both together unless the asset box itself was changed.
-      if (unchanged("shownMuxAssetId", muxAssetId)) input.muxAssetId = existing.muxAssetId;
+      if (unchanged("shownMuxAssetId", muxAssetId)) {
+        input.muxAssetId = existing.muxAssetId;
+        keep.muxAssetId = true;
+      }
     }
-    if (unchanged("shownDurationSeconds", String(formData.get("durationSeconds") ?? "").trim()) && existing.durationSeconds !== null) {
-      input.durationSeconds = existing.durationSeconds;
+    if (unchanged("shownDurationSeconds", String(formData.get("durationSeconds") ?? "").trim())) {
+      keep.durationSeconds = true;
+      if (existing.durationSeconds !== null) input.durationSeconds = existing.durationSeconds;
     }
   }
 
@@ -621,6 +629,7 @@ function videoFromForm(formData: FormData, existing: RowNow | null, known: Categ
   const chapters = chaptersFromForm(formData, input.durationSeconds, existing);
   if ("error" in chapters) return chapters;
   input.chapters = chapters.chapters;
+  if (chapters.kept) keep.chapters = true;
 
   // A video must have something to play before it is published: a CDN
   // address or a Mux playback id. One with neither may be saved (its file is
@@ -628,7 +637,7 @@ function videoFromForm(formData: FormData, existing: RowNow | null, known: Categ
   if (input.isPublished && !hasPlayableSource(input)) {
     return { error: "A video with no file cannot be published. Give it a CDN address or upload a file to Mux first, or untick Published." };
   }
-  return { input };
+  return { input, keep };
 }
 
 /**
@@ -638,7 +647,7 @@ function videoFromForm(formData: FormData, existing: RowNow | null, known: Categ
  * chapters are kept instead. A form that has no chapter section at all (the
  * add form, or a page drawn before chapters existed) keeps the row's.
  */
-function chaptersFromForm(formData: FormData, durationSeconds: number | null, existing: RowNow | null): { chapters: Chapter[] } | { error: string } {
+function chaptersFromForm(formData: FormData, durationSeconds: number | null, existing: RowNow | null): { chapters: Chapter[]; kept?: boolean } | { error: string } {
   const starts = formData.getAll("chapterStart");
   const titles = formData.getAll("chapterTitle");
   if (starts.length !== titles.length || starts.length > CHAPTER_LINES_LIMIT || [...starts, ...titles].some((value) => typeof value !== "string")) {
@@ -652,7 +661,9 @@ function chaptersFromForm(formData: FormData, durationSeconds: number | null, ex
   const shown = formData.get("shownChapters");
   if (shown === null || chaptersKey(parsed.chapters) === String(shown)) {
     // Left as the form showed them: keep the row's chapters as they are now, still checked against the length being saved.
-    return checkChapters(readStoredChapters(existing.chapters), durationSeconds);
+    // `kept` tells the save to take them again under the row lock (updateVideoKeepingOthers).
+    const kept = checkChapters(readStoredChapters(existing.chapters), durationSeconds);
+    return "error" in kept ? kept : { ...kept, kept: true };
   }
   return parsed;
 }
@@ -709,7 +720,7 @@ export async function saveVideoAction(_previous: FormState, formData: FormData):
       // Title, category, poster, notes, Published and Placeholder: a field the staff member left as their page showed it
       // keeps what the row says NOW, so a page left open cannot undo a colleague's save (lib/video-form-guard.ts).
       // Decided and written under a row lock, in one transaction (updateVideoKeepingOthers).
-      const saved = await updateVideoKeepingOthers(id, checked.input, readShownVideoValues(formData));
+      const saved = await updateVideoKeepingOthers(id, checked.input, readShownVideoValues(formData), checked.keep);
       if (!saved) return { error: "That video no longer exists." };
       if (saved.before.isPublished !== saved.after.isPublished) logPublishChange(saved.after, staff.name);
       refreshCatalogue(id);

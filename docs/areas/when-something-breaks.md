@@ -62,7 +62,8 @@ Only an ACTIVE clinic with setup under way (`setupStep` one of the four steps) a
 A clinic Pulse manages by hand is not left out, because setup and the library's "Finish setup" reminder do not leave it out either.
 The rules are `lib/setup-reminders.ts`, the run `lib/setup-reminder-run.ts`, the record `lib/db/setup-reminders.ts`.
 **Each run sends at most the one reminder now due to each clinic**: a missed day is made up the next day, never two at once, never an older reminder after a newer one, and nothing from three weeks after sign-up.
-A run looks at no more than 25 clinics, oldest sign-up first, and stops starting new ones after 200 seconds; the rest go the next day.
+A run acts on (sends to, or tries and fails) no more than 25 clinics, oldest sign-up first, and stops starting new ones after 200 seconds; the rest go the next day.
+**A clinic it skips does not count** (audit, 2026-12-16): one whose owner left or lost admin is never marked, so it stays due every day; the run reads the list a page at a time and goes on past it, looking at no more than 200 clinics in all (`MAX_LOOKED_AT_PER_RUN`). Before, the 25 oldest were the whole run, so a handful of skipped clinics at the front meant newer clinics were never reminded.
 
 **Safe twice, late or overlapped.**
 The reminder is decided and recorded (`Clinic.setupReminder`, `Clinic.setupReminderAt`) in one transaction holding the clinic's row lock, and only then sent, so two runs at once send one email and a rerun sends none.
@@ -79,7 +80,9 @@ Without `RESEND_API_KEY` and `EMAIL_FROM`, or without a known address for the ap
 The "Reply to this email and a person will answer" line is in the email only when `EMAIL_REPLY_TO` is set, because `EMAIL_FROM` may be a no-reply address.
 
 **How to tell it ran.**
-Vercel, the project, Settings, Cron Jobs, View Logs: each run writes one line, `Setup reminders: run finished` with counts (checked, sent, skipped, failed, more).
+Vercel, the project, Settings, Cron Jobs, View Logs: each run writes one line, `Setup reminders: run finished` with counts (checked, sent, skipped, failed, more, stopped).
+**A run that finished but could not do its job answers `ok: false` with a 500**, and the same counts, so it shows as failed in that log (`reminderRunBroken()`; audit, 2026-12-16, when it used to answer `ok: true` whatever happened): email or the app's address not set up (`configured: false`), a refusal from the email service that stopped the run (`stopped: true`), or failures with nothing sent at all.
+A day with nothing due, or only skips, or one failure among sends, is still `ok: true`.
 The answer and the log hold counts and the kind of a failure only: never an address, a clinic name, an id, the secret or an error message.
 
 **If it did not run, or `failed` is not 0.**

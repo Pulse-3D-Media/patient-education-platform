@@ -15,8 +15,8 @@ import { prisma } from "./client";
  * anything a browser sent.
  */
 
-/** One clinic the daily job may remind, with only what it needs to find the owner. */
-export type ReminderCandidate = { id: string; clerkOrgId: string; ownerClerkUserId: string };
+/** One clinic the daily job may remind, with only what it needs to find the owner, and where it sits in the list (to read on past it). */
+export type ReminderCandidate = { id: string; clerkOrgId: string; ownerClerkUserId: string; createdAt: Date };
 
 /**
  * Clinics that look due a reminder right now, oldest sign-up first, at most
@@ -30,8 +30,14 @@ export type ReminderCandidate = { id: string; clerkOrgId: string; ownerClerkUser
  *
  * This is only the list to look at: claimSetupReminder() decides again,
  * under the clinic's lock, before anything is sent.
+ *
+ * `after` reads on past a clinic already looked at in this run (the last one
+ * of the previous page), in the same order. A clinic that is skipped (its
+ * owner left, or is no longer an admin) is never marked, so without paging it
+ * stayed at the front of the list every day and the clinics behind it were
+ * never reached (audit, 2026-12-16).
  */
-export async function listClinicsDueSetupReminder(now: Date, limit: number): Promise<ReminderCandidate[]> {
+export async function listClinicsDueSetupReminder(now: Date, limit: number, after?: { createdAt: Date; id: string }): Promise<ReminderCandidate[]> {
   const windowEnds = [...SETUP_REMINDER_DAYS.slice(1), STOP_AFTER_DAYS];
   const windows = SETUP_REMINDER_DAYS.map((days, index) => ({
     createdAt: { lte: daysAfter(now, -days), gt: daysAfter(now, -windowEnds[index]) },
@@ -44,11 +50,15 @@ export async function listClinicsDueSetupReminder(now: Date, limit: number): Pro
       setupReminder: { lt: LAST_SETUP_REMINDER },
       ownerClerkUserId: { not: null },
       clerkOrgId: { not: null },
-      OR: windows,
+      AND: [
+        { OR: windows },
+        // Past the last clinic already looked at, in the list's own order (createdAt, then id).
+        ...(after ? [{ OR: [{ createdAt: { gt: after.createdAt } }, { createdAt: after.createdAt, id: { gt: after.id } }] }] : []),
+      ],
     },
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],
     take: limit,
-    select: { id: true, clerkOrgId: true, ownerClerkUserId: true },
+    select: { id: true, clerkOrgId: true, ownerClerkUserId: true, createdAt: true },
   });
   return rows.filter((row): row is ReminderCandidate => row.clerkOrgId !== null && row.ownerClerkUserId !== null);
 }

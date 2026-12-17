@@ -1,6 +1,6 @@
 import { checkCronSecret } from "@/lib/cron-secret";
 import { errorKind } from "@/lib/error-kind";
-import { runSetupReminders } from "@/lib/setup-reminder-run";
+import { reminderRunBroken, runSetupReminders } from "@/lib/setup-reminder-run";
 
 /**
  * GET /api/cron/setup-reminders: the daily job that emails a clinic's account
@@ -15,7 +15,11 @@ import { runSetupReminders } from "@/lib/setup-reminder-run";
  *
  *   503  "not configured"  no CRON_SECRET on this deployment. Nothing is read or sent.
  *   401  "refused"         the header is missing or wrong. Nothing is read or sent.
- *   200  counts            the run finished: {"ok":true,"configured":...,"checked":n,"sent":n,"skipped":n,"failed":n,"more":...}
+ *   200  counts            the run finished: {"ok":true,"configured":...,"checked":n,"sent":n,"skipped":n,"failed":n,"more":...,"stopped":...}
+ *   500  {"ok":false,...}  the run finished but the job is broken (reminderRunBroken: email or the app's address not
+ *                          set up, the email service refusing every message, or failures and nothing sent), with
+ *                          the same counts, so Vercel's cron log shows the run as failed (audit, 2026-12-16; it
+ *                          used to say ok)
  *   500  {"ok":false}      the run itself failed (the database did not answer). The kind goes to the log.
  *
  * The answer holds counts only: never an address, a clinic name or an id.
@@ -40,6 +44,10 @@ export async function GET(request: Request) {
 
   try {
     const result = await runSetupReminders();
+    if (reminderRunBroken(result)) {
+      console.error("Setup reminders: run finished, but nothing could be sent as it should", JSON.stringify(result));
+      return Response.json({ ok: false, ...result }, { status: 500, headers: NO_STORE });
+    }
     console.log("Setup reminders: run finished", JSON.stringify(result));
     return Response.json({ ok: true, ...result }, { headers: NO_STORE });
   } catch (error) {

@@ -46,7 +46,19 @@ afterAll(async () => {
 async function plainRead(tx: Prisma.TransactionClient, id: string) {
   return tx.video.findUnique({
     where: { id },
-    select: { id: true, title: true, category: true, posterUrl: true, notes: true, isPublished: true, isPlaceholder: true },
+    select: {
+      id: true,
+      title: true,
+      category: true,
+      posterUrl: true,
+      notes: true,
+      isPublished: true,
+      isPlaceholder: true,
+      muxPlaybackId: true,
+      muxAssetId: true,
+      durationSeconds: true,
+      chapters: true,
+    },
   });
 }
 

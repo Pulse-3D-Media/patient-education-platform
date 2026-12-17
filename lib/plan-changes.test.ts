@@ -117,7 +117,9 @@ function ask(categories: Category[], seats: number, interval: "MONTH" | "YEAR", 
 async function change(f: Fixture, request: ChangeRequest, deps: PlanChangeDeps = depsFor(f.fake)): Promise<ConfirmResult> {
   const review = await reviewPlanChange({ clinicId: f.clinicId, request, deps });
   if (review.kind !== "review") throw new Error(`The review was not offered: ${review.kind}, ${"message" in review ? review.message : ""}`);
-  const seen: ChangeSeen = review.now ? { timing: "now", at: review.now.at, dueNowCents: review.now.dueNowCents } : { timing: "renewal", at: null, dueNowCents: null };
+  const seen: ChangeSeen = review.now
+    ? { timing: "now", at: review.now.at, dueNowCents: review.now.dueNowCents }
+    : { timing: "renewal", at: null, dueNowCents: null, waiting: review.renewal?.waiting };
   return confirmPlanChange({ clinicId: f.clinicId, request, seen, actor: owner, deps });
 }
 
@@ -383,6 +385,46 @@ describe("everything else starts at the next renewal", () => {
     expect([a.kind, b.kind].sort()).toEqual(["changed", "scheduled"]); // one scheduled it, the other was told it is already done
     expect(f.fake.calls.scheduleChange).toBe(1);
     expect(f.fake.onStripe(f.subscriptionId).scheduled).toMatchObject({ quantity: 2 });
+  });
+
+  it("a confirmation from an old review does not replace a change scheduled after that review (audit M11)", async () => {
+    const f = await makePayingClinic("old review", { categories: ["KNEE", "HIP"], seats: 4 });
+
+    // Admin A reviews "three seats" while nothing is waiting, and leaves the page open.
+    const requestA = ask(["KNEE", "HIP"], 3, "MONTH", 26700);
+    const reviewA = await reviewPlanChange({ clinicId: f.clinicId, request: requestA, deps: depsFor(f.fake) });
+    if (reviewA.kind !== "review" || !reviewA.renewal) throw new Error("expected a renewal review");
+    expect(reviewA.renewal).toMatchObject({ replaces: false, waiting: "" });
+
+    // Admin B schedules a different change in the meantime.
+    expect((await change(f, ask(["KNEE"], 4, "MONTH", 23600))).kind).toBe("scheduled");
+    const fromB = (await billingOf(f.clinicId)).scheduledPlanId;
+
+    // A presses Confirm on the old review: refused as out of date, and B's change stays.
+    const late = await confirmPlanChange({ clinicId: f.clinicId, request: requestA, seen: { timing: "renewal", at: null, dueNowCents: null, waiting: reviewA.renewal.waiting }, actor: owner, deps: depsFor(f.fake) });
+    expect(late).toMatchObject({ kind: "stale" });
+    expect(f.fake.calls.scheduleChange).toBe(1);
+    expect((await billingOf(f.clinicId)).scheduledPlanId).toBe(fromB);
+    expect(f.fake.onStripe(f.subscriptionId).scheduled).toMatchObject({ planId: fromB });
+  });
+
+  it("cancelling the change a page showed does not cancel a newer one that took its place (audit M11)", async () => {
+    const f = await makePayingClinic("old cancel", { categories: ["KNEE", "HIP"], seats: 4 });
+    await change(f, ask(["KNEE", "HIP"], 3, "MONTH", 26700));
+    const shown = (await billingOf(f.clinicId)).scheduledPlanId as string;
+
+    // Another admin replaces it before the Cancel button on the first page is pressed.
+    await change(f, ask(["KNEE"], 4, "MONTH", 23600));
+    const newer = (await billingOf(f.clinicId)).scheduledPlanId;
+
+    const cancelled = await cancelWaitingChange({ clinicId: f.clinicId, which: "scheduled", expected: shown, deps: depsFor(f.fake) });
+    expect(cancelled).toMatchObject({ ok: false, message: expect.stringContaining("changed since this page") });
+    expect((await billingOf(f.clinicId)).scheduledPlanId).toBe(newer);
+    expect(f.fake.onStripe(f.subscriptionId).scheduled).toMatchObject({ planId: newer });
+
+    // Cancelling the one that is actually waiting still works.
+    expect(await cancelWaitingChange({ clinicId: f.clinicId, which: "scheduled", expected: newer as string, deps: depsFor(f.fake) })).toMatchObject({ ok: true });
+    expect((await billingOf(f.clinicId)).scheduledPlanId).toBeNull();
   });
 
   it("after a scheduled change has happened, the spent schedule is let go before the next change or a visit to Stripe's billing page", async () => {

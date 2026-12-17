@@ -98,7 +98,7 @@ export type CheckoutView = {
   /** A plan the admin accepted that no confirmed payment has arrived for yet (a first checkout). */
   waiting: PlanFacts | null;
   /** A change set for the next renewal, on a subscription that is live. Nothing of it is in force yet. */
-  scheduled: { plan: PlanFacts; at: Date | null } | null;
+  scheduled: { plan: PlanFacts; at: Date | null; planId: string } | null;
   /** An upgrade on a live subscription whose payment has not gone through. Nothing of it is in force. */
   unpaidChange: PlanFacts | null;
   /** Can Stripe's own billing page (card, invoices, cancelling) be opened for this clinic? Not for a managed clinic, one that never paid by card, or a deployment where card payment is shut. */
@@ -135,7 +135,7 @@ export async function getCheckoutView(clinicId: string, planOnFile: { categories
       ? { plan: planFacts(clinic.currentPlan), currentPeriodEnd: facts.currentPeriodEnd, cancelAt: facts.cancelAt }
       : null;
   const waiting = clinic.pendingPlan && !live ? planFacts(clinic.pendingPlan) : null;
-  const scheduled = live && clinic.scheduledPlan ? { plan: planFacts(clinic.scheduledPlan), at: facts.scheduledChangeAt } : null;
+  const scheduled = live && clinic.scheduledPlan ? { plan: planFacts(clinic.scheduledPlan), at: facts.scheduledChangeAt, planId: clinic.scheduledPlan.id } : null;
   const unpaidChange = live && clinic.pendingPlan ? planFacts(clinic.pendingPlan) : null;
   const open = checkoutIsOpen();
   const portal = open && !clinic.managedByPulse && facts.stripeCustomerId !== null && billingPortalAllowed(facts.status);

@@ -100,7 +100,7 @@ async function makeClinic(status: "ACTIVE" | "PAST_DUE" | "CANCELED" = "ACTIVE",
 const everyOwnerAction = () => [
   () => reviewPlanChangeAction(form(PICKS)),
   () => confirmPlanChangeAction(form(CONFIRM_NOW)),
-  () => cancelWaitingChangeAction("scheduled"),
+  () => cancelWaitingChangeAction("scheduled", "plan_shown"),
   () => cancelWaitingChangeAction("payment"),
   () => openBillingPortalAction(),
   () => payInvoiceAction(),
@@ -313,9 +313,12 @@ describe("the actions act on the signed-in admin's own clinic, with only what th
     const { clinicId, orgId } = await makeClinic();
     signInAs(orgId, "admin");
 
-    expect(await cancelWaitingChangeAction("scheduled")).toEqual({ message: "The scheduled change was cancelled. Your plan stays as it is." });
-    expect(vi.mocked(cancelWaitingChange).mock.calls[0][0]).toMatchObject({ clinicId, which: "scheduled" });
+    expect(await cancelWaitingChangeAction("scheduled", "plan_shown")).toEqual({ message: "The scheduled change was cancelled. Your plan stays as it is." });
+    expect(vi.mocked(cancelWaitingChange).mock.calls[0][0]).toMatchObject({ clinicId, which: "scheduled", expected: "plan_shown" });
     expect(await cancelWaitingChangeAction("everything" as never)).toMatchObject({ error: expect.any(String) });
+    // A scheduled change is cancelled only by naming the one on the page (audit M11).
+    expect(await cancelWaitingChangeAction("scheduled")).toMatchObject({ error: expect.stringContaining("out of date") });
+    expect(await cancelWaitingChangeAction("scheduled", "not an id!")).toMatchObject({ error: expect.stringContaining("out of date") });
     expect(cancelWaitingChange).toHaveBeenCalledTimes(1);
   });
 });

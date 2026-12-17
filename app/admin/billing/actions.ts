@@ -222,8 +222,8 @@ export type ChangeReview = {
   summary: ChangeSummary;
   /** Starts now: what Stripe will charge today, and the moment (in whole seconds) that amount is for. */
   now: { dueNowCents: number; atSeconds: number; renewsAt: Date | null } | null;
-  /** Starts at the next renewal. */
-  renewal: { at: Date | null; words: string; replaces: boolean } | null;
+  /** Starts at the next renewal. `waiting` says which change was already waiting, and goes back with Confirm (audit M11). */
+  renewal: { at: Date | null; words: string; replaces: boolean; waiting: string } | null;
 };
 
 export type ReviewState = { review?: ChangeReview; message?: string; error?: string } | null;
@@ -246,7 +246,7 @@ export async function reviewPlanChangeAction(formData: FormData): Promise<Review
         review: {
           summary: result.summary,
           now: result.now ? { dueNowCents: result.now.dueNowCents, atSeconds: Math.floor(result.now.at.getTime() / 1000), renewsAt: result.now.renewsAt } : null,
-          renewal: result.renewal ? { at: result.renewal.at, words: result.renewal.words, replaces: result.renewal.replaces } : null,
+          renewal: result.renewal ? { at: result.renewal.at, words: result.renewal.words, replaces: result.renewal.replaces, waiting: result.renewal.waiting } : null,
         },
       };
     }
@@ -393,15 +393,19 @@ export async function confirmAddSeatAction(formData: FormData): Promise<AddSeatS
 export type BillingActionState = { message?: string; error?: string; redirectTo?: string } | null;
 
 /** Cancel the change scheduled for the next renewal, or the upgrade waiting for its payment. The plan in force is not touched. */
-export async function cancelWaitingChangeAction(which: "scheduled" | "payment"): Promise<BillingActionState> {
+export async function cancelWaitingChangeAction(which: "scheduled" | "payment", expected?: string): Promise<BillingActionState> {
   const clinicId = await getBillingClinicId();
   if (!clinicId) return { error: ADMINS_ONLY };
   if (which !== "scheduled" && which !== "payment") return { error: "That could not be done." };
+  // A scheduled change is cancelled only if it is still the one on the admin's page (its plan's id), never whatever is waiting now (audit M11).
+  if (which === "scheduled" && (typeof expected !== "string" || !/^[A-Za-z0-9_-]{1,64}$/.test(expected))) {
+    return { error: "This page is out of date. Reload Billing, then cancel the change again." };
+  }
   const live = await confirmAdminWithClerk(clinicId);
   if (!live.ok) return { error: liveRefusal(live.reason, ADMINS_ONLY) };
 
   try {
-    const result = await cancelWaitingChange({ clinicId, which, deps: planDeps() });
+    const result = await cancelWaitingChange({ clinicId, which, expected: which === "scheduled" ? expected : undefined, deps: planDeps() });
     revalidatePath("/admin/billing");
     return result.ok ? { message: result.message } : { error: result.message };
   } catch (error) {

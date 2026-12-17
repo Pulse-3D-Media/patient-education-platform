@@ -14,6 +14,7 @@ import { stripeInvoicePage } from "@/lib/stripe-pages";
 import { confirmPlanChangeAction, reviewPlanChangeAction, type ChangeReview } from "./actions";
 import type { ChangeOffer } from "./checkout-view";
 import { canPick, CategoryChoices, IntervalChoices, RunningTotal, SeatsField, TestModeNote } from "./PlanFields";
+import { confirmFormData, reviewTracker, type ReviewTicket } from "./review-ticket";
 
 /**
  * Changing a plan that is being paid for, on /admin/billing. For any
@@ -65,7 +66,10 @@ export function PlanChanger({ offer, suggested = null }: { offer: Changer; sugge
   const [every, setEvery] = useState<BillingInterval>(current.interval);
   const [useLatest, setUseLatest] = useState(false);
 
-  const [review, setReview] = useState<ChangeReview | null>(null);
+  // The review on screen, with a copy of the picks it was made from (Confirm sends those; see review-ticket.ts).
+  const [reviewed, setReviewed] = useState<{ review: ChangeReview; ticket: ReviewTicket } | null>(null);
+  const review = reviewed?.review ?? null;
+  const [tracker] = useState(reviewTracker);
   const [note, setNote] = useState<{ text: string; problem: boolean } | null>(null);
   const [unpaid, setUnpaid] = useState<{ text: string; payUrl: string | null } | null>(null);
   const [working, startWork] = useTransition();
@@ -110,7 +114,8 @@ export function PlanChanger({ offer, suggested = null }: { offer: Changer; sugge
   // Any new pick makes an earlier review out of date.
   const changed = <T,>(set: (value: T) => void) => (value: T) => {
     set(value);
-    setReview(null);
+    tracker.picksChanged();
+    setReviewed(null);
     setNote(null);
     setUnpaid(null);
   };
@@ -121,8 +126,11 @@ export function PlanChanger({ offer, suggested = null }: { offer: Changer; sugge
       if (!form.current) return;
       setNote(null);
       setUnpaid(null);
+      const ticket = tracker.start(new FormData(form.current));
       const result = await reviewPlanChangeAction(new FormData(form.current));
-      if (result?.review) setReview(result.review);
+      // A pick changed while this answer was on its way: it is about other picks, so it is not shown (audit item 15).
+      if (!tracker.stillCurrent(ticket)) return;
+      if (result?.review) setReviewed({ review: result.review, ticket });
       else if (result?.message) setNote({ text: result.message, problem: false });
       else setNote({ text: result?.error ?? "We could not work that out just now. Try again in a moment.", problem: true });
       if (result?.error) router.refresh();
@@ -130,17 +138,11 @@ export function PlanChanger({ offer, suggested = null }: { offer: Changer; sugge
 
   const confirm = () =>
     startWork(async () => {
-      if (!form.current || !review) return;
-      const data = new FormData(form.current);
-      data.set("seenTiming", review.now ? "now" : "renewal");
-      if (review.now) {
-        data.set("seenAt", String(review.now.atSeconds));
-        data.set("seenDueNowCents", String(review.now.dueNowCents));
-      }
-      // Which change was already waiting when this was reviewed, so a newer one is never replaced unseen.
-      if (review.renewal) data.set("seenWaiting", review.renewal.waiting);
+      if (!reviewed) return;
+      // The picks that were reviewed, not the boxes as they are now (audit item 15).
+      const data = confirmFormData(reviewed.ticket, reviewed.review);
       const result = await confirmPlanChangeAction(data);
-      setReview(null);
+      setReviewed(null);
       if (result?.done) setNote({ text: result.done, problem: false });
       else if (result?.unpaid) setUnpaid({ text: result.unpaid, payUrl: stripeInvoicePage(result.payUrl) }); // only ever Stripe's invoice page, checked again here
       else setNote({ text: result?.stale ?? result?.error ?? "We could not confirm that change just now.", problem: true });
@@ -272,7 +274,7 @@ export function PlanChanger({ offer, suggested = null }: { offer: Changer; sugge
             <button type="button" onClick={confirm} disabled={working} className={`${PRIMARY_BUTTON} h-12 px-6 text-[15px]`}>
               {working ? "Working..." : review.now ? (review.now.dueNowCents > 0 ? `Confirm and pay ${formatCents(review.now.dueNowCents)}` : "Confirm change") : "Schedule this change"}
             </button>
-            <button type="button" onClick={() => setReview(null)} disabled={working} className={SECONDARY_BUTTON}>
+            <button type="button" onClick={() => setReviewed(null)} disabled={working} className={SECONDARY_BUTTON}>
               Go back
             </button>
             {keepLink}

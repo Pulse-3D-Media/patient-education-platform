@@ -238,7 +238,7 @@ describe("the first play of a new link", () => {
     expect(row.viewCount).toBe(1);
   });
 
-  it("two first plays at once move the deadline exactly once and count both", async () => {
+  it("two first visits at once (tick and play) move the deadline exactly once and count every play", async () => {
     // Three rounds, because which call wins is up to the database each time.
     for (let round = 0; round < 3; round++) {
       const share = await createShare(clinic, video, { now: T });
@@ -248,7 +248,7 @@ describe("the first play of a new link", () => {
       const results = await Promise.all([playAfterTick(share.code, at), playAfterTick(share.code, at), playAfterTick(share.code, at)]);
 
       expect(results.every((r) => r.recorded)).toBe(true);
-      expect(results.filter((r) => r.recorded && r.firstPlay)).toHaveLength(1);
+      // The deadline below is the proof it moved once: from `at`, not from a later moment or twice over.
       const row = await read(share.code);
       expect(row.viewCount).toBe(3);
       expect(row.firstPlayedAt?.getTime()).toBe(at.getTime());
@@ -346,9 +346,9 @@ describe("no tick, no clock", () => {
     expect(await read(share.code)).toEqual(before);
     expect(await ticks(share.code)).toEqual({ disclaimerAcceptances: 0, disclaimerFirstAcceptedAt: null });
 
-    // The control: once the box is ticked, the same play claims the first play as before.
+    // The control: once the box is ticked, the clock starts (the tick starts it, audit item 3) and the play is counted.
     expect((await acceptShareDisclaimer(share.code, DISCLAIMER.version, addDays(T, 2))).recorded).toBe(true);
-    expect(await recordSharePlay(share.code, addDays(T, 2))).toEqual({ recorded: true, firstPlay: true });
+    expect(await recordSharePlay(share.code, addDays(T, 2))).toEqual({ recorded: true, firstPlay: false });
     const after = await read(share.code);
     expect(after.firstPlayedAt?.getTime()).toBe(addDays(T, 2).getTime());
     expect(after.expiresAt.getTime()).toBe(addDays(T, 2).getTime() + after.daysAfterFirstPlay! * DAY_MS);

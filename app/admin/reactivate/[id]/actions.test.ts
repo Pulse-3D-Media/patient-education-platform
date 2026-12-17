@@ -47,7 +47,8 @@ async function makePausedLink(clinicId: string) {
   const share = await shares.createShare(clinicId, videoId, { now: madeAt });
   // Ticked, then played, as a real player does (a first play needs a tick).
   expect((await shares.acceptShareDisclaimer(share.code, DISCLAIMER.version, madeAt)).recorded).toBe(true);
-  expect(await shares.recordSharePlay(share.code, madeAt)).toEqual({ recorded: true, firstPlay: true });
+  // The tick above started the link's days (audit item 3), so this play is counted but is not the first play.
+  expect(await shares.recordSharePlay(share.code, madeAt)).toEqual({ recorded: true, firstPlay: false });
   return share.code;
 }
 

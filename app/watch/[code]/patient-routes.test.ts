@@ -117,14 +117,16 @@ afterAll(async () => {
 });
 
 describe("POST /watch/<code>/play", () => {
-  it("counts a real link's play, and the first one moves the deadline", async () => {
-    const before = await prisma.share.findUniqueOrThrow({ where: { code }, select: { expiresAt: true } });
+  it("counts a real link's play; the tick before it already started the link's days, so the play moves nothing", async () => {
+    // tickedLink() ticked the box, which started the clock (audit item 3).
+    const before = await prisma.share.findUniqueOrThrow({ where: { code }, select: { expiresAt: true, firstPlayedAt: true } });
+    expect(before.firstPlayedAt).not.toBeNull();
 
     expect(await call(playRoute, "play", code)).toEqual({ status: 200, body: { recorded: true } });
     const after = await prisma.share.findUniqueOrThrow({ where: { code }, select: { expiresAt: true, firstPlayedAt: true, viewCount: true } });
     expect(after.viewCount).toBe(1);
-    expect(after.firstPlayedAt).not.toBeNull();
-    expect(after.expiresAt.getTime()).toBeLessThan(before.expiresAt.getTime());
+    expect(after.firstPlayedAt).toEqual(before.firstPlayedAt);
+    expect(after.expiresAt.getTime()).toBe(before.expiresAt.getTime());
 
     expect(await recordPlay(code)).toEqual({ recorded: true });
     const again = await prisma.share.findUniqueOrThrow({ where: { code }, select: { expiresAt: true, viewCount: true } });
@@ -207,8 +209,19 @@ describe("a link whose video streams from Mux", () => {
     expect(await refreshPlayback(share.code)).toEqual({ ok: false, reason: "ended" });
   });
 
+  /**
+   * A Mux link ticked BEFORE the tick started the clock (audit item 3, 2026-12-17): the tick is on record but the
+   * days have not started, as on links ticked before that change was deployed. Its first play still starts the
+   * days and hands back a grant for the new deadline, which these two tests keep covered.
+   */
+  async function tickedBeforeTheChange() {
+    const share = await shares.createShare(clinicId, muxVideoId);
+    await prisma.share.update({ where: { code: share.code }, data: { disclaimerFirstAcceptedAt: new Date(), disclaimerAcceptances: 1, disclaimerVersion: DISCLAIMER.version } });
+    return share;
+  }
+
   it("the first play hands back a grant for the link's new deadline; later plays and CDN videos hand back none", async () => {
-    const share = await tickedMuxLink();
+    const share = await tickedBeforeTheChange();
     const first = await recordPlay(share.code);
     expect(first.recorded).toBe(true);
     expect(first.playback?.kind).toBe("stream");
@@ -230,7 +243,7 @@ describe("a link whose video streams from Mux", () => {
     const actual = await vi.importActual<typeof import("@/lib/db/shares")>("@/lib/db/shares");
 
     // Unpublished in the moment after the play was recorded: the play counts, no address comes back.
-    const share = await tickedMuxLink();
+    const share = await tickedBeforeTheChange();
     vi.mocked(shares.recordSharePlay).mockImplementationOnce(async (code) => {
       const result = await actual.recordSharePlay(code);
       await prisma.video.update({ where: { id: muxVideoId }, data: { isPublished: false } });
@@ -244,7 +257,7 @@ describe("a link whose video streams from Mux", () => {
     expect(await prisma.share.findUniqueOrThrow({ where: { code: share.code }, select: { viewCount: true } })).toEqual({ viewCount: 1 });
 
     // The link's deadline passed in that moment: the same.
-    const other = await tickedMuxLink();
+    const other = await tickedBeforeTheChange();
     vi.mocked(shares.recordSharePlay).mockImplementationOnce(async (code) => {
       const result = await actual.recordSharePlay(code);
       await prisma.share.update({ where: { code }, data: { expiresAt: new Date(Date.now() - 1000) } });
@@ -253,7 +266,7 @@ describe("a link whose video streams from Mux", () => {
     expect(await recordPlay(other.code)).toEqual({ recorded: true });
 
     // The control: with nothing changed in between, the first play does hand back a grant.
-    const control = await tickedMuxLink();
+    const control = await tickedBeforeTheChange();
     expect((await recordPlay(control.code)).playback?.kind).toBe("stream");
   });
 
@@ -306,7 +319,8 @@ describe("POST /watch/<code>/ask", () => {
   async function pausedLink() {
     const madeAt = addDays(new Date(), -20);
     const paused = await tickedLink(madeAt);
-    expect(await shares.recordSharePlay(paused, madeAt)).toEqual({ recorded: true, firstPlay: true });
+    // The tick above started the link's days (audit item 3), so this play is counted but is not the first play.
+    expect(await shares.recordSharePlay(paused, madeAt)).toEqual({ recorded: true, firstPlay: false });
     return paused;
   }
 

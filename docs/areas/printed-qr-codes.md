@@ -7,7 +7,7 @@ A section name in quotes ("Billing state", "Roles") is a heading in one of the f
 
 A clinic prints a code on a pamphlet, a poster or its own handouts, and keeps it (Prompt 9; decisions by Evan on 2026-10-08).
 **The printed code is not a patient link: it hands one out.**
-Scanning it opens `/q/<code>`, the same calm page a patient link opens (`app/watch/PatientPage.tsx` draws both), and the patient's tap on Play makes a NEW link (a `Share`) for that one visit, with every rule a link has: 10 days after the first play (the settings), then paused, the renewals, the unclaimed days, never deleted.
+Scanning it opens `/q/<code>`, the same calm page a patient link opens (`app/watch/PatientPage.tsx` draws both), and the patient's tap on Play makes a NEW link (a `Share`) for that one visit, with every rule a link has: 10 days from the tick (the settings; the tick starts the days since 2026-12-17, so a printed code's link starts them at the Play tap that makes it), then paused, the renewals, the unclaimed days, never deleted.
 The printed code itself never runs out.
 Read the top of `lib/qr-code.ts` first.
 

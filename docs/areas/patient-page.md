@@ -53,7 +53,13 @@ Any number derived from it is labelled by what it actually measures, and a link 
 **How a link expires, pauses, and is turned back on.**
 The rule is `lib/expiry.ts`, pure, and every page and write asks it.
 A link made by `createShare()` is a **first-play link** (`Share.expiryPolicy` FIRST_PLAY): it stops after the platform's `unclaimedDays` (90 by default; Evan sets it to 365 on `/pulse/settings`) if nobody plays it, and the first real play (`recordSharePlay()`, called by the patient player) moves `expiresAt` to that moment plus the days copied onto the link when it was made (`Share.daysAfterFirstPlay`: the clinic's `viewDaysOverride` when Pulse staff have set one, else the platform's `viewDays`, 7 by default; Evan sets it to 10).
-That move happens exactly once: the claim is one UPDATE whose WHERE says "still unclaimed, still before the deadline, video still published", so two first plays at once move the deadline once, and later plays only add to the count.
+**Since 2026-12-17 the first recorded tick of the "for education only" box starts the days, not the play** (Van, audit item 3: before, only the browser's own `/play` call did, so a script, or a patient whose one background `/play` was lost on cellular, could keep watching through `/accept` and `/refresh` until the 90-day unplayed limit).
+`acceptShareDisclaimer()` sets `firstPlayedAt` to the tick's moment and moves `expiresAt` to that moment plus the link's days, in the same UPDATE that records the tick, and only when the link is an unplayed first-play link with valid days (the test of `canClaimFirstPlay()`), so a later tick moves nothing.
+The column keeps its name, `firstPlayedAt` (rule 4), and now means "when the link's days started".
+A printed code's link is written with the tick already on it, so its days start at the Play tap that makes it.
+`recordSharePlay()` still claims the first play of a link that was ticked before this change and never played; on any other link a play only counts.
+The patient page's line "Once you start watching, this link works for 10 days." is unchanged: the tick comes just before Play, and after it the page shows the date.
+The claim is one UPDATE whose WHERE says "still unclaimed, still before the deadline, video still published" (for a tick, the CASE reads the row as it is when the UPDATE runs), so two at once move the deadline once, and later plays only add to the count.
 A play at the deadline itself or after it, on a cancelled link, or on an unpublished video writes nothing, whenever the page was opened: the server's clock decides.
 Every link made before this rule, and any link written without the column, is a **legacy link** (FIXED, the database default): its date was set when it was made and playing it changes nothing but the count.
 No backfill touched them, and none ever should.
@@ -63,7 +69,7 @@ The settings form and the override form refuse anything outside them, and `resol
 A stored days-after-first-play outside the limits (nothing in the app writes one) never becomes a deadline either: `canClaimFirstPlay()` treats it as a fixed link.
 The overview's newest links say all of this in words (`shareExpiryState()`), and `/admin/links` and the library's Send panel read the same resolved numbers (`getShareTerms()`) that `createShare()` copies onto a new link, so the words and the link cannot disagree.
 The patient page says when the link stops working (`patientDeadline()`, see the four surfaces): the days a first play will give, or the deadline's date once there is a fixed one, and nothing once the link has run out.
-A play that could not be recorded is simply not counted, and a first-play link then keeps its longer unclaimed deadline, so the patient is never worse off for it.
+A play that could not be recorded is simply not counted; it no longer decides the deadline, because the tick already started the days.
 
 **When those days run out, a played link is not over: it has PAUSED** (the build plan's word is "dormant"; decided by Evan and Van on 2026-09-21, reversing the old rule that there was no renewal).
 Nothing is ever deleted.
@@ -125,7 +131,7 @@ The patient page's "for education only" box (decided by Evan and Van on 2026-10-
   `acceptShareDisclaimer()` in `lib/db/shares.ts` is ONE UPDATE: its WHERE is the patient page's own test (the link exists, is before its deadline, its video is published) and its SET adds one tick, sets the first time only if it is empty (COALESCE) and records the version, and it hands back what playback needs.
   So nothing is recorded on a link that is not working, and nothing is handed out without a record.
   Two ticks at once are both counted and the first time is set once (`lib/db/shares.disclaimer.test.ts` forces the overlap).
-  A tick is not a play: the deadline, the play count and the first play do not move.
+  A tick is not a play start: the play count does not move. The first tick does start the link's days (see "How a link expires"; audit item 3, 2026-12-17).
 - **A printed code.**
   See "Printed QR codes": the tick gets the video from `/q/<code>/accept`, which writes nothing, and the record is written onto the visit's own link when the Play tap makes it.
 - **The words and their version** are one constant, `DISCLAIMER` in `lib/education-note.ts`.
@@ -142,7 +148,7 @@ The patient page's "for education only" box (decided by Evan and Van on 2026-10-
   That is per link, not per page load: once a tick is recorded on a link, whoever holds the link's code can renew its address, exactly as the link already is the permission to watch.
   **The first play needs a tick too** (audit run 2, November 2026): `recordSharePlay()` refuses the first play of a first-play link with no recorded tick (`not-accepted`), writing nothing, so a play start posted by hand cannot start a link's days before the patient has seen the box.
   The tick is read in the play's own read, so this adds no query.
-  A printed code's links are written already ticked, so their first play is claimed as before; a legacy link, and a link already played, are counted as before.
+  A printed code's links are written already ticked, with their days already started; a legacy link, and a link already played, are counted as before.
   Tests that are about plays rather than the box tick first with `playAfterTick()` (`lib/testing/ticked-play.ts`), as a real player does.
 - **What it does and does not prove.**
   For a video on Mux, playback without a recorded tick on that link is truly prevented: a signed address comes only from the accept route's answer, which records first, or from the two actions above, which require a recorded tick.

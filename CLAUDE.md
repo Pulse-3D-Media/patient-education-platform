@@ -17,7 +17,7 @@ The Pulse 3D Patient Education Platform.
 Surgical patient education animations, delivered to patients on their own phones.
 
 A clinic creates a share link.
-The patient scans a QR code or opens the link, watches an animation explaining their upcoming procedure, and the link stops working seven days after the patient first plays it, or after ninety days if nobody ever does (both numbers are settings; see "How a link expires").
+The patient scans a QR code or opens the link, watches an animation explaining their upcoming procedure, and the link stops working seven days after the patient first ticks the "for education only" box before watching, or after ninety days if nobody ever does (both numbers are settings; see "How a link expires").
 
 **Phase 1 is done:** create a link, watch a video, link expires.
 **We are in Phase 2, the clinic dashboard.**

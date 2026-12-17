@@ -293,7 +293,9 @@ describe("the link a patient's Play tap gets", () => {
     // The same visit asking again (a dropped connection) finds its link and counts nothing twice.
     expect(await issueShareFromQrCode(qr, visit, { disclaimerVersion: "2026-10-08" })).toEqual(first);
     const share = await prisma.share.findUniqueOrThrow({ where: { code: (first as { code: string }).code } });
-    expect(share).toMatchObject({ disclaimerFirstAcceptedAt: at, disclaimerAcceptances: 1, disclaimerVersion: "2026-10-08", viewCount: 0, firstPlayedAt: null });
+    expect(share).toMatchObject({ disclaimerFirstAcceptedAt: at, disclaimerAcceptances: 1, disclaimerVersion: "2026-10-08", viewCount: 0, firstPlayedAt: at });
+    // The box was ticked before Play, and the tick starts the link's days (audit item 3), so the clock started at the Play tap.
+    expect(share.expiresAt.getTime()).toBe(at.getTime() + (share.daysAfterFirstPlay as number) * 86_400_000);
 
     // A link made without one (the tests' own calls) has no record.
     const plain = await issueShareFromQrCode(qr, key());
@@ -413,7 +415,8 @@ describe("the link a patient's Play tap gets", () => {
 
     const share = await getShareByCode(code);
     expect(share && !isExpired(share, new Date())).toBe(true);
-    expect(await recordSharePlay(code)).toEqual({ recorded: true, firstPlay: true });
+    // Counted; not a first play, because the tick carried onto the link already started its days (audit item 3).
+    expect(await recordSharePlay(code)).toEqual({ recorded: true, firstPlay: false });
   });
 });
 

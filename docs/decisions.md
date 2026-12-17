@@ -150,3 +150,4 @@ A decision is changed only by the person who made it (Evan or Van), and the chan
 - **2026-12-07**: Evan: the "Turned back on before" count stays on the page where an office admin turns a paused link back on. (`docs/areas/patient-page.md`)
 - **2026-12-07**: Evan: the brand teal `#2a829b` stays on the patient page's buttons. (`docs/areas/branding-and-players.md`)
 - **2026-12-07**: Evan: Pulse's internal Notes are left out of the clinic data file ("Download clinic data"); each download is still recorded in Notes. (`docs/areas/pulse-dashboard-and-reports.md`)
+- **2026-12-17**: Van (audit item 3): a patient link's days start at the first recorded tick of the "for education only" box, not at the play; `firstPlayedAt` keeps its name and now marks when the days started. (`docs/areas/patient-page.md`)

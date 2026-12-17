@@ -15,8 +15,10 @@ import { acceptShareDisclaimer, createShare, recordSharePlay, type DisclaimerRec
  *     set once and never moves, the version is the one ticked last;
  *   - an expired, paused, taken-down or unknown link gets nothing written and
  *     nothing back;
- *   - ticking is not playing: the deadline, the play count and the first play
- *     are untouched, so the link's clock never starts from a tick;
+ *   - the first tick starts the link's clock (Van, 2026-12-17, audit item 3):
+ *     on an unplayed FIRST_PLAY link it sets firstPlayedAt and moves the
+ *     deadline to that moment plus the link's days, once; a later tick moves
+ *     nothing, and the play count is untouched (a tick is not a play start);
  *   - THE FORCED OVERLAP: a second tick is started while the first one's
  *     write is still uncommitted. It waits for the row, then counts too, and
  *     the first time stays the first one's. The control does the same overlap
@@ -87,7 +89,7 @@ describe("acceptShareDisclaimer", () => {
     const first = await acceptShareDisclaimer(code, V, hours(1));
     expect(first.recorded).toBe(true);
     // What the route needs to hand out the video, from the same statement.
-    expect(first).toMatchObject({ recorded: true, share: { expiresAt: before.expiresAt, video: { videoUrl: "https://example.com/vitest.mp4", muxPlaybackId: null, durationSeconds: 110 } } });
+    expect(first).toMatchObject({ recorded: true, share: { expiresAt: addDays(hours(1), 10), video: { videoUrl: "https://example.com/vitest.mp4", muxPlaybackId: null, durationSeconds: 110 } } });
 
     await acceptShareDisclaimer(code, V, hours(2));
     await acceptShareDisclaimer(code, "2027-01-01", hours(3));
@@ -97,23 +99,39 @@ describe("acceptShareDisclaimer", () => {
     expect(after.disclaimerVersion).toBe("2027-01-01");
   });
 
-  it("is not a play: the deadline, the play count and the first play are untouched", async () => {
+  it("the first tick starts the link's days; later ticks move nothing, and a tick is not counted as a play start (audit item 3)", async () => {
     const { code } = await createShare(clinic, video, { now: T });
-    const before = await readRecord(code);
-    await acceptShareDisclaimer(code, V, hours(1));
+    const first = await acceptShareDisclaimer(code, V, hours(1));
+    // The clinic's override is 10 days: the deadline is now the tick plus 10 days, and the player is told so.
+    expect(first).toMatchObject({ recorded: true, share: { expiresAt: addDays(hours(1), 10) } });
     const after = await readRecord(code);
-    expect(after.expiresAt).toEqual(before.expiresAt);
+    expect(after.firstPlayedAt).toEqual(hours(1));
+    expect(after.expiresAt).toEqual(addDays(hours(1), 10));
     expect(after.viewCount).toBe(0);
-    expect(after.firstPlayedAt).toBeNull();
     expect(after.lastViewedAt).toBeNull();
+
+    // A second tick a day later does not move the clock again.
+    await acceptShareDisclaimer(code, V, addDays(hours(1), 1));
+    expect((await readRecord(code)).expiresAt).toEqual(addDays(hours(1), 10));
+    // The later play is counted, and is not a first play: the clock already started.
+    expect(await recordSharePlay(code, hours(2))).toEqual({ recorded: true, firstPlay: false });
+    expect((await readRecord(code)).expiresAt).toEqual(addDays(hours(1), 10));
+  });
+
+  it("a link ticked but never played stops after its days, not after the 90-day unplayed limit (audit item 3 repro)", async () => {
+    const { code } = await createShare(clinic, video, { now: T });
+    expect((await acceptShareDisclaimer(code, V, T)).recorded).toBe(true);
+    // 30 days later, with no play ever recorded: the link has stopped (10 days from the tick).
+    expect(await acceptShareDisclaimer(code, V, addDays(T, 30))).toEqual({ recorded: false });
+    expect((await readRecord(code)).expiresAt).toEqual(addDays(T, 10));
   });
 
   it("works on a played link that is still working, and records nothing once it has paused", async () => {
     const { code } = await createShare(clinic, video, { now: T });
-    // Ticked, then played, as a real player does (a first play needs a tick).
+    // Ticked, then played, as a real player does. The tick started the clock, so the play is not a first play.
     expect((await acceptShareDisclaimer(code, V, T)).recorded).toBe(true);
-    expect(await recordSharePlay(code, T)).toEqual({ recorded: true, firstPlay: true });
-    // Played at T with 10 days: working on day 9, paused on day 11.
+    expect(await recordSharePlay(code, T)).toEqual({ recorded: true, firstPlay: false });
+    // Ticked at T with 10 days: working on day 9, paused on day 11.
     expect((await acceptShareDisclaimer(code, V, addDays(T, 9))).recorded).toBe(true);
     expect(await acceptShareDisclaimer(code, V, addDays(T, 11))).toEqual({ recorded: false });
     expect((await readRecord(code)).disclaimerAcceptances).toBe(2);

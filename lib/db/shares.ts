@@ -11,6 +11,8 @@ import {
   finishedLinkMessage,
   isExpired,
   isValidRenewalCount,
+  MAX_LINK_DAYS,
+  MIN_LINK_DAYS,
   RENEWAL_EMAILS_PER_DAY,
   RENEWAL_REQUEST_GAP_MS,
   renewalState,
@@ -437,7 +439,10 @@ export async function issueShareFromQrCode(
           clinicId: qr.clinicId,
           videoId: qr.videoId,
           expiryPolicy: "FIRST_PLAY",
-          expiresAt: addDays(now, terms.unclaimedDays),
+          // The box was ticked before Play, and a tick starts the link's days (audit item 3): so the clock starts now.
+          ...(options.disclaimerVersion
+            ? { firstPlayedAt: now, expiresAt: addDays(now, terms.daysAfterFirstPlay) }
+            : { expiresAt: addDays(now, terms.unclaimedDays) }),
           daysAfterFirstPlay: terms.daysAfterFirstPlay,
           senderUserId: seat ? qr.senderUserId : null,
           senderName: seat ? effectiveSenderName(seat.displayName, qr.senderFallbackName) : null,
@@ -792,7 +797,17 @@ export async function acceptShareDisclaimer(
     UPDATE "Share" AS s
     SET "disclaimerAcceptances" = s."disclaimerAcceptances" + 1,
         "disclaimerFirstAcceptedAt" = COALESCE(s."disclaimerFirstAcceptedAt", ${now}),
-        "disclaimerVersion" = ${version}
+        "disclaimerVersion" = ${version},
+        -- The first tick on an unplayed FIRST_PLAY link starts its days (audit item 3, Van 2026-12-17).
+        -- The same test as canClaimFirstPlay() in lib/expiry.ts; every value on the right is the row BEFORE this update.
+        "firstPlayedAt" = CASE
+          WHEN s."expiryPolicy" = 'FIRST_PLAY' AND s."firstPlayedAt" IS NULL
+           AND s."daysAfterFirstPlay" BETWEEN ${MIN_LINK_DAYS} AND ${MAX_LINK_DAYS}
+          THEN ${now} ELSE s."firstPlayedAt" END,
+        "expiresAt" = CASE
+          WHEN s."expiryPolicy" = 'FIRST_PLAY' AND s."firstPlayedAt" IS NULL
+           AND s."daysAfterFirstPlay" BETWEEN ${MIN_LINK_DAYS} AND ${MAX_LINK_DAYS}
+          THEN ${now}::timestamp(3) + make_interval(days => s."daysAfterFirstPlay") ELSE s."expiresAt" END
     FROM "Video" AS v
     WHERE s."code" = ${code}
       AND v."id" = s."videoId"

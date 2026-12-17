@@ -526,7 +526,7 @@ export async function cancelWaitingChange(args: {
   const { stripeSubscriptionId: subscriptionId, stripeCustomerId: customerId } = clinic.facts;
   if (!subscriptionId || !customerId) return { ok: false, message: "Your clinic has no subscription, so there is nothing to cancel." };
 
-  const cancelled = await withPlanChangeLock<boolean | "moved">(clinicId, async (ensureHeld = () => {}) => {
+  const cancelled = await withPlanChangeLock<boolean | "moved" | "paid">(clinicId, async (ensureHeld = () => {}) => {
     const state = await gateway.getState(subscriptionId);
     if (!state || state.customerId !== customerId) return false;
     if (which === "scheduled") {
@@ -539,12 +539,17 @@ export async function cancelWaitingChange(args: {
     }
     // Voiding the unpaid invoice is how Stripe drops an upgrade it was holding back.
     if (!state.pending || !state.openInvoice) return false;
+    const waitingPlanId = state.pending.planId;
     ensureHeld();
-    await gateway.voidInvoice(state.openInvoice.id);
-    return true;
+    if (await gateway.voidInvoice(state.openInvoice.id)) return true;
+    // Stripe would not void it: the payment went through in the meantime (paid on Stripe's page in another tab, say),
+    // or Stripe had already dropped the change. Look again rather than say nothing was charged (audit M10, 2026-12-16).
+    const after = await gateway.getState(subscriptionId);
+    return after && !after.pending && waitingPlanId !== null && after.planId === waitingPlanId ? "paid" : false;
   });
 
   await reconcileAndTellPulse({ clinicId, subscriptionId, fetchSubscription: deps.fetchSubscription, now: deps.now });
+  if (cancelled === "paid") return { ok: false, message: "This change could not be cancelled: its payment had already gone through, so it is now your plan. Billing below shows it." };
   if (cancelled === "moved") return { ok: false, message: "The change waiting for your next renewal has changed since this page was loaded, so nothing was cancelled. Look at it again below." };
   if (!cancelled) return { ok: true, message: "There was no change waiting, so nothing was cancelled." };
   return { ok: true, message: which === "scheduled" ? "The scheduled change was cancelled. Your plan stays as it is." : "The change was cancelled and nothing was charged for it. Your plan stays as it is." };

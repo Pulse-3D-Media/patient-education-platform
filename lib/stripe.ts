@@ -788,7 +788,11 @@ export type PlanGateway = {
   /** Let a schedule go. The subscription carries on exactly as it is now, with no change waiting. */
   releaseSchedule(scheduleId: string): Promise<void>;
   /** Void an unpaid invoice. For an upgrade waiting on its payment, this is what drops the upgrade. */
-  voidInvoice(invoiceId: string): Promise<void>;
+  /**
+   * Void an unpaid invoice. True when Stripe voided it; false when Stripe would not, because it was already paid,
+   * already void or gone (audit M10: the caller then looks again rather than assuming nothing was charged).
+   */
+  voidInvoice(invoiceId: string): Promise<boolean>;
   /** A visit to Stripe's own billing page for this customer: card, invoices, cancelling. Returns its address. */
   createPortalSession(args: { customerId: string; returnUrl: string }): Promise<string>;
 };
@@ -1039,9 +1043,11 @@ export const stripePlanGateway: PlanGateway = {
   async voidInvoice(invoiceId) {
     try {
       await getStripe().invoices.voidInvoice(invoiceId);
+      return true;
     } catch (error) {
       // Already paid, already void, or gone. The caller looks at the subscription again to see which.
       if (!isStripeRequestError(error)) throw error;
+      return false;
     }
   },
 

@@ -265,6 +265,7 @@ The timing rule is `lib/plan-change.ts` (pure; read its top comment first); the 
   "Review change" works out what the picks would do and changes nothing.
   For a change that starts now it asks Stripe what it would charge today and shows that amount, to the cent.
   Confirm sends back what was on screen; the server works everything out again, asks Stripe again FOR THE SAME MOMENT (the review's own clock, good for `REVIEW_MINUTES`, 15), and does nothing if the total, the amount due or the kind of change differs.
+  The form keeps the review tied to the picks it was made from (audit item 15, Codex M12, 2026-12-16; `app/admin/billing/review-ticket.ts`): a review answer that arrives after a pick has changed is dropped rather than shown, and Confirm sends a copy of the picks taken when Review was pressed, never the boxes as they are at Confirm, so two plans with the same total cannot be swapped.
   Nothing the browser sends is charged.
 - **Where the form starts, and the total while picking** (Prompt H, from the 2026-10-08 huddle).
   The change form opens from **Change plan** under Your plan (`?change=1`), or from an "Add to your plan" link; until then the page stays short.

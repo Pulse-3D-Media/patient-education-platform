@@ -228,6 +228,26 @@ describe("an upgrade starts now, once it is paid for", () => {
     expect(await cancelWaitingChange({ clinicId: f.clinicId, which: "payment", deps: depsFor(f.fake) })).toMatchObject({ ok: true, message: expect.stringContaining("no change waiting") });
   });
 
+  it("cancelling an upgrade whose payment goes through at that moment does not say nothing was charged (audit M10)", async () => {
+    const f = await makePayingClinic("paid while cancelling", { categories: ["KNEE"], seats: 1 });
+    f.fake.setCard(f.customerId, "declined");
+    expect((await change(f, ask(["KNEE", "HIP"], 1, "MONTH", 8900))).kind).toBe("payment-needed");
+    const [, attempted] = await plansOf(f.clinicId);
+
+    // The admin pays on Stripe's page in one tab while pressing Cancel in another: the payment lands just before the void.
+    const deps = depsFor(f.fake);
+    const voidAfterPaying: typeof deps.gateway.voidInvoice = async (invoiceId) => {
+      f.fake.payOpenInvoice(f.subscriptionId);
+      return f.fake.gateway.voidInvoice(invoiceId);
+    };
+    const result = await cancelWaitingChange({ clinicId: f.clinicId, which: "payment", deps: { ...deps, gateway: { ...deps.gateway, voidInvoice: voidAfterPaying } } });
+
+    expect(result).toMatchObject({ ok: false, message: expect.stringContaining("already gone through") });
+    expect(result.message).not.toContain("nothing was charged");
+    // The page is brought into line with what Stripe says: the change is in force.
+    expect(await billingOf(f.clinicId)).toMatchObject({ currentPlanId: attempted.id, pendingPlanId: null });
+  });
+
   it("a card whose bank wants the charge approved: nothing changes until the owner pays on Stripe's page, and then it does", async () => {
     const f = await makePayingClinic("approval", { categories: ["KNEE"], seats: 1 });
     f.fake.setCard(f.customerId, "needs-approval");

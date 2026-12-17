@@ -259,7 +259,10 @@ export function fakePlanStripe(tag: string) {
         if (s.latestInvoice.id !== invoiceId || s.latestInvoice.status !== "open") continue;
         s.latestInvoice = { ...s.latestInvoice, status: "void" };
         if (s.pending?.invoiceId === invoiceId) s.pending = null;
+        return true;
       }
+      // Like Stripe: an invoice that is paid, already void or unknown is not voided.
+      return false;
     },
 
     async createPortalSession({ customerId, returnUrl }) {

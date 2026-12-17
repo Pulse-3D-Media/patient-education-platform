@@ -50,8 +50,15 @@ import { pickTrustedOrigin, type OriginEnv } from "./trusted-origin";
  * Vercel sets) with no request header at all. With none known, nothing is sent.
  */
 
-/** At most this many clinics are looked at in one run. The rest wait for the next day, inside their window. */
+/**
+ * At most this many clinics are acted on (a reminder sent, or tried and failed) in one run. The rest wait for the
+ * next day, inside their window. A clinic that is skipped (no owner to send to, or nothing due after all) does not
+ * count: the run reads on past it, a page at a time, so a skipped clinic can never stand in front of the others.
+ */
 export const REMINDERS_PER_RUN = 25;
+
+/** However many are skipped, one run looks at no more than this many clinics (a bounded read; rule 8). */
+export const MAX_LOOKED_AT_PER_RUN = 200;
 
 /** A run stops starting new clinics after this long, well inside Vercel's 300-second limit on the Hobby plan. */
 export const RUN_BUDGET_MS = 200_000;
@@ -69,7 +76,20 @@ export type ReminderRunResult = {
   failed: number;
   /** True when the list was full, time ran out, or a refusal stopped the run: some may be left for the next run. */
   more: boolean;
+  /** True when a refusal that would apply to every message (a revoked key, Resend down) stopped the run. */
+  stopped: boolean;
 };
+
+/**
+ * Whether a run's answer means the job is broken, rather than that it simply had little to do (audit, 2026-12-16:
+ * the route used to answer 200 "ok" whatever happened). Broken: email or the app's address is not set up, so
+ * nothing could be sent; the email service refused in a way that would hit every message; or something failed and
+ * nothing at all was sent (Clerk or the database down for every clinic looked at). The route answers these with
+ * ok: false and a 500, so the run shows as failed in Vercel's cron log.
+ */
+export function reminderRunBroken(result: ReminderRunResult): boolean {
+  return !result.configured || result.stopped || (result.failed > 0 && result.sent === 0);
+}
 
 /** A refusal Resend gives about the message itself (its addresses or contents). Every other status applies to every message. */
 const REFUSED_FOR_THIS_MESSAGE = 422;
@@ -91,7 +111,7 @@ export async function runSetupReminders(options: ReminderRunOptions = {}): Promi
   const clock = options.clock ?? Date.now;
   const member = options.member ?? getMember;
   const limit = options.limit ?? REMINDERS_PER_RUN;
-  const result: ReminderRunResult = { configured: false, checked: 0, sent: 0, skipped: 0, failed: 0, more: false };
+  const result: ReminderRunResult = { configured: false, checked: 0, sent: 0, skipped: 0, failed: 0, more: false, stopped: false };
 
   if (!emailIsConfigured(env)) return result;
   const origin = pickTrustedOrigin(null, env);
@@ -113,14 +133,32 @@ export async function runSetupReminders(options: ReminderRunOptions = {}): Promi
     return response;
   };
   const started = clock();
-  const candidates = await listClinicsDueSetupReminder(now, limit);
-  result.more = candidates.length >= limit;
-
-  for (const clinic of candidates) {
+  // The list is read a page at a time, and the run reads on past the clinics it skips (see REMINDERS_PER_RUN).
+  let page = await listClinicsDueSetupReminder(now, limit);
+  let index = 0;
+  for (;;) {
+    if (index >= page.length) {
+      // This page is done. A short page was the end of the list; a full one may have more behind it.
+      if (page.length < limit) break;
+      if (result.checked >= MAX_LOOKED_AT_PER_RUN) {
+        result.more = true;
+        break;
+      }
+      const last = page[page.length - 1];
+      page = await listClinicsDueSetupReminder(now, limit, { createdAt: last.createdAt, id: last.id });
+      index = 0;
+      continue;
+    }
+    if (result.sent + result.failed >= limit) {
+      result.more = true;
+      break;
+    }
     if (clock() - started > RUN_BUDGET_MS) {
       result.more = true;
       break;
     }
+    const clinic = page[index];
+    index += 1;
     result.checked += 1;
 
     let owner: Person | null;
@@ -164,6 +202,7 @@ export async function runSetupReminders(options: ReminderRunOptions = {}): Promi
         // It would be the same for every clinic after this one: stop, and leave them for the next run.
         console.error("Setup reminders: the run stopped, because the email service would refuse the rest too", outcome.reason);
         result.more = true;
+        result.stopped = true;
         break;
       }
     }

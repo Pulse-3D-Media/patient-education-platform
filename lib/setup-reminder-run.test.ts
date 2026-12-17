@@ -87,7 +87,7 @@ describe("a run of the daily setup reminder job", () => {
   it("emails the owner the reminder that is due, once, and a rerun sends nothing", async () => {
     const id = await clinic(1.2);
     const service = resend();
-    expect(await runSetupReminders(options({ fetch: service.fetch }))).toEqual({ configured: true, checked: 1, sent: 1, skipped: 0, failed: 0, more: false });
+    expect(await runSetupReminders(options({ fetch: service.fetch }))).toEqual({ configured: true, checked: 1, sent: 1, skipped: 0, failed: 0, more: false, stopped: false });
     expect(service.sent).toHaveLength(1);
     const email = service.sent[0];
     expect(email.url).toBe("https://api.resend.com/emails");
@@ -169,7 +169,7 @@ describe("a run of the daily setup reminder job", () => {
   it("a refusal that would hit every message (a revoked key, say) stops the run: one reminder lost, the rest left for the next run", async () => {
     for (let i = 0; i < 3; i++) await clinic(2);
     const revoked = vi.fn(async () => new Response("no", { status: 401 })) as unknown as typeof fetch;
-    expect(await runSetupReminders(options({ fetch: revoked }))).toMatchObject({ checked: 1, failed: 1, sent: 0, more: true });
+    expect(await runSetupReminders(options({ fetch: revoked }))).toMatchObject({ checked: 1, failed: 1, sent: 0, more: true, stopped: true });
     expect(revoked).toHaveBeenCalledTimes(1);
     expect(logs.join(" ")).toContain("the run stopped");
     // Fixed by the next day: the two that were never tried are still due, and go.
@@ -211,7 +211,7 @@ describe("a run of the daily setup reminder job", () => {
     const id = await clinic(2);
     const service = resend();
     expect(await runSetupReminders(options({ fetch: service.fetch, env: { ...ENV, RESEND_API_KEY: "" } }))).toEqual({
-      configured: false, checked: 0, sent: 0, skipped: 0, failed: 0, more: false,
+      configured: false, checked: 0, sent: 0, skipped: 0, failed: 0, more: false, stopped: false,
     });
     expect(await runSetupReminders(options({ fetch: service.fetch, env: { ...ENV, APP_ORIGINS: "", VERCEL: "1" } }))).toMatchObject({ configured: false });
     expect(service.sent).toHaveLength(0);
@@ -231,6 +231,21 @@ describe("a run of the daily setup reminder job", () => {
     const service = resend();
     expect(await runSetupReminders(options({ fetch: service.fetch, limit: 2 }))).toMatchObject({ checked: 2, sent: 2, more: true });
     expect(await runSetupReminders(options({ fetch: service.fetch, limit: 2 }))).toMatchObject({ checked: 1, sent: 1, more: false });
+  });
+
+  it("reads on past clinics it skips, so an owner who left never keeps the clinics behind it waiting (audit 2026-12-16)", async () => {
+    // Three older clinics whose owner left (skipped every day, never marked), and a newer one that is due.
+    const stuck = new Set<string>();
+    for (let i = 0; i < 3; i++) {
+      const id = await clinic(3);
+      stuck.add((await prisma.clinic.findUniqueOrThrow({ where: { id }, select: { clerkOrgId: true } })).clerkOrgId!);
+    }
+    const due = await clinic(2);
+    const service = resend();
+    const member = async (orgId: string) => (stuck.has(orgId) ? null : owner);
+    expect(await runSetupReminders(options({ fetch: service.fetch, member, limit: 2 }))).toMatchObject({ checked: 4, skipped: 3, sent: 1, more: false });
+    expect(service.sent).toHaveLength(1);
+    expect(await prisma.clinic.findUniqueOrThrow({ where: { id: due }, select: { setupReminder: true } })).toEqual({ setupReminder: 1 });
   });
 
   it("stops starting clinics when its time is up", async () => {

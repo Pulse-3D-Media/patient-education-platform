@@ -142,8 +142,12 @@ describe("the daily list", () => {
     expect(listed).toEqual([due3, due2, due1]);
     for (const id of [alreadySent, tooEarly, tooLate, finished, pending, noOwner, old]) expect(listed).not.toContain(id);
 
-    expect((await listClinicsDueSetupReminder(NOW, 2)).map((row) => row.id)).toEqual([due3, due2]);
+    const firstPage = await listClinicsDueSetupReminder(NOW, 2);
+    expect(firstPage.map((row) => row.id)).toEqual([due3, due2]);
+    // The next page reads on past the last one, in the same order.
+    const last = firstPage[firstPage.length - 1];
+    expect((await listClinicsDueSetupReminder(NOW, 2, { createdAt: last.createdAt, id: last.id })).map((row) => row.id)).toEqual([due1]);
     // Rows handed back carry what is needed to find the owner, and no name.
-    expect(Object.keys((await listClinicsDueSetupReminder(NOW, 1))[0]).sort()).toEqual(["clerkOrgId", "id", "ownerClerkUserId"]);
+    expect(Object.keys((await listClinicsDueSetupReminder(NOW, 1))[0]).sort()).toEqual(["clerkOrgId", "createdAt", "id", "ownerClerkUserId"]);
   });
 });

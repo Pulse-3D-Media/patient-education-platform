@@ -443,11 +443,14 @@ export async function updateVideoKeepingOthers(
     if (keep.muxPlaybackId) data.muxPlaybackId = current.muxPlaybackId;
     if (keep.muxAssetId) data.muxAssetId = current.muxAssetId;
     if (keep.durationSeconds && current.durationSeconds !== null) data.durationSeconds = current.durationSeconds;
-    if (keep.chapters) {
-      // Still checked against the length being saved, as when the action kept them.
-      const kept = checkChapters(readStoredChapters(current.chapters), data.durationSeconds);
-      if ("error" in kept) throw new VideoSaveRefusedError(kept.error);
-      data.chapters = kept.chapters;
+    if (keep.chapters) data.chapters = readStoredChapters(current.chapters);
+    // The chapters being saved, kept or typed, are checked against the length being saved, which is only final now:
+    // a colleague may have changed the length after the action checked the typed chapters against the length it read,
+    // and a chapter past the end would be saved and then block every later save of the video (Codex review, #171).
+    if (data.chapters !== undefined) {
+      const checked = checkChapters(data.chapters, data.durationSeconds);
+      if ("error" in checked) throw new VideoSaveRefusedError(`${checked.error} The video's length may have been changed while your page was open: reload the page and look again.`);
+      data.chapters = checked.chapters;
     }
     if (data.isPublished && !hasPlayableSource(data)) {
       throw new VideoSaveRefusedError("This video was published by someone else while your page was open, and this save would leave it with no file. Reload the page and look again.");

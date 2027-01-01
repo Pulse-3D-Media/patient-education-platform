@@ -41,6 +41,7 @@ Read the top of `lib/qr-code.ts` first.
   No second tap, no screen in between.
   **A fresh video address before Play never makes the link** (audit, 2026-12-16): a Mux address lasts about an hour, and a patient who ticks and leaves the page open past that gets the fresh one from `/q/<code>/accept` again (which writes nothing), not from the visit's link; only after the Play tap does the player refresh through the link (`freshGrant()` in `app/watch/[code]/fresh-grant.ts`).
   Before this, the scheduled refresh asked for the visit's link and so made it with no Play tap, using up a place in the daily limit.
+  Once the visit has its link, the player always refreshes through it, even if Play itself was never tapped: a video that failed while loading and was started by Try again makes the link with its first frames, and from then on the link renews its own address like any other, so retiring the printed code later does not stop it (`beforeVisitLink()`, Codex review, 2026-12-31).
 - **A retry never makes a second link.**
   The link's code is worked out from the code's row id and the visit's key (`childShareCode()`, SHA-256, 16 characters, so it can never clash with a hand-made link's 10 or 6), so the same visit asking again finds its link, and five tries at once write one.
   The key is random (`crypto.randomUUID`), says nothing about the person or the phone, and is never stored.

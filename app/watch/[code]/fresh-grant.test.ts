@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { PlaybackSource } from "@/lib/playback-source";
-import { freshGrant } from "./fresh-grant";
+import { beforeVisitLink, freshGrant } from "./fresh-grant";
 
 /**
  * Where the player's fresh signed address comes from (audit fix list item 2,
@@ -63,7 +63,7 @@ describe("the player's wiring", () => {
     // Play, so this checks the two lines that decide whether a refresh before Play may make a link.
     const { readFile } = await import("node:fs/promises");
     const source = await readFile(new URL("./WatchPlayer.tsx", import.meta.url), "utf8");
-    expect(source).toContain("printedBeforePlay: !!qrCode && !playTapped.current");
+    expect(source).toContain("printedBeforePlay: beforeVisitLink({ qrCode: qrCode ?? null, playTapped: playTapped.current, linkCode: shareCode.current })");
     expect(source.match(/playTapped\.current = true/g)).toHaveLength(1);
     const play = source.slice(source.indexOf("function play()"), source.indexOf("function fail()"));
     expect(play).toContain("playTapped.current = true");
@@ -72,3 +72,30 @@ describe("the player's wiring", () => {
     expect(refresh).not.toContain("await ensureCode()");
   });
 });
+
+describe("beforeVisitLink: which route the player asks (Codex review, #164)", () => {
+  it("a printed code's page before Play, with no link yet: the printed code's tick route", () => {
+    expect(beforeVisitLink({ qrCode: "printed0000", playTapped: false, linkCode: null })).toBe(true);
+  });
+
+  it("a printed code's page where Try again started the video and its first frames made the visit's link, Play never tapped: the link's own refresh", () => {
+    expect(beforeVisitLink({ qrCode: "printed0000", playTapped: false, linkCode: "visitlink0000000" })).toBe(false);
+  });
+
+  it("a printed code's page after Play: the link's own refresh", () => {
+    expect(beforeVisitLink({ qrCode: "printed0000", playTapped: true, linkCode: null })).toBe(false);
+    expect(beforeVisitLink({ qrCode: "printed0000", playTapped: true, linkCode: "visitlink0000000" })).toBe(false);
+  });
+
+  it("a patient link's own page: always the link's own refresh", () => {
+    expect(beforeVisitLink({ qrCode: null, playTapped: false, linkCode: "patientlink00000" })).toBe(false);
+  });
+
+  it("the retry case end to end: once the link exists, a refresh goes through it and the printed code is never asked again", async () => {
+    const c = calls(beforeVisitLink({ qrCode: "printed0000", playTapped: false, linkCode: "visitlink0000000" }));
+    await freshGrant(c);
+    expect(c.acceptPrinted).not.toHaveBeenCalled();
+    expect(c.refreshLink).toHaveBeenCalledWith("visitlink0000000");
+  });
+});
+

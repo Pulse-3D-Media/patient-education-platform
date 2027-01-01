@@ -46,3 +46,18 @@ export async function freshGrant(calls: {
   const answer = await calls.refreshLink(linkCode);
   return answer.ok ? answer.source : answer.reason === "ended" ? null : { kind: "unavailable" };
 }
+
+/**
+ * Whether the fresh address must come from the printed code's tick route
+ * (freshGrant's `printedBeforePlay`): only on a printed code's page, and only
+ * while this visit has no link of its own yet. Play not being tapped is not
+ * enough on its own: a video that failed while loading and was started again
+ * by Try again plays without the Play tap, and its first frames make the
+ * visit's link (onPlaying). From then on the link's own refresh is used, so
+ * the link keeps renewing its video address like any other link even if the
+ * printed code is later retired (Codex review, #164).
+ */
+export function beforeVisitLink(page: { qrCode: string | null; playTapped: boolean; linkCode: string | null }): boolean {
+  return !!page.qrCode && !page.playTapped && !page.linkCode;
+}
+

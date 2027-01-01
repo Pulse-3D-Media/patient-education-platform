@@ -12,7 +12,7 @@ import { SLOW_AFTER_MS, playRefusalIsFailure, resumePoint } from "@/lib/playback
 import { grantIsUsable, stillToShow, type PlaybackSource } from "@/lib/playback-source";
 import { issueLink, newVisitKey } from "@/app/q/[code]/issue-link";
 import { acceptDisclaimer } from "../accept-disclaimer";
-import { freshGrant } from "./fresh-grant";
+import { beforeVisitLink, freshGrant } from "./fresh-grant";
 import { recordPlay, refreshPlayback } from "../patient-calls";
 import { CallNumber } from "./CallButton";
 import { playerAnnouncement } from "./player-announcement";
@@ -246,9 +246,10 @@ export function WatchPlayer({
       pendingGrant.current = null;
       // A grant saved from the first play is used only while its own token works; a page left open for hours asks the server.
       if (grantIsUsable(ready, Date.now())) return ready;
-      // Before the Play tap on a printed code's page, never through the visit's link: that would make it (see fresh-grant.ts).
+      // Before the Play tap on a printed code's page, never through the visit's link: that would make it. Once the visit
+      // has its link (after Play, or after Try again started the video), always through that link (see fresh-grant.ts).
       return freshGrant({
-        printedBeforePlay: !!qrCode && !playTapped.current,
+        printedBeforePlay: beforeVisitLink({ qrCode: qrCode ?? null, playTapped: playTapped.current, linkCode: shareCode.current }),
         acceptPrinted: () => acceptDisclaimer({ kind: "printed", code: qrCode ?? "" }, DISCLAIMER.version),
         ensureCode,
         refreshLink: refreshPlayback,

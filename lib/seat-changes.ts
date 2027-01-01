@@ -837,13 +837,17 @@ export async function handOffOwner(args: { clinicId: string; toUserId: unknown; 
   // moment ago is seen here, and one being switched off right now waits for the handover and then finds them the
   // owner (audit, 2026-12-16, Codex H1). The write itself is unchanged: setClinicOwner, which refuses unless the
   // actor is still the owner. No Clerk write happens here, so the lock's answer on failure is "nothing was changed".
-  const result = await underAdminLock<{ ok: true; member: Person }>(args.clinicId, async () => {
+  const result = await underAdminLock<{ ok: true; member: Person }>(args.clinicId, async (startWrite) => {
     const member = await memberOf(clinic.orgId, toUserId);
     if (member === null) return { ok: false, message: NOT_SAVED };
     if (member === "not-a-member") return { ok: false, message: NOT_IN_CLINIC };
     if (member.role !== "admin") return { ok: false, message: `Switch admin on for ${member.name} first. The account owner is always an admin.` };
 
     try {
+      // The owner's row is written on its own connection, not inside the lock's transaction, so it can commit
+      // even if the lock fails afterwards: mark the write as under way, so that failure is answered "we cannot be
+      // sure" rather than "nothing was changed" (Codex review, #165).
+      startWrite();
       const saved = await setClinicOwner(
         args.clinicId,
         member.userId,
@@ -920,6 +924,9 @@ export async function setOwnerByStaff(args: { clinicId: string; toUserId: unknow
         const old = await memberOf(clinic.orgId, clinic.ownerClerkUserId);
         oldOwnerName = typeof old === "object" && old !== null ? old.name : null;
       }
+      // As in a handover: the owner's row commits on its own, so a lock failing after it is "we cannot be sure"
+      // (Codex review, #165).
+      startWrite();
       const saved = await setClinicOwner(
         args.clinicId,
         member.userId,

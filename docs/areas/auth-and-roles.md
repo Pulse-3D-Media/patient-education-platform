@@ -153,6 +153,7 @@ A person cannot turn admin on for themselves (only an admin can call it), switch
 The second waits, finds it is no longer an admin, and is refused (`lib/seat-changes.race.test.ts`, with a control).
 **Every change of owner takes turns with them too** (audit, 2026-12-16, Codex H1): a handover on People (`handOffOwner()`) and Pulse staff's "Make account owner" (`setOwnerByStaff()`) run under the same lock, and Admin off, Remove and Take seat away read who owns the clinic again once it is their turn (`ownerNow()`), never from before they waited.
 So an admin switched off or removed a moment ago cannot be handed the account, and someone handed the account a moment ago cannot then have admin switched off, be removed, or lose their seat: the clinic never ends with an owner who is a plain member or who has left (`lib/seat-changes.race.test.ts`, forced both ways).
+The owner's row is written on its own connection, outside the lock's transaction, so if the lock fails after that write the answer is "we cannot be sure", never "Nothing was changed", in both owner changes (Codex review, 2026-12-31).
 Pulse staff setting the owner (`setOwnerByStaff()`) is two steps, admin on in Clerk, then the owner; if the second fails after the first, staff are told admin was switched on, never "Nothing was changed", and a Clerk that timed out is "we cannot be sure".
 
 **The account owner** (`Clinic.ownerClerkUserId`, a Clerk user id) is the one person who runs the clinic's account.

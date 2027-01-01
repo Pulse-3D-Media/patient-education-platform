@@ -325,6 +325,41 @@ describe("the account owner changing hands while an admin acts on the new owner 
     // The owner is always an admin: staff's change waited, saw a plain member, and switched admin back on.
     expect(fakeClerk.roleOf(orgId, bea.userId)).toBe("org:admin");
   });
+
+  /** The lock does its work, then fails as it lets go (its time ran out, the database dropped). */
+  function lockFailsAfterWork() {
+    vi.mocked(adminLock.withAdminChangeLock).mockImplementationOnce(async (_clinicId, work) => {
+      await work();
+      throw new Error("the transaction ran out of time");
+    });
+  }
+
+  it("a handover whose lock fails after the owner was written: 'we cannot be sure', never 'Nothing was changed' (Codex review, #165)", async () => {
+    const { clinicId, olga, bea } = await ownedClinic();
+    lockFailsAfterWork();
+    const outcome = await handOffOwner({ clinicId, toUserId: bea.userId, actor: olga });
+    expect(outcome).toMatchObject({ ok: false, message: expect.stringContaining("we cannot be sure") });
+    expect(outcome.ok === false && outcome.message).not.toContain("Nothing was changed");
+    // The owner's row committed on its own connection: the handover did happen.
+    expect(await ownerOf(clinicId)).toBe(bea.userId);
+  });
+
+  it("Pulse staff setting an owner who is already an admin, the lock failing after the write: 'we cannot be sure' too", async () => {
+    const { clinicId, bea } = await ownedClinic();
+    lockFailsAfterWork();
+    const outcome = await setOwnerByStaff({ clinicId, toUserId: bea.userId, staffName: "Evan Miller" });
+    expect(outcome).toMatchObject({ ok: false, message: expect.stringContaining("we cannot be sure") });
+    expect(await ownerOf(clinicId)).toBe(bea.userId);
+  });
+
+  it("control: a handover whose lock fails before anything is written still says 'Nothing was changed'", async () => {
+    const { clinicId, olga, bea } = await ownedClinic();
+    vi.mocked(adminLock.withAdminChangeLock).mockImplementationOnce(async () => {
+      throw new Error("the database could not be reached");
+    });
+    expect(await handOffOwner({ clinicId, toUserId: bea.userId, actor: olga })).toMatchObject({ ok: false, message: expect.stringContaining("Nothing was changed") });
+    expect(await ownerOf(clinicId)).toBe(olga.userId);
+  });
 });
 
 describe("Pulse staff setting the owner, when a step fails", () => {

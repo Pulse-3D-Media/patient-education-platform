@@ -50,21 +50,36 @@ export async function handleClerkEvent(
   if (!clinic || clinic.deletedAt) return "no-clinic"; // a deleted clinic is left alone (lib/clinic-deletion.ts)
 
   let finding: OwnerFinding | null = null;
+  let incomplete = false;
   if (event.kind === "organization-deleted") {
     finding = "organization-deleted";
   } else {
     const ownerBefore = clinic.ownerClerkUserId;
     const board = await checkSeats(clinic.id);
     // Part of the seat check failed (a database error putting the seats right, Clerk's invitations unreadable, an
-    // accepted owner invitation not finished). Throw, so the route answers 500 and Clerk sends the notification again:
-    // nothing else would run the check for this clinic until someone opened its People page. Every step is safe to
-    // repeat, and what this delivery already found is found again (audit, 2026-12-16, Codex M6).
-    if (board.incomplete) throw new SeatCheckIncompleteError();
+    // accepted owner invitation not finished). We throw below, so the route answers 500 and Clerk sends the
+    // notification again: nothing else would run the check for this clinic until someone opened its People page.
+    // Every step is safe to repeat (audit, 2026-12-16, Codex M6).
+    incomplete = board.incomplete;
     if (ownerBefore && board.ownerUserId === null) finding = "owner-left";
     else if (board.ownerNotAdmin && event.userId !== null && event.userId === board.ownerUserId) finding = "owner-not-admin";
   }
-  if (!finding) return "nothing-to-report";
 
+  // Report what was found BEFORE throwing for a retry. The seat check may have cleared the owner even though another
+  // part of it failed, and the retry then starts with no owner and finds nothing to report: an owner leaving would be
+  // lost for good (Codex review, #170). A repeated delivery does not report twice (see reportFinding).
+  if (finding) await reportFinding(finding, clinic, deliveryId, options);
+  if (incomplete) throw new SeatCheckIncompleteError();
+  return finding ?? "nothing-to-report";
+}
+
+/** One clinic log entry under "Clerk" and the email to Pulse staff, for something that happened to the owner. */
+async function reportFinding(
+  finding: OwnerFinding,
+  clinic: NonNullable<Awaited<ReturnType<typeof getClinicByClerkOrgId>>>,
+  deliveryId: string | null,
+  options: { env?: EmailEnv; send?: typeof sendEmail },
+): Promise<void> {
   const body = FINDING_NOTES[finding];
   // The owner leaving clears the owner, so it can only be found once. The
   // other two can be found again by a repeated delivery: skip a repeat.
@@ -78,5 +93,4 @@ export async function handleClerkEvent(
     const outcome = await (options.send ?? sendEmail)(findingEmail(finding, clinic, to, deliveryId), { env });
     if (!outcome.sent) console.error("Clerk webhook: the email to Pulse staff was not sent.", outcome.reason);
   }
-  return finding;
 }

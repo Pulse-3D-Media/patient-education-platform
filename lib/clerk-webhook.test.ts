@@ -241,4 +241,23 @@ describe("a seat check that fails part way (audit 2026-12-16, M6)", () => {
     vi.mocked(people.listOpenInvitations).mockRejectedValueOnce(new Error("Clerk did not answer"));
     await expect(handleClerkEvent(membership(orgId, owner), "msg_invites", { env: ENV, send })).rejects.toThrow("Clerk will send the notification again");
   });
+
+  it("the owner left AND Clerk's invitations are unreadable: the owner leaving is reported before the retry, and only once (Codex review, #170)", async () => {
+    const { clinicId, orgId, owner } = await makeClinic([{ userId: user(), firstName: "Ada", lastName: "Admin", role: "org:admin" }]);
+    fakeClerk.removeMember(orgId, owner);
+    vi.mocked(people.listOpenInvitations).mockRejectedValueOnce(new Error("Clerk did not answer"));
+
+    // The check clears the owner but cannot finish: it still throws for a retry, having reported what it found.
+    await expect(handleClerkEvent(membership(orgId, owner), "msg_owner_gone", { env: ENV, send })).rejects.toThrow("Clerk will send the notification again");
+    expect(await ownerOf(clinicId)).toBeNull();
+    expect(await clerkEntries(clinicId)).toEqual([FINDING_NOTES["owner-left"]]);
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(send.mock.calls[0][0]).toMatchObject({ idempotencyKey: "clerk-webhook-msg_owner_gone" });
+
+    // Clerk's repeat finishes the check and reports nothing twice.
+    expect(await handleClerkEvent(membership(orgId, owner), "msg_owner_gone", { env: ENV, send })).toBe("nothing-to-report");
+    expect(await clerkEntries(clinicId)).toHaveLength(1);
+    expect(send).toHaveBeenCalledTimes(1);
+  });
 });
+

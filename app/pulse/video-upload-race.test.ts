@@ -112,4 +112,90 @@ describe("a title edit saved while a replacement upload finishes", () => {
       isPublished: true,
     });
   });
+
+  /**
+   * Codex review of #171: a chapter typed on the page was checked against the
+   * length the action read, but the length saved is the one under the lock.
+   * A colleague shortening the video in between let a chapter past the new
+   * end be saved, and that chapter then blocked every later save.
+   */
+  function editedChaptersForm(video: { id: string; title: string; category: string }, playback: string): FormData {
+    const shown = shownBoxesFor(video as unknown as GuardedVideoValues);
+    const fields: [string, string][] = [
+      ...Object.entries(shown),
+      ["id", video.id],
+      ["title", video.title],
+      ["category", video.category],
+      ["videoUrl", ""],
+      ["durationSeconds", "2:00"],
+      ["shownDurationSeconds", "2:00"],
+      ["posterUrl", ""],
+      ["notes", ""],
+      ["isPublished", "on"],
+      ["muxPlaybackId", playback],
+      ["shownMuxPlaybackId", playback],
+      ["muxAssetId", ""],
+      ["shownMuxAssetId", ""],
+      // The staff member adds a chapter at 1:30, which fits the 2:00 their page showed.
+      ["chapterStart", "0:00"],
+      ["chapterTitle", "Start"],
+      ["chapterStart", "1:30"],
+      ["chapterTitle", "Later"],
+      ["shownChapters", chaptersKey([{ startSeconds: 0, title: "Start" }])],
+    ];
+    const data = new FormData();
+    for (const [name, value] of fields) data.append(name, value);
+    return data;
+  }
+
+  async function makeTwoMinuteVideo() {
+    const playback = `VitestLen${hex()}`;
+    const video = await prisma.video.create({
+      data: {
+        title: `Vitest chapter length ${hex()}`,
+        category: "KNEE",
+        videoUrl: null,
+        muxPlaybackId: playback,
+        durationSeconds: 120,
+        chapters: [{ startSeconds: 0, title: "Start" }],
+        isPublished: true,
+      },
+    });
+    createdVideoIds.push(video.id);
+    return { video, playback };
+  }
+
+  it("refuses a typed chapter past the end when a colleague shortens the video before the save", async () => {
+    signInAsStaff();
+    const { video, playback } = await makeTwoMinuteVideo();
+
+    // A colleague shortens the video to 1:00 the moment the action has read the row.
+    vi.mocked(getVideoForPulse).mockImplementationOnce(async (id) => {
+      const actual = await vi.importActual<typeof import("@/lib/db/videos")>("@/lib/db/videos");
+      const before = await actual.getVideoForPulse(id);
+      await prisma.video.update({ where: { id: video.id }, data: { durationSeconds: 60 } });
+      return before;
+    });
+
+    const result = await saveVideoAction(null, editedChaptersForm(video, playback));
+    expect(result).toMatchObject({ error: expect.stringContaining("starts after the video ends") });
+    // Nothing written: the colleague's length stays, and no chapter past it was saved.
+    expect(await prisma.video.findUniqueOrThrow({ where: { id: video.id } })).toMatchObject({
+      durationSeconds: 60,
+      chapters: [{ startSeconds: 0, title: "Start" }],
+    });
+  });
+
+  it("control: with no colleague in between, the same typed chapter is saved", async () => {
+    signInAsStaff();
+    const { video, playback } = await makeTwoMinuteVideo();
+    expect(await saveVideoAction(null, editedChaptersForm(video, playback))).toMatchObject({ ok: expect.any(String) });
+    expect(await prisma.video.findUniqueOrThrow({ where: { id: video.id } })).toMatchObject({
+      durationSeconds: 120,
+      chapters: [
+        { startSeconds: 0, title: "Start" },
+        { startSeconds: 90, title: "Later" },
+      ],
+    });
+  });
 });
